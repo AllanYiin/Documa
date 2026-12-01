@@ -45,14 +45,16 @@ cargo run -p office-cli -- parse fixtures/pptx-image-link.pptx --assets-dir tmp/
 ```
 
 `fixtures` 含刻意損壞的測試檔，所以上述 batch 範例會產生成功檔案及 `batch-report.json`，並以 exit code 2 回報未全部成功。
-輸出檔案若已存在會覆寫，請使用專用輸出目錄。
+請使用專用輸出目錄。CLI 會檢查來源檔身分，遇到與來源相同的輸出路徑、硬連結或既有符號連結時會拒絕。合法的既有輸出只在新內容寫完後替換。
 
 ## 大型文件與能力邊界
 
 - 所有解析純本機，不執行巨集、不啟動 Office、不取得外部連結。
 - Word 使用 logical flow、工作表使用 cell grid，沒有假造的渲染頁碼；PPTX 使用 points bbox。
+- PPTX 的群組平移、縮放及巢狀組合會換算到投影片座標。若群組旋轉、翻轉或變換不完整，保留來源與文字並回報座標警告。Documa 將圖片引用放在實際出現的投影片。
 - XLSX 的 `sparse=True` 避免建立大面積空白矩陣；`sheets`／`cell_range` 控制輸出，`batch_rows` 切分 table blocks。
-- `asset_mode="metadata"` 保留雜湊與來源、不展開及 Base64 編碼圖片到輸出；ZIP 完整性驗證仍會讀取解壓縮串流。
+- `asset_mode="metadata"` 保留雜湊與來源。Documa 不會在這個模式寫入、清空或替換圖片檔。ZIP 完整性驗證仍會讀取解壓縮串流。
+- Documa Markdown 會把稠密工作表輸出為表格，把稀疏工作表輸出為「儲存格 | 值」長表。稀疏表格的檢索切分保留該段的格位及來源。
 - 採「原子解析、延遲事件序列化」，仍會保留完成的 IR；不是常數記憶體或隨解析即交付的串流。
 - XLS 仍由 calamine 建立 workbook；對 BIFF 的稀疏模式只減少輸出資料，不移除底層 workbook 分配。
 - 公式不重算，cached value 的新鮮度無法保證；完整 Excel 顯示格式、圖形渲染、任意 Word 排版皆不保證。近似／缺失資訊有 flags 或 warnings。
@@ -65,7 +67,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build -p office-cli --locked
-python -m pytest -q tests
+python -m pytest -q -o pythonpath= tests
 python scripts/benchmark_scaling.py --out reports/scaling.json
 python scripts/corpus.py check --require-real-world
 ```
@@ -77,6 +79,7 @@ python scripts/corpus.py check --require-real-world
 
 - `INVALID_OPTIONS`：檢查拼字、支援的模式、正數 limits 與 A1 範圍。
 - `INPUT_LIMIT_EXCEEDED`／`PARSE_LIMIT_EXCEEDED`：縮小範圍、使用 sparse，或依可信輸入調整明確 limits；XLS 的底層分配限制仍會生效。
+- `OFFICE_OUTPUT_CONFLICT` 請另選輸出位置。`OFFICE_IO_FAILED` 請確認目錄權限、可用空間或檔案鎖定狀態。
 - Cargo registry 寫入遭拒：可將 `CARGO_HOME` 設為工作區內可寫目錄，使用已有的可信 Cargo cache；不需放寬全域權限。
 - CLI 失敗以 JSON 寫入 stderr、exit code 2；批次每檔獨立，失敗不阻止其他檔案。
 
