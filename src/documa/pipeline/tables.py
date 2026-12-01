@@ -8,8 +8,10 @@ objects while preserving low-confidence evidence.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
+from typing import Any
 
-from documa.core.ir import BlockType, Confidence, DocumentIR, TableIR
+from documa.core.ir import BlockIR, BlockType, Confidence, DocumentIR, TableIR
 from documa.pipeline.base import PipelineContext, PipelineStage, StageResult
 
 
@@ -34,6 +36,35 @@ def rows_to_markdown(rows: list[list[str | None]]) -> str:
     return "\n".join([render(header), render(separator), *[render(row) for row in body]])
 
 
+def office_sparse_cells(block: BlockIR) -> list[dict[str, Any]] | None:
+    records = block.metadata.get("cell_records")
+    if block.metadata.get("representation") != "sparse" or not isinstance(records, list):
+        return None
+    cells = [
+        record for record in records
+        if isinstance(record, dict)
+        and isinstance(record.get("row"), int)
+        and isinstance(record.get("column"), int)
+        and isinstance(record.get("address"), str)
+    ]
+    return sorted(cells, key=lambda cell: (cell["row"], cell["column"]))
+
+
+def office_table_markdown(block: BlockIR, table: TableIR) -> str:
+    cells = office_sparse_cells(block)
+    if cells is None:
+        return rows_to_markdown(table.rows)
+    if not cells:
+        return ""
+
+    def literal(value: Any) -> str:
+        text = "" if value is None else str(value)
+        return escape(text.replace("\\", "\\\\").replace("\r\n", "\n").replace("\r", "\n"))
+
+    rows = [[literal(cell["address"]), literal(cell.get("value"))] for cell in cells]
+    return rows_to_markdown([["儲存格", "值"], *rows])
+
+
 @dataclass(slots=True)
 class TableNormalizationStage(PipelineStage):
     """Normalize adapter-provided table candidates into TableIR."""
@@ -41,12 +72,19 @@ class TableNormalizationStage(PipelineStage):
     name: str = "table_normalization"
 
     def run(self, document: DocumentIR, context: PipelineContext | None = None) -> StageResult:
-        existing = {table.block_id for table in document.tables}
+        existing = {table.block_id: table for table in document.tables}
         created = 0
+        updated = 0
 
         for page in document.pages:
             for block in page.blocks:
-                if block.id in existing:
+                table = existing.get(block.id)
+                if table is not None:
+                    if document.parser == "rust_office" and table.markdown is None:
+                        markdown = office_table_markdown(block, table)
+                        if markdown:
+                            table.markdown = markdown
+                            updated += 1
                     continue
                 candidate_rows = block.metadata.get("table_rows")
                 if not candidate_rows:
@@ -69,12 +107,15 @@ class TableNormalizationStage(PipelineStage):
                 block.type = BlockType.TABLE
                 block.confidence = Confidence.MEDIUM
                 block.metadata["table_id"] = table.id
-                existing.add(block.id)
+                existing[block.id] = table
                 created += 1
 
+        report = {"tables_created": created}
+        if updated:
+            report["tables_updated"] = updated
         return StageResult(
             document=document,
             stage_name=self.name,
-            changed=created > 0,
-            report={"tables_created": created},
+            changed=created > 0 or updated > 0,
+            report=report,
         )

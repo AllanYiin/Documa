@@ -231,7 +231,7 @@ def cite_chunk(document: DocumentIR, chunk_id: str, style: str = "page-bbox") ->
         )
 
     facts = {"bboxes": bboxes, "title": None}
-    return {
+    result = {
         "status": "ok",
         "chunk_id": chunk_id,
         "page_refs": page_refs,
@@ -244,6 +244,10 @@ def cite_chunk(document: DocumentIR, chunk_id: str, style: str = "page-bbox") ->
         "source_blocks": sources,
         "citation_string": _citation_string(style, label, facts, chunk_id),
     }
+    cell_refs = chunk.metadata.get("office_cell_refs")
+    if cell_refs:
+        result["office_cell_refs"] = cell_refs
+    return result
 
 
 def render_citation(document: DocumentIR, ref_id: str, style: str = "page-bbox") -> ToolPayload:

@@ -72,36 +72,37 @@ pub fn parse_spreadsheet(
             if !selected(pos, &meta, options)? {
                 continue;
             }
+            let format = meta.formats.get(&pos).map(String::as_str);
             let (raw, kind) = match value {
                 Data::Int(v) => (json!(v), "integer"),
                 Data::Float(v) => (json!(v), "float"),
                 Data::Bool(v) => (json!(v), "boolean"),
-                Data::DateTime(v) => (json!(v.as_f64()), "datetime"),
+                Data::DateTime(v) => {
+                    let value = v.as_f64();
+                    // Calamine can infer a date from a format that actually contains a literal.
+                    let kind = if format.is_none_or(|fmt| {
+                        fmt.starts_with("builtin:") || formatting::is_date(fmt, value)
+                    }) {
+                        "datetime"
+                    } else {
+                        "float"
+                    };
+                    (json!(value), kind)
+                }
                 Data::Error(v) => (json!(v.to_string()), "error"),
                 Data::Empty => (Value::Null, "empty"),
                 _ => (json!(value.to_string()), "string"),
             };
             let formula = formulas.get_value(pos).filter(|f| !f.is_empty()).cloned();
-            let format = meta
-                .formats
-                .get(&pos)
-                .map(String::as_str)
-                .unwrap_or("General");
-            let mut record = cell_record(
+            let record = cell_record(
                 pos,
                 raw,
                 kind,
                 formula,
                 !matches!(value, Data::Empty),
-                (format, biff.date1904),
+                (format.unwrap_or("General"), biff.date1904),
                 options,
             );
-            if let Data::DateTime(v) = value {
-                let (y, m, d, h, mi, s, ms) = v.to_ymd_hms_milli();
-                record["date_iso"] = json!(format!(
-                    "{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{ms:03}"
-                ));
-            }
             budget.add_text(record["value"].as_str().unwrap_or(""), &options.limits)?;
             cells.insert(pos, record);
         }
@@ -198,6 +199,13 @@ fn cell_record(
     options: &ParseOptions,
 ) -> Value {
     let (format, date1904) = display_context;
+    let kind = if matches!(kind, "integer" | "float")
+        && raw.as_f64().is_some_and(|n| formatting::is_date(format, n))
+    {
+        "datetime"
+    } else {
+        kind
+    };
     let (display, exact, iso) = formatting::display(&raw, kind, format, date1904);
     let cache_status = if formula.is_none() {
         "not_applicable"

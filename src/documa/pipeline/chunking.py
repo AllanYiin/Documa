@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 from documa.core.text_normalization import clean_retrieval_text
 from documa.core.image_filtering import is_decorative_image
@@ -11,6 +13,7 @@ from documa.pipeline.base import PipelineContext, PipelineStage, StageResult
 from documa.pipeline.block_tree import document_block_text
 from documa.pipeline.page_refs import ensure_page_citation_map, page_citation_metadata
 from documa.pipeline.relations import block_text
+from documa.pipeline.tables import office_sparse_cells
 
 
 _TEXT_BLOCKS = {BlockType.TEXT, BlockType.PARAGRAPH, BlockType.FOOTNOTE}
@@ -112,6 +115,30 @@ def _split_text_within_block(text: str, max_chars: int) -> list[str]:
     return pieces
 
 
+def _sparse_chunks(
+    block: BlockIR, cells: list[dict[str, Any]], max_chars: int,
+) -> Iterator[tuple[str, list[dict[str, str]]]]:
+    lines: list[str] = []
+    refs: dict[str, dict[str, str]] = {}
+    size = 0
+    worksheet = str(block.metadata.get("worksheet") or "")
+    for cell in cells:
+        address = cell["address"]
+        value = cell.get("value")
+        text = f"{address}: {value if value is not None else ''}"
+        for part in _split_text_within_block(text, max(1, max_chars)):
+            if lines and size + 1 + len(part) > max_chars:
+                yield "\n".join(lines), list(refs.values())
+                lines, refs, size = [], {}, 0
+            size += len(part) + (1 if lines else 0)
+            lines.append(part)
+            source = cell.get("source_ref")
+            if isinstance(source, str) and source and worksheet:
+                refs.setdefault(source, {"worksheet": worksheet, "address": address, "source_ref": source})
+    if lines:
+        yield "\n".join(lines), list(refs.values())
+
+
 @dataclass(slots=True)
 class ChunkingStage(PipelineStage):
     """Create optional retrieval chunks that never cross document block boundaries."""
@@ -142,7 +169,7 @@ class ChunkingStage(PipelineStage):
         buffer_texts: list[str] = []
         buffer_blocks: list[BlockIR] = []
 
-        def flush(kind: str = "text") -> None:
+        def flush(kind: str = "text", cell_refs: list[dict[str, str]] | None = None) -> None:
             nonlocal chunks_created
             text = "\n\n".join(item for item in buffer_texts if item.strip()).strip()
             if not text:
@@ -166,6 +193,8 @@ class ChunkingStage(PipelineStage):
                     **page_citation_metadata(page_refs, page_citations),
                 },
             )
+            if cell_refs:
+                chunk.metadata["office_cell_refs"] = cell_refs
             document.chunks.append(chunk)
             buffer_texts.clear()
             buffer_blocks.clear()
@@ -175,6 +204,15 @@ class ChunkingStage(PipelineStage):
             for block in blocks:
                 if block.type in {BlockType.PAGE_HEADER, BlockType.PAGE_FOOTER, BlockType.TOC, BlockType.UNKNOWN}:
                     continue
+                if block.type == BlockType.TABLE and document.parser == "rust_office":
+                    cells = office_sparse_cells(block)
+                    if cells is not None:
+                        flush()
+                        for body, refs in _sparse_chunks(block, cells, max_chars):
+                            buffer_texts.append(body)
+                            buffer_blocks.append(block)
+                            flush(kind="table_row_group", cell_refs=refs)
+                        continue
 
                 text = _block_chunk_text(document, block).strip()
                 if not text:
@@ -300,6 +338,14 @@ class ChunkingStage(PipelineStage):
         for block in leaves:
             heading_path = _block_path(block, by_id)
             if block.type == DocumentBlockType.TABLE:
+                if document.parser == "rust_office":
+                    sources = [source_blocks[source_id] for source_id in block.source_block_ids if source_id in source_blocks]
+                    sparse_sources = [(source, office_sparse_cells(source)) for source in sources]
+                    if sparse_sources and all(cells is not None for _, cells in sparse_sources):
+                        for source, cells in sparse_sources:
+                            for body, refs in _sparse_chunks(source, cells or [], max_chars):
+                                append_chunk(block, body, "table_row_group", {"office_cell_refs": refs} if refs else None)
+                        continue
                 context, table_text = _table_context(document, block, heading_path)
                 lines = [line for line in table_text.splitlines() if line.strip()]
                 if context and table_text.startswith(context):

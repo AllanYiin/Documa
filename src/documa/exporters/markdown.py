@@ -14,6 +14,7 @@ from documa.exporters.base import ExportOptions, Exporter
 from documa.exporters.pdf_reflow import reflow_pdf_text
 from documa.pipeline.relations import block_text
 from documa.pipeline.continuations import join_fragments
+from documa.pipeline.tables import office_table_markdown
 
 
 def _heading_prefix(block: BlockIR) -> str:
@@ -26,6 +27,16 @@ def _table_markdown(document: DocumentIR, block: BlockIR) -> str | None:
     table_id = block.metadata.get("table_id")
     for table in document.tables:
         if table.block_id == block.id or table.id == table_id:
+            if document.parser == "rust_office":
+                markdown = table.markdown
+                if markdown is None:
+                    markdown = office_table_markdown(block, table)
+                if block.metadata.get("representation") == "sparse":
+                    worksheet = " ".join(str(block.metadata.get("worksheet") or "").split())
+                    cell_range = block.metadata.get("range")
+                    label = f"{worksheet} · {cell_range}" if cell_range and cell_range != "empty" else worksheet
+                    return "\n\n".join(part for part in (f"### {escape(label)}" if label else "", markdown) if part)
+                return markdown
             return table.markdown
     return None
 
