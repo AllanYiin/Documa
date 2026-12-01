@@ -13,6 +13,17 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REQUIRED_WHEEL_TAGS = {"cp310-cp310-win_amd64"} | {
+    f"{abi}-{abi}-manylinux_2_28_{arch}"
+    for abi in ("cp310", "cp311", "cp312")
+    for arch in ("x86_64", "aarch64")
+}
+
+
+def require_assertions() -> None:
+    """Refuse to issue release evidence if Python has removed the checks."""
+    if not __debug__:
+        raise RuntimeError("Release verification requires Python assertions to be enabled")
 
 
 def release_version() -> str:
@@ -20,6 +31,7 @@ def release_version() -> str:
 
 
 def verify(wheel: Path, sdist: Path) -> dict:
+    require_assertions()
     version = release_version()
     vendor = json.loads((ROOT / "native/lingxi/VENDOR.json").read_text(encoding="utf-8"))
     checks = []

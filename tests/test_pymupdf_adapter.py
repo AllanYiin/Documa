@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from documa.adapters.base import ParseOptions
-from documa.adapters.pymupdf_adapter import PyMuPDFAdapter
+from documa.adapters.pymupdf_adapter import PyMuPDFAdapter, _find_page_tables
 from documa.core.ir import BlockIR, BlockType, DocumentIR, PageIR, TextContent
 from documa.pipeline import PipelineContext, run_default_pipeline
 from documa.search.sidecar import build_search_sidecar
@@ -171,6 +171,22 @@ class PyMuPDFAdapterTests(unittest.TestCase):
                 if block.type != BlockType.TABLE and block.text
             )
             self.assertNotIn("Stable deposits", non_table_text)
+
+    def test_table_detection_without_layout_keyword(self):
+        table = object()
+
+        def find_tables():
+            return SimpleNamespace(tables=[table])
+
+        self.assertEqual(_find_page_tables(SimpleNamespace(find_tables=find_tables)), [table])
+
+    def test_table_detection_does_not_retry_an_internal_type_error(self):
+        find_tables = Mock(side_effect=TypeError("malformed drawing"))
+        self.assertEqual(_find_page_tables(SimpleNamespace(find_tables=find_tables)), [])
+        find_tables.assert_called_once_with(use_layout=False)
+
+    def test_missing_table_detector_returns_no_candidates(self):
+        self.assertEqual(_find_page_tables(SimpleNamespace()), [])
 
     def test_table_ids_stay_unique_when_a_detected_candidate_is_skipped(self):
         page = PageIR(

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" role="img" aria-labelledby="title description">
+  <title id="title">Documa 修改後的模組邊界</title>
+  <desc id="description">公開入口經由共用工具契約呼叫各來源服務。文件、技能和程式碼圖譜共用核心證據契約。原始來源和可重建索引由各領域管理，發行時對照同一提交與安裝產物。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#345f70"/>
+    </marker>
+  </defs>
+  <rect width="880" height="440" rx="18" fill="#f7fafc"/>
+  <g font-family="system-ui, 'Microsoft JhengHei', sans-serif" text-anchor="middle" fill="#142e3a">
+    <text x="440" y="37" font-size="24" font-weight="700">Documa 模組與交付檢查</text>
+    <g stroke="#4293a5" stroke-width="1.5" fill="#eaf6f7">
+      <rect x="28" y="70" width="236" height="58" rx="9"/>
+      <rect x="322" y="70" width="236" height="58" rx="9"/>
+      <rect x="616" y="70" width="236" height="58" rx="9"/>
+      <rect x="322" y="180" width="236" height="64" rx="9"/>
+    </g>
+    <g font-size="17" font-weight="650">
+      <text x="146" y="96">Python／CLI／MCP／工具呼叫</text>
+      <text x="440" y="96">共用工具契約</text>
+      <text x="734" y="96">跨來源服務</text>
+      <text x="440" y="208">文件　技能　程式碼圖譜</text>
+    </g>
+    <g font-size="13">
+      <text x="146" y="115">查找、續讀、引用、核對</text>
+      <text x="440" y="115">欄位、權限、輸出與錯誤</text>
+      <text x="734" y="115">選擇領域與來源處理方式</text>
+      <text x="440" y="229">每個領域擁有其索引與來源識別</text>
+    </g>
+    <g fill="#ffffff" stroke="#72889a" stroke-width="1.5">
+      <rect x="28" y="292" width="236" height="62" rx="9"/>
+      <rect x="322" y="292" width="236" height="62" rx="9"/>
+      <rect x="616" y="292" width="236" height="62" rx="9"/>
+    </g>
+    <g font-size="17" font-weight="650">
+      <text x="146" y="320">原始來源</text>
+      <text x="440" y="320">共用核心</text>
+      <text x="734" y="320">可重建索引</text>
+    </g>
+    <g font-size="13">
+      <text x="146" y="341">本機檔案、遠端文件、Git 物件</text>
+      <text x="440" y="341">原文位置、雜湊、查詢與錯誤契約</text>
+      <text x="734" y="341">世代、來源清冊、變更與重建</text>
+    </g>
+    <rect x="28" y="389" width="824" height="30" rx="7" fill="#dae9f4"/>
+    <text x="440" y="409" font-size="14" font-weight="650">同提交自動檢查　→　安裝候選產物　→　查詢、引用與品質回歸</text>
+  </g>
+  <g stroke="#345f70" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M 266 99 H 318"/>
+    <path d="M 560 99 H 612"/>
+    <path d="M 734 130 V 153 H 440 V 176"/>
+    <path d="M 440 246 V 288"/>
+    <path d="M 350 246 V 268 H 146 V 288"/>
+    <path d="M 530 246 V 268 H 734 V 288"/>
+  </g>
+</svg>

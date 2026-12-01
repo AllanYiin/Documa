@@ -1,122 +1,153 @@
-# DEVNOTE — Documa
+# DEVNOTE
 
-> 累加式開發筆記，取代 `/compact`。
-> **檔頂 SNAPSHOT**：當前最新狀態（覆寫式，想知道「現在」就看這裡）。
-> **檔尾 HISTORY**：時間順序的歷史區塊（累加式，想知道「為什麼」就往下讀）。
+## SNAPSHOT — 當前狀態
 
----
+最後更新：2026-12-01T07:26+08:00
+交接狀態：verified
 
-## 📌 SNAPSHOT — 當前狀態
-<!-- 這一整段每次 /devnote 會被覆寫，只反映「到目前為止的最新狀態」 -->
+### 目標與授權範圍
 
-**最後更新**：2026-10-12
+依 Codex /prompts:devloop 依序完成 Documa P0／P1／P2 Stage 0–9 的本機實作和驗收。基底 9d6e411；推送、分支規則套用及發布各自需要授權。
 
-### 需求狀態
-- [x] 2026-10-12：真人試評已完成並獲使用者明確核准，Stage 7.4 與後續開發允許繼續，不再等待第二位評閱者或計時紀錄。實測 3 頁／71 個框／27 個人工區塊；第二位／裁決／計時未執行且未冒充。文字 Tlm 位移修正、未分類框定位與單人草稿驗證修正均完成；Rust 266 PASS／1 ignored，Python 17 PASS／2 ONNX skipped，fmt／Clippy／UI self-tests／Ruff PASS。現行政策見 native/pdf/docs/specs/stage-12/human-acceptance-2026-10-12.md。
-- [x] 2026-10-12：Rust Office 0.2.0 以九個主題同步至 native/office 與 src/rust_office，包含 P0–P2 parser/API/CLI、typed error/options 轉接及三平台 CI。依使用者最後指示只提交程式碼與測試機制；未包含私人 Office 文件、golden／抽取內容、授權收據或本機報告，未推送的舊候選歷史也不納入。以 main 64c1480 為基底保留最新 PDF/Documa 0.9.0 更新。相關測試 116 passed／1 intentional skipped，詳見 docs/RUST_OFFICE_0_2_SYNC_20261012.md。
-- [x] 2026-10-12：獨立 Rust PDF 的 P0–P2 工程增量已整合至 native/pdf，安裝包裝 src/rust_pdf 同步；依時間／主題分組提交，保留既有 0.9.0 與遠端 main 的 CI 修正。整合驗證 Rust 264 PASS／1 existing ignored、Documa 613 PASS、doctor 9/9、fmt／Clippy／Ruff／schema／plugin gates PASS。Windows 並行 replace 暫態失敗後全套重跑通過。提交目標 origin/main；未變更 provider 預設、未更新全域 runtime／發行 tag／registry，真人品質驗收仍延後。細節與提交序列見 docs/PDF_PRIORITY_INTEGRATION_20261012.md。
-- [x] 2026-10-12：PDF Differences 間接參照修正已回到 Documa/native/pdf 與獨立 rust-pdf_parser 源頭，新增原生及 adapter 回歸。另找出 Documa-only 的 CTM/Form、詞間空白、旋轉旁註與窄欄/段落修正，已回補獨立源頭且保留其 OCR 功能。源頭 workspace 236 passed／1 existing ignored，fmt／Clippy PASS；Documa source 相關 81 passed。源頭編譯模組解析使用者 19 頁原 PDF：rust_pdf、0 U+FFFD、無警告、原檔 hash 不變。Rust Office 已查 native+wrapper 一致；LingXi 尚有編譯 __version__ 匯出的整合差異；SkillNow 固定 sdist 尚未納入 Documa 10/08 遠端來源 Python 增量。詳見 docs/NATIVE_UPSTREAM_SYNC_20261012.md。本輪僅改來源，保留現有 dirty Python/README，未 commit/push/發布/更新安裝版。
-- [x] 2026-10-08：新增 HTTP(S)／Drive PDF 接入與 `source_url` 來源收據，保留確認／簽章下載參數、TLS／DNS/socket／redirect／大小／完整性驗證；connector 物件取 `download_url`，opaque ref 需 host 物化。MCP 補齊 `ocr`，掃描件無文字時明載 `ocr_required|no_readable_text`。指定 Drive PDF（276,074 bytes／2 頁）實測 OCR→11 chunks→search/read/cite PASS；OCR 字誤仍須核對原頁，OAuth API 為 mock 契約驗證。0.9.0 本機 wheel build `1remote20261008` 沿用已驗證三個 native hashes、Python source exact match；隔離全套 612 passed，Ruff／schema／plugin gates PASS。受控離線 no-deps 更新 D:/Python310 0.8.0→此 build，6 個 MCP 正常退出、無 force；installed MCP 實檔流程 PASS，其他 distributions 未變，pip check 61 既有／0 新增問題。證據、安裝包與舊版備份在 `build/remote-install`；未發布／推送／升版／重裝插件 manifest，現有 chat 需重新連線取得新 schema。
-- [x] 2026-09-08：Documa 與 Codex／Claude Code／OpenClaw／Hermes 全部定版 0.9.0，包含本次 PDF 空白、CTM／閱讀序、語意標題、正文跨圖表／頁欄續接與 figure 分離修正。已交付 7 個原生 wheels：Windows x64 cp310；Linux x86_64／ARM64 各 cp310／cp311／cp312（manylinux_2_28），四份分宿主插件與三個平台完整包。全部 installed native SHA／ELF 或 PE 架構／模型雜湊／MCP idle→摘要引用→Rust 字距 PDF smoke／pip check PASS；ARM64 為 QEMU 實跑，未宣稱實體 ARM 硬體測試。Windows 隔離 wheel 全套 546 passed／5 skipped／29 subtests；封裝測試 11 passed（其中 9 已含全套），Rust PDF core 213 passed／1 ignored，Ruff／lock／diff／plugin ZIP PASS。Claude 原生 manifest、Hermes portable loader（4 skills／1 MCP／0 diagnostics）PASS；Codex CLI 無 validate 子命令，repo validator PASS，四宿主實際安裝／reload 未執行。因 D 槽不足，最終交付在 C:/Users/allan/Downloads/Documa-0.9.0（release-report.json、SHA256SUMS.txt、INSTALL.md），證據 build/release-0.9.0；原始碼位於 codex/release-0.9.0 分支。Linux CI 已加入原生 ARM runner matrix；未推送／發布／全域安裝，既有 PDF 完整品質 gate 限制保留。
-- [x] 2026-09-08：已依最新澄清改為「正文閱讀流」：同段落可跨圖表／圖說／頁首頁尾／註記／欄與頁續接，保留 page-local blocks、source ids、頁碼及 skipped-block 收據；已知段落採主要正文字型判斷，上下標不單獨拆段，標題／列表／code 保持邊界。全篇標題字級在完整 IR 到齊後統一分配 H2～H6，編號／來源標籤校正；Abstract **不固定 H3**（先前僅是使用者例子）。修正 Rust CTM/Form 組合次序、實際字形尺度的窄欄辨識與相對段落行距；修正 caption/body 合併，figure 成為有來源的 Image container，MD 圖內文字與素材收於 details 並附原圖頁連結。真實 v1/v3 的 `outputs of the text encoder` 已在同一段連續顯示，無圖內 User prompts／Figure 1 圖說夾入，原頁碼 [1,2] 保留；Poppler 已核對兩版原頁，兩版分頁不同。Python 545 passed／6 skipped、Rust 213 passed／1 ignored、Ruff／Clippy PASS；2 個 IR goldens 更新註脚與 caption 邊界，原始非空白文字 audit 不變。Music 8 PDF 已重跑更新（build/music-pdf-rust-20260908-042611，1,139 頁／269.77s，32 續段／32 figure groups），備份於 Music/documa_backup_before_body_flow_20260908；仍有 6 個未確認編號父節點及既有編碼／素材／部分版型限制。最新原生模組 build/rust-flow-runtime；未升版、封裝或全域安裝。
-- [x] 2026-09-08：PDF 語意標題階層修正：layout stage 先依文字／span 字型與幾何拆出 Abstract、編號章節／小節，保留拆分來源全文、span ids 與 Unicode raw ranges；文件標題（含多列）連到 document root 並只輸出一個 H1，Abstract H3、章節 H2／子章節 H3…。block tree 改用 heading level 判斷同級，PDF 明確編號優先決定父節點；缺父節點標示 unresolved，不掛到無關章節。force rebuild 清除舊 tree relations；保留 code/list/reflow，PDF 範例中的 literal # 不生成假標題。主 tests 513 passed／6 skipped、Ruff／diff check PASS；3 個 IR goldens 為預期結構變更，頁面原文 audit 不變。Music 8 PDF 已更新 MD／統計／structure JSON（最新 IR：build/music-pdf-rust-20260908-014913），1,139 頁／原解析 290.26s、階層衍生重建另 233.99s；2305.17216v3 的 Abstract 按塊閱讀與 3.x／4.x 父節點實測 PASS。其他文件仍有 14 個未確認編號父章節，部分文件標題暫用檔名，完整品質 gate 未宣稱通過。舊 MD 備份於 Music/documa_backup_before_headings_20260908；曾遇 D 磁碟滿，已清理本 session 重複中間 IR／assets 並重跑完成。未升版、封裝或全域安裝。
-- [x] 2026-09-08：Markdown exporter 新增 PDF 正文 geometry-aware reflow：依原始 span 對齊列框，只接合近段落右緣、非句末且正常行距／縮排的列；程式碼／疑似程式碼、跨 block code fence、有序／無序列表與不確定 geometry 保留，原始 IR／offset 不改寫。66 項相關測試、Ruff／diff check PASS；Music 8 份沿用既有 Rust IR 重匯出，移除 1,141 換列且全數非空白字元不變，已更新 Markdown／報告並備份於 Music/documa_backup_before_reflow_20260908。未全域安裝，未知 code/list 分類仍採保守辨識，未宣稱完整 layout quality gate 通過。
-- [x] 2026-09-08：修正 vendored Rust Layout IR 英文黏字與混合方向分段：TJ／字形座標的詞間空白成為 span 邊界，原始 span 文字不變，node 重建空白；垂直文字不再令整頁 fallback，側邊旋轉旁註標為 header/footer，保留來源並於 Markdown 輸出註解。Rust 208 passed／1 ignored、adapter/Markdown 9 passed、Clippy -D warnings／rustfmt／diff check PASS；真實 2305.17216v3 英文短語、字型片段與 arXiv 註解驗證 PASS。以隔離 Rust 模組重跑 Music 8 PDF（1,139 頁／221.54s），Markdown 與報告已更新，舊輸出備份於 Music/documa_backup_before_spacing_fix_20260908。修正在 source 與本次輸出生效，未升版／封裝／全域安裝；既有 U+FFFD、部分圖片缺失及完整品質 gate 仍待處理。
-- [x] 2026-09-03：新增手動觸發的 `Linux wheels` GitHub Actions workflow；Ubuntu 24.04 runner 透過 manylinux_2_28 建置 CPython 3.10／3.11／3.12 x86_64 wheel，在隔離安裝環境執行既有 release MCP smoke 與 pip check，成功後上傳 wheel／SHA256SUMS。YAML 與本機 smoke 路徑檢查 PASS；目前原始碼全套 443 passed／6 skipped、Ruff／plugin validator／deterministic ZIP／LingXi 模型雜湊 PASS。尚未實際執行 Linux wheel job，不能宣稱 Linux artifact 已驗證；release smoke 目前固定檢查 Documa 0.8.0／LingXi 0.4.5，升版時須同步。
-- [x] 2026-09-01：修正 Codex code context 連續回 `TOKEN_COUNTER_UNAVAILABLE`。三個 stdio plugin config 明確設定 `DOCUMA_TOKEN_COUNTER=tiktoken:o200k_base`，runtime 不再永久快取暫態 auto-detection `None`；focused 48 passed、Ruff／deterministic plugin ZIP／Codex plugin validator／diff check PASS。本機 Codex plugin 以 cachebuster `0.8.0+codex.20260901052822` 重裝，安裝快取 counter smoke 為 `tiktoken:o200k_base`；需新 task 才載入新版 MCP。
-- [x] 2026-08-31 本機安裝：依使用者要求，以 `codex plugin add codex-documa@documa-local --json` 安裝並啟用原樣 0.8.0（快取與交付 ZIP 完全一致，未重打 cachebuster）；`D:\Python310` 經 guarded installer 離線／no-deps 升至 Documa 0.8.0，其他依賴未變。以安裝快取 MCP config 實測 19 tools、idle 4.5 秒後 process→summary/source refs PASS，內建 Lingxi 0.4.5；新開 Codex task 載入新版 skills/tools。
-- [x] 2026-08-31：Documa／四宿主 plugins 同步 0.8.0；私有 `documa._vendor.lingxi._core` 內建 rust-Lingxi 0.4.5（upstream `e3d2aa5`）與三個核准模型，wheel/sdist 不需下載或另裝 Lingxi。摘要 schema v2 byte spans 轉接至既有 Unicode/source evidence 契約。隔離 wheel 全套 443 passed／5 skipped、Lingxi core 57 passed、doctor 9/9、MCP stdio idle→process→summary PASS；本機封裝，未發布或全域安裝。
-- [x] 2026-08-30：新增 Hermes Agent Portable Agent Plugins v1 wrapper（`plugin.json`／`mcp.json`／4 skills／deterministic ZIP），並同步全體 plugin metadata、runtime `__version__` 與 install pins 至 0.7.0；Hermes v0.20.0 原生 loader 實讀為 4 skills、1 MCP、0 diagnostics
-- [x] 2026-08-29：修正 MCP SDK 2.x 在 Windows claim stdio 時將 fd 0 導向 NUL，導致 Documa orphan watchdog 誤判斷線並於約 2 秒後 `os._exit(0)`；watchdog 現在監控安裝時複製的原始 stdin pipe，且只將 Windows 109／233 視為真正斷線。Codex／Claude Code 使用的全域 0.7.0 runtime 已經 guarded installer 重建安裝，127 頁真實 PDF 與安裝後 smoke 均保持連線
-- [x] 2026-08-28：修正 GitHub Actions 長期失敗：plugin deterministic ZIP 不再受 checkout 換行、zlib、Path 排序與 ZIP creator OS 差異影響；文字 payload 正規化為 LF、binary 保持原 bytes、entry 採固定 POSIX path 順序／Unix metadata／無壓縮儲存，並新增回歸測試與重建兩份 tracked plugin ZIP
-- [x] 2026-08-22：Rust LingXi 0.3.0 抽取式摘要成為 Documa 一級能力；Python／CLI／MCP／function schema／agent profile 共用來源保留契約，逐句映射 block/source/page，長文採階層視窗，明載 `uses_llm=false`／`llm_tokens_used=0`；DocumentIR 0.2 不變
-- [x] 2026-08-22：全域 `D:\Python310` 已由 LingXi 0.2.1 替換為目前 Rust source 重建的 0.3.0 ABI3 wheel；原生關鍵詞與摘要、Documa CLI 皆實測 PASS，doctor 9/9
-- [x] 2026-08-21：Repository Intelligence Graph v1 完成。Python-first SQLite sidecar 提供 symbols/imports/calls/cycles/metrics/generations、hash 增量同步、proof-carrying query、stale-safe evidence read、impact/diff/test recommendation 與 uncertainty receipt；Python／CLI／MCP／Codex＋Claude plugins 已接入，ContextIR 1.0 行為不變
-- [x] 2026-08-19：新增跨來源 ContextIR 1.0 與 document／code／skill adapters、typed graph navigation、hash-bound evidence read、CLI/MCP/function tools；HarnessFold 已以固定 ContextIR 路徑接入 Documa CLI backend。Graph 只導航、stale digest lexical-only、soft edges opt-in、token hard cap 無真 counter 時 fail closed；進階工具不加入 agent profile，避免固定 schema token 成本
-- [x] `C:\Users\allan\.agents\skills` 已用逐 root `allow_native_scan_overlap=true` 顯式授權並全面預編譯：43 active、0 quarantined、25,332 blocks、50,858 edges、983 resources、6,816 terms；第二次 sync 為 43 unchanged／index no-op
-- [x] Dynamic Skill Loader v1：明確 roots 全體預編譯為獨立 Skill IR/SQLite sidecar，runtime 兩層 lexical + feature-hash HNSW routing、graph dependency closure 與真實 tokenizer budget materialization；來源指令不摘要、不改寫
-- [x] Dynamic Skill Loader supporting-resource 語義已釐清：compiler v1.2 只把真正套用於 resource 的「先讀／先以／先依／must read」標為 required；required supporting resources 留在主 bundle 預算外並回傳可執行 read action，另提供 available／partial／full／recommended 統計，已完整載入者不重複推薦
-- [x] Dynamic Skill Loader 已移除固定 3,000-token 預設：省略 `max_tokens` 時採 automatic mode 並使用既有 8,000-token 安全上限，顯式預算維持相容；Python／CLI／MCP schema／bootstrap／eval 已同步
-- [x] Codex plugin 新增唯一常駐 `documa-skill-loader` bootstrap；agent profile 只增加 load/read-resource，sync/status/graph 限 admin；deterministic Codex zip 已重建並通過 validator
-- [x] Skill lifecycle/security：generation supersede、missing/quarantined、incremental no-op、lock、safe YAML、symlink/path escape、binary/script/asset 隔離與 resource hash drift 均有測試
-- [x] Windows 安裝／升級加入 MCP lifecycle guard：先偵測與通知退出，逾時依登錄 PID 強制終止，並清理舊版 `documa-mcp.exe`；plugin 改用 `python -m documa.interfaces.mcp_server`
-- [x] v0.6.4 runtime、三個 plugin metadata 與四份 install pin 已同步；Windows platform wheel、sdist、Claude/Codex deterministic zip 已重建並驗證
-- [x] `pip install documa` 改為完整非 OCR agent runtime；`documa[all]` 額外加入 OCR；細粒度 extras 保留相容
-- [x] 修正 v0.4 起 `documa_process(out=...)` 同步 sidecar 建置的 O(N²) 文字 map 回歸；真實 423 頁 IR 由約 168s 降至 3.687s
-- [x] 單文件 sidecar v2 新增 local feature-hash HNSW section ANN；只在 lexical coverage 不足時啟動，不呼叫 embedding／LLM／token counter
-- [x] 隔離解包的 0.6.4 wheel 回報 module/distribution 皆為 0.6.4；內建 rust_pdf 0.2.0、rust_office 0.1.0，未覆寫全域 Python 安裝
-- [x] PDF 公開預設已改為 `auto` 的 Rust-first provider；`rust` 可嚴格指定、`pymupdf` 可回滾，Rust inferred order 在 pipeline 鎖定
-- [x] Rust Stage 6C2-E 使用真正 lazy `native_events_v2`；頁面即時釋放、finalization 逐頁 drain，舊 wheel fallback 保留
-- [x] Rust Stage 6D 預設 `compact_trace_v1`、verbose 可逆；三次 shadow RSS 1.056367x 通過 1.2x gate，focused 18/18、full 354/354、Ruff pass
-- [x] Rust Stage 6C2-E exact wheel 保持不變：SHA-256 `5ac374d01ec0bfeaea88b1595d8f720237a1adb94d0ae7e5fc7169fa48bf3d61`
-- [x] Rust PDF 0.2.0 與 Office 0.1.0 已 vendored 至 Documa `native/`；同一個 platform wheel 內建 `rust_pdf._native`／`rust_office._core`，並透過共用 binding identity/capability/error 契約對接
-- [x] Rust Office parser 0.1.0 已在 `D:\PycharmProjects\rust_office_parser` 建立七 crate workspace 與 ABI3 wheel；DOCX、BIFF8 XLS、XLSX、PPTX real fixtures 可完成 process/search/read/cite
-- [x] `office_provider=auto|rust|python` 已公開到 Python tools、CLI、MCP、schemas；auto 僅在 binding/contract/capability 缺失時對 DOCX/PPTX fallback，corrupt/encrypted/resource-limit 禁止 fallback
-- [ ] Rust Office 本機 release gates 已完成：deterministic corpus 24/24、四 fuzz targets 實跑、DOCX/PPTX parity 與 latency/RSS report PASS；仍待 GitHub Windows/Linux/macOS CI 實際 run 後才能宣稱跨平台 release PASS
+### 目前進度
 
-- [ ] Rust 尚未通過完整品質 provider gate：目前 quality gold 9/18 failed（reading order、table、footnote/image relation 等）；memory gate 已通過。預設雖為 Rust-first，品質敏感工作仍須 `pdf_provider="pymupdf"`。
-- [x] 2026-08-02 LingXi 已升至 0.2.1 exact binding 契約；保留 provider 回滾、leaf-only LingXi，並將 provider 版本納入 sidecar digest/signature 以強制安全重建。
-- [ ] v0.6.4 尚未 tag 或發布至 PyPI／plugin registry
-- [x] 2026-08-04 Rust PDF／Office 內部子模組與共用 binding 已納入 0.6.4 wheel/sdist；Python 與 plugin artifacts SHA-256 已更新
-- [x] v0.5.0 token economy 改造已 release 並推上 origin/main（`ac7c2e3`→`a479a89`）
-- [x] MCP 回應單份傳輸、短 block id、omit-empty、nav/auto-budget 預設、collection 排序訊號統一
-- [x] 三份 plugin skill 與 zip 已同步重建（package_plugins --check 通過）
-- [x] 單文件搜尋新增 lexical precision gate：3+ 個 query literals 的首筆若僅命中 1 個，或 2+ literals 的低覆蓋首筆落在非正文區域，改提示收斂而不自動精讀；`any_of` 同義詞不列入 required literal 計數
-- [x] `needs_next` 改為先讀核心 block、讀後仍截斷／語意未完才補鄰接；footnote 與中英文 references 區域可辨識並降權
-- [ ] token_economy benchmark 的 gold 仍是合成小文件，量不出真實文件的短 id/瘦身紅利（見未解問題）
-- [ ] 單文件搜尋仍在記憶體重算 SimHash/IDF，未消費 sidecar `blocks`/`term_stats`/`block_terms` 預計算（純效能，不影響 token）
+Stage 0–9 的本機實作、規格與驗收已完成。40 個 Python／function-calling 工具採 ToolSpec，MCP 按既有 transport 差異與 profile 發布。已交付引用回條與批次重驗、metadata 篩選、adapter 登錄、授權分區快取、Code Graph v2 及混合檢索。Collection 實跑 1k／10k／100k，p95 1.407／4.776／35.451 ms，增量抽樣與全量結果一致。
 
-### 未解問題
-- **benchmark 指標與真實收益脫節**：`tokens_to_supported_answer` 6,427→6,688（+4%），漲幅來自 agent profile 多 4 個工具的 schema 固定成本（+572t）；但真實文件（basel3）回應層省 69-71%。benchmark gold 需換成帶 GUID id、多層結構的真實文件才有鑑別力。
-- **grep 對照組缺席**：對外主張「比 grep 省 token」尚無同 query 集的 grep+read 模擬路徑對照數據。
-- **替換後能力邊界**：Rust PDF 不提供 renderer/OCR，human-order 與 private table/image gold 尚未完成；LingXi 若直接發布到所有祖先會造成階層重複命中，因此僅替換文字葉節點的關鍵詞選取，並保留 n-gram 邊界熵新詞、`term_freq`/`child_support` bottom-up 統計。仍須保留 `pdf_provider="pymupdf"`、`keyword_provider="ngram"` 回滾，provider/tokenizer 變更時強制重建 sidecar。
+Linux 3.10／3.11／3.12 各 865 PASS、14 SKIP、71 subtests。最低與最高相依組各三個，變更行 89.09%、核心分支 90.83%。29 個穩定品質指標連續三次一致；自動 provider 觀察組 12 PASS、5 FAIL、1 SKIP。七組候選實裝、獨立 sdist 離線編譯與實裝、八份 SBOM 均通過。
 
-### 關鍵技術決策（當前有效）
-- **摘要是可丟棄 derived view，不是原文 mutation**：LingXi 只選摘要輸入投影的原句；Documa 明載 `text_form=raw|normalized` 與 Unicode code-point offset space、驗證 offset/text 一致並附 block/page refs。`top_k` 為 soft limit，保留數字／日期／條列事實可超出；遠端 token counter 不參與零 LLM 摘要路徑
-- **Native skill root overlap 只允許逐 root 顯式 opt-in**：預設仍拒絕 `.codex/skills`／`.agents/skills`，目前工作區僅對 `agents-local`（`C:\Users\allan\.agents\skills`）設定 `allow_native_scan_overlap=true`
-- **Skill 載入採全體 metadata 預編譯＋選中內容動態 materialize**：不把全部 SKILL.md 放進 context；可選離線 enrichment provider 只產生可快取 derived synonyms/positive/negative triggers/topic tags，runtime 仍為 0 LLM，graph truth 只來自來源結構與 lifecycle edges
-- **Skill IR 不修改 DocumentIR 0.2**：原始 skill files 是事實來源、各 generation JSON 是可驗證編譯物、SQLite/HNSW 是可刪除重建 sidecar；identity/scope/guardrails 與 explicit dependency closure 不可為了 budget 被裁掉
-- **升級入口必須先收斂 MCP lifecycle**：首次安裝可直接 pip；升級／重裝使用 `python -m documa.install`，持有 install lock、關閉／強制終止既有 server 後才呼叫 pip。plugin 不再以長駐 `documa-mcp.exe` 作為啟動 image
-> 歷史上做過的、目前仍然成立的決策摘要。被推翻的決策不列。
-- **回應層 token 慣例**：短 id + `block_id_prefix` 宣告、omit-empty、`page_ref_kind` 上提、citation 四欄收斂為單一 `page` label（詳見 HISTORY `[2026-07-23]`）
-- **MCP wire 單份傳輸**：FastMCP wrapper 回傳 compact JSON 字串 + `structured_output=False`；`call_documa_tool` direct 路徑仍雙保留（詳見 HISTORY `[2026-07-23]`）
-- **預設值就是產品**：skill 裡教 LLM 調的參數一律轉成工具預設值（nav、auto budget 2000、include_citations=False）（詳見 HISTORY `[2026-07-23]`）
-- **安裝預設也是產品**：base install 包含文件 adapters + MCP + tiktoken，只有 RapidOCR 留在 ll extra；plugin manifest 與安裝 pin 必須跟 project version 同步
-- **collection 讀取對 = `(document_id, block_id)`**：`read_ref`/`ir_document_id`/`bbox_refs` 已從搜尋列移除（詳見 HISTORY `[2026-07-23]`）
-- **doc-region 規則共用**：`documa.core.doc_regions` 供單文件與 collection 兩堆疊共用，避免 interfaces↔collections 循環匯入（詳見 HISTORY `[2026-07-23]`）
-- **HNSW 只作低信心 section router**：向量來自本機 lexical feature hash；exact lexical seed 優先，ANN 不直接成為 evidence、也不引入 embedding API／LLM decomposition／PPR
-- **agent profile 涵蓋完整 evidence 工作流**：補入 block_tree/list_blocks/source_window/block_xref；plugin 預設 `DOCUMA_MCP_PROFILE=agent`（詳見 HISTORY `[2026-07-23]`）
-- **decorative image 留在 Rust Layout IR、Documa 預設只記 aggregate**：內容／作者 Figure 才提升為 `ImageIR`；`rust_pdf_include_decorative_images=True` 可逆地保留全部 occurrence
-- **Rust 只替換 parser adapter，不替換 renderer**：OCR/page preview 仍需 PyMuPDF；Rust 座標只接受 `layout_unrotated_top_left`，跨頁/domain/LLM 語意留在 Documa
-- **Rust Documa metadata 預設 compact、verbose opt-in**：`compact_trace_v1` 以共享 schema 保留 ordinal/MCID/text-origin/rule，page object/coordinate space 向上繼承；`rust_pdf_include_verbose_metadata=True` 恢復舊形狀
-- **Rust lazy finalization 是 terminal patch stream**：頁面先映射，metadata 在 exhaustion 原地更新，再以 `draining_stable_id_patches_v1` 逐頁套用 role/main-flow；不得在頁面迴圈前把 capabilities/warnings 當最終值
-- **Office 引用依來源模型分流**：DOCX/XLS/XLSX 使用 `structural`，PPTX 使用 `slide_number_1_based` 且只有實際 shape bbox 才 visual；不得將 Office logical units 顯示成 PDF 頁碼
-- **Office fallback 比 recoverable 更嚴格**：auto 只接受 binding/contract/capability allowlist；corrupt、encrypted、limit 即使底層標 recoverable 也不得切 Python
+Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 reference audit 各 100/100；13 個文件及閘門測試通過，並在重建後的已安裝 runtime 核對版本、doctor、解析、搜尋、讀取與引用。正式放行須有乾淨候選 SHA 的遠端必要檢查與分支規則證據，目前未放行。
 
-- **替換採可逆 provider，不刪舊能力**：Rust 負責 PDF extraction，PyMuPDF 保留 renderer/OCR 與明確回退；LingXi 負責預設 `keyword_terms`，n-gram 保留為缺模型回退與新詞能力補償，直到等價的新詞／gold gate 通過。
+### 下一步
 
-### 已知地雷（仍需注意）
-- **Lingxi 0.4.5 不是舊版摘要 list**：schema v2 回傳結構化 blocks 與 UTF-8 byte spans；必須經 adapter 驗證與轉成 Unicode code point。內建 namespace 避開外部 `lingxi` distribution，且不受全域 `LINGXI_ASSETS` 影響。`native/lingxi/VENDOR.json`／`ASSETS.md` 是模型雜湊與來源核准依據，打包不得混入舊模型、corpus 或 training artifacts。
-- **隔離 artifact 全套測試的 Windows 啟動差異**：venv redirector PID 不等於真正 Python PID；guarded-install 測試需使用 base Python 加 `-S`，只 `site.addsitedir(test-env/Lib/site-packages)` 載入隔離 wheel 與 dependencies。pytest temp 不可放 `build/`（code graph 會排除）；MCP asyncio named pipe 在 sandbox 可能需單次 scoped escalation。
-- **Managed skill roots 不得位於 Codex 原生掃描路徑**：原生 loader 只應看見 plugin bootstrap，否則同一 skill 可能被原生與 Documa 重複注入；root 必須顯式設定 stable id/path/priority/enabled/trusted
-- **一般 pip/wheel 沒有可靠的 pre-install hook**：無法由「尚未安裝的新版程式碼」在 pip 覆寫舊 launcher 前自行關閉 MCP；首次安裝直接 pip，後續升級必須走 `python -m documa.install`
-- **`documa.install --force-reinstall` 會讓 pip 重新解析／重裝完整依賴樹**：共用全域 Python 可能因此升級其他專案的套件並產生 `pip check` 衝突；artifact smoke 優先使用隔離環境，或後續為 installer 補受控 `--no-deps` 能力
-> 踩過且未來仍可能重踩的坑的一句話提醒。已徹底不可能重現的不列。
-- **FastMCP `structured_output=False` 的 dict 回傳會被 `pydantic_core.to_json(indent=2)` pretty-print**——必須自己序列化成 str 回傳才是 compact（詳見 HISTORY `[2026-07-23]`）
-- **`DocumentBlockType.TOC.value == "table_of_content"` 不是 `"toc"`**——用字串比對 block type 時務必查 `ir.py` enum 值（詳見 HISTORY `[2026-07-23]`）
-- **測試用 `_CharCounter`（一字一 token）會誤觸 search 的 auto response budget**——斷言完整回應形狀的測試要傳 `max_response_tokens=0` 關閉（詳見 HISTORY `[2026-07-23]`）
-- **INDEX_VERSION=4 / sidecar schema v2**：v0.5.0 前的 collection index，以及未含 `hnsw-route-v1` 的 search sidecar 都是 stale 衍生物；需重建後才使用 indexed routing
-- **`document_block_text()` 每次都重建全文件 source-text map**——大量迴圈不可逐 block 呼叫；sidecar 必須一次建 map 並重用（詳見 HISTORY `[2026-07-24]`）
-- **`test_registry_locking` 在 Windows 全套跑偶發 `PermissionError` flake**，單獨重跑即過
-- **Source install 現在會編譯兩個 Rust extension**：需要 Rust 1.88+ 與平台 linker；預建 wheel 使用者不需要 toolchain。Windows CPython 3.10 wheel 已驗證，Linux/macOS wheel 仍需 CI 實跑
-- **Release tests 不得直接信任既有 `build/lib*`**：版本推進後舊 build cache 可能仍載入前版 Python 檔；以新 wheel 解包／隔離安裝後跑全套才是 artifact gate
+本機工作已完成。正式發布的外部步驟維持待授權；同意後才可提交候選、核對 GitHub 的同 SHA 必要檢查及分支保護，並按發布流程執行。
 
-- **關閉 pytest plugin autoload 會拿掉 snapshot fixtures**：全套需顯式 `-p pytest_datadir.plugin -p pytest_regressions.plugin`
-- **Rust memory gate 已過但不可直接切換**：Stage 6D 完整 Documa 峰值 646,643,712 bytes（1.056367x PyMuPDF）；字元／tagged-order／私有 table-image gold 仍是 NO-GO
-- **readiness 不是 accuracy**：fixture readiness 18/18 只證明檔案與 capability contract 齊備；2026-07-30 Rust quality mode 實測為 9 passed / 9 failed，不得寫成品質全過。
-- **LingXi 完整 stage 目前不是加速項**：保留 n-gram 新詞／support 後，12 份 fixture 暖機中位數 13.9652 ms，較 n-gram 11.0256 ms 慢 26.66%；優勢是 leaf keyword 語意排序，不是整段 pipeline latency。
+### DECISIONS
 
----
+- 維持 Documa 文件理解套件定位、既有公開 Python／CLI／MCP／function calling 和文件原文。DocumentIR 維持 parser-neutral，SkillIR、ContextIR 及圖譜各保留授權範圍。來源與可重建衍生索引分離，共用契約按實際需要抽出。
+- 本次規格沿用現有七組預建 wheel。Python 語言版本支援和原生 wheel 平台要分開驗證。公開規則和實際發行另循授權。
+- 公開搜尋回應保留短 ID、來源導航與預算；MCP stdio 是單份 compact JSON，direct tool 呼叫既有 envelope 相容。Collection 讀取鍵為 document_id + block_id。任何新 receipt 計入完整回應預算。
+- PDF 保留 Rust-first auto、明確 pymupdf 回退和既有 OCR、renderer 界線。原生座標保留 layout_unrotated_top_left；Office 結構位置不冒充 PDF 頁碼，auto 回退沿既有能力 allowlist。Office 暴露 auto/rust/python。
+- LingXi 摘要是可重建的逐句來源投影，保留 raw／normalized 和 Unicode code-point offset。Rust LingXi schema v2 byte spans 由 adapter 驗證。keyword_provider=ngram 是相容回退。Provider 或 tokenizer 變更需重建衍生索引。
+- Dynamic Skill Loader 維持顯式 roots、獨立 SkillIR 與衍生索引、真實 tokenizer 預算。來源指令原文保留，必要 supporting resources 用讀取動作取得。原生掃描重疊只許逐 root opt-in。安裝升級使用 python -m documa.install 的既有守門流程。
+- CI 對 CPython 3.12 強制 85% 變更行／90% 核心分支。release gate 只接受同 SHA 的乾淨 required coverage 與遠端 required-check 證據。本機 working-tree receipts 可檢核相同 sdist，獨立留存。
+- Stage 2 保留各 transport 原有的曝光差異、CLI 旗標與序列化。MCP 各 profile 依 ToolSpec 註冊並保留順序；CLI-only 指令留在 CLI。寫入工具從既有 import 轉接共用原子 UTF-8 writer。
+- 本機讀取的回條雜湊完整原始引用；續讀位置維持既有游標。獨立 IR 按輸出目錄的上層範圍重驗，已登錄 ID 只在登錄與 IR 摘要相符時重驗其已授權來源。遠端讀取不發出網路請求。
+- Stage 4 讀取實體 PDF 頁碼，Office／Markdown 結構位置不算頁碼。只採 IR 已記錄的來源語言、信心和 OCR 來源；原始 enum low、medium、high 規範為 0、0.5、1，未知不比對。Strict schema 的選用子欄位可用 null 表示省略。
+- DOCUMA_SOURCE_ADAPTERS 須由宿主啟用精確 distribution 和 entry point。遠端快取只在有持久輸出、啟用模式和可信範圍時運作；Drive 帳號授權與已實測的版本綁重驗，HTTP 條件只送已核對的同一最終 URL。
+- Code Graph v2 在既有 SQLite 交易同步凍結來源與參照雜湊，v1 可唯讀或在同步時遷移。復原只接受同 workspace 版本及雜湊吻合的備份。批次文件重驗要比對不同解析產物時可指定 current_ir_path；歷史快照未能核對回 unknown。
+- Stage 7 選用 retriever 只取得 query 和已授權的 scope，候選的文字及引用由 Documa 原 IR 提供。規模基準以 256 個固定中英文 IR 模板配置成實際 registry 和 SQLite 文件數，量測 collection 索引與搜尋；模板 sidecar 共享，PDF 原始解析不計入 collection ingest。
+- 穩定品質採固定 PyMuPDF／ngram 政策、鎖定來源和標註 SHA-256，並各驗證 PDF en／zh-Hant、雙語 Markdown、DOCX zh-Hant 的引用與搜尋。完整 auto provider 仍觀察。候選輪檔使用同一 sdist 的 Python 內容與雜湊相同的已驗證原生件；另從 sdist 獨立離線編譯及安裝。
+- README 和歷史架構入口連到現況資料。安裝 bundle 用 pip check 與 CLI version 驗證 runtime；需要 doctor 核對專案時，指定同版 repo checkout。
+
+### LANDMINES
+
+- 歷史 Actions 和現在工作樹測試依賴不同。最新品質 benchmark 仍 exit 1。工作樹尚未提交，因此本機 wheel 不承諾乾淨 commit 的來源身分。
+- Rust PDF 完整跨樣本品質仍不能由真人小樣本或 readiness 成績替代。保留既有 PyMuPDF 替代路徑。Code Graph pytest 暫存避免 build/ 等被排除目錄。
+- 安裝測試使用隔離環境，避免系統 Python 與 build/lib 原生模組遮蔽。Windows venv 轉接程序 PID 與執行端可能不同；pytest registry locking 曾偶發 PermissionError；關掉 plugin autoload 時顯式載入 snapshot fixtures。
+- 共用 Python 的強制 pip 重裝可能改變其他依賴。先用來源環境或隔離安裝檔，保留已知模型與原生模組雜湊。支援平台的歷史輪檔不涵蓋此次 HEAD。
+- ARM64 在本機模擬執行，使用任務專用 Docker volume documa-devloop-arm64-native-cache。3.10／3.11／3.12 均已安裝、核對原生模組且通過 smoke。
+- Stage 1 本機七組候選屬於共同 sdist 的工作樹快照；後續正式發布須從放行的同 SHA 重新驗證。
+- Linux 覆蓋 Documa、Office、PDF 三個 pytest 測試目錄。Office 使用原本的 native/office Python 搜尋路徑；把 Linux snapshot 放在 pytest 路徑最前方，以免讀入 Windows 原生模組。
+- 目前遠端驗收使用本機 HTTP 和 Drive 假服務；未對實際第三方帳號作存取或發布。舊 Windows 原始碼環境沒有原生 binding 的略過項目，最終原生 overlay 使用與 Stage 1 候選雜湊相同的三個模組驗證。
+- E 槽專用候選目錄是本機工作檔，Windows／x86 實裝沿用隔離環境的既有相依；ARM64 以既有固定 wheelhouse 斷網實裝。完整本機 matrix 不代表 GitHub 已取得乾淨 SHA 或已套用分支保護。
+
+### 證據索引
+
+- docs/spec/reliability-p0-p2/technical-spec.md
+- docs/spec/reliability-p0-p2/nontechnical-spec.md
+- docs/spec/reliability-p0-p2/codex-development-plan.md
+- docs/spec/codegraph-development-plan.md
+- https://github.com/AllanYiin/Documa/actions/runs/45469397653
+- docs/PDF_PRIORITY_INTEGRATION_20261012.md
+- docs/RUST_OFFICE_0_2_SYNC_20261012.md
+- docs/NATIVE_UPSTREAM_SYNC_20261012.md
+- native/pdf/docs/specs/stage-12/human-acceptance-2026-10-12.md
+- docs/documa/install-0.9.0.md
+- build/reliability/stage-0/README.md
+- build/reliability/stage-1/README.md
+- build/reliability/stage-1/linux-py3.12-r3/coverage-policy.json
+- build/reliability/stage-1/local-installed-wheel/smoke.json
+- build/reliability/stage-1/minimum-runtime/wheel-smoke.json
+- build/reliability/stage-1/linux-py3.12-r6/coverage-policy.json
+- build/reliability/stage-1/local-installed-candidate-matrix.json
+- build/reliability/stage-1/local-receipt-matrix-incomplete.log
+- build/reliability/stage-1/offline-cp312/smoke.json
+- build/reliability/stage-1/manylinux-aarch64/cp312-smoke.json
+- build/reliability/stage-1/manylinux-aarch64/cp312-install-truncated-index.log
+- build/reliability/stage-1/local-receipt-matrix-report.json
+- build/reliability/stage-1/candidate-sbom-validation.json
+- build/reliability/stage-2/README.md
+- build/reliability/stage-2/citation-family-junit.xml
+- build/reliability/stage-2/final-windows-public.log
+- build/reliability/stage-2/final-windows-junit.xml
+- build/reliability/stage-2/final-linux-replay-status.tsv
+- build/reliability/stage-2/final-linux-documa-junit.xml
+- build/reliability/stage-2/final-linux-office-junit.xml
+- build/reliability/stage-2/final-linux-native-pdf-junit.xml
+- build/reliability/stage-2/final-linux-token.json
+- build/reliability/stage-3/README.md
+- build/reliability/stage-3/final-linux-status.tsv
+- build/reliability/stage-3/final-linux-junit.xml
+- build/reliability/stage-3/final-Windows-junit.xml
+- build/reliability/stage-3/final-Windows-receipt-stdio.json
+- tests/test_evidence_receipts.py
+- build/reliability/stage-4/final-linux-status.tsv
+- build/reliability/stage-4/final-linux-junit.xml
+- build/reliability/stage-4/final-Windows-junit.xml
+- build/reliability/stage-4/final-linux-performance.json
+- build/reliability/stage-4/final-Windows-filters-stdio.json
+- tests/test_search_metadata_filters.py
+- build/reliability/stage-5/final-linux-status.tsv
+- build/reliability/stage-5/final-linux-junit.xml
+- build/reliability/stage-5/final-Windows-native-junit.xml
+- build/reliability/stage-5/final-Windows-native-adapters.json
+- build/reliability/stage-5/windows-native-reused-binaries.json
+- docs/documa/source-adapters.md
+- docs/documa/remote-pdf.md
+- tests/fixtures/codegraph/schema-v1.sql
+- tests/test_code_graph_migrations.py
+- tests/test_verify_evidence.py
+- build/reliability/stage-6/final-linux-status.tsv
+- build/reliability/stage-6/final-linux-junit.xml
+- build/reliability/stage-6/final-Windows-junit.xml
+- build/reliability/stage-6/final-Windows-verify-stdio.json
+- benchmarks/collection_scale/run_collection_scale.py
+- tests/test_collection_hybrid.py
+- build/reliability/stage-7/final-linux-scale.json
+- build/reliability/stage-7/final-linux-lexical.json
+- build/reliability/stage-7/final-linux-junit.xml
+- build/reliability/stage-7/final-linux-schema-replay.exit
+- build/reliability/stage-7/final-Windows-junit.xml
+- .github/scripts/quality_gate.py
+- fixtures/quality/gate-policy.json
+- build/reliability/stage-8/final-stable-quality.json
+- build/reliability/stage-8/automatic-quality-observation.json
+- build/reliability/stage-8/coverage-policy.json
+- build/reliability/stage-8/verified-local-candidate.json
+- build/reliability/stage-8/candidate-sboms/
+- build/reliability/stage-8/required-gate-probes.json
+- build/reliability/stage-8/qa-summary.md
+- docs/documa/architecture-current.md
+- docs/spec/reliability-p0-p2/implementation-evidence.md
+- scripts/verify_current_documentation.py
+- tests/test_current_documentation.py
+- build/reliability/stage-9/final-docs-junit.xml
+- build/reliability/stage-9/cite.json
+
+### VALIDATION
+
+- Stage 1 本機矩陣 — PASS：local-receipt-matrix-report.json、local-installed-candidate-matrix.json；7 個 wheel、1 個 sdist、8 份 CycloneDX SBOM。
+- Stage 1 CI 與覆蓋率本機驗證 — PASS：linux-py3.12-r7/coverage-policy.json；761 PASS，變更行 100%、核心分支 93.15%。stage 1 CI 同 SHA 遠端仍待驗。
+- Stage 2 公開契約與行為 — PASS：Windows 與 Linux schema replay 及各平台的 16 個 direct／CLI／MCP stdio 案例。僅排除 Stage 0 誤收的兩個私有函式。
+- Stage 2 定向與完整回歸 — PASS：Windows 168 PASS。Linux 654+97+17 PASS、7+5+2 SKIP、70 個 subtests PASS；搜尋 token 基準的 budget_correctness 為 1.0。Ruff 和 git diff --check 通過。
+- Stage 3 引用回條與相容性 — PASS：Linux 784 PASS、14 SKIP、70 subtests；Windows 187 項定向回歸，最後錯誤預算增量另通過 18 項定向測試。兩平台公開契約增量、既有 16 行為及實際 MCP stdio 回條均通過。
+- Stage 4 查詢條件、分頁與效能 — PASS：Windows 104 PASS；Linux 814 PASS、14 SKIP、70 subtests。完整公開投影、16 案例與 MCP 正反例通過。192 區塊固定 fixture 12 組交錯 p95 通過，本機最大增加 4.04 ms。
+- Stage 5 適配器與遠端重用 — PASS：兩平台公開契約與 16 行為案例一致，45 選擇／19 解析與獨立擴充；Windows 原生 114 PASS。Linux 837 PASS、14 SKIP、70 subtests。HTTP 304／Drive 同版本以本機服務證明 0 payload bytes／0 parse。
+- Stage 6 SQLite 遷移與批次重驗 — PASS：真實 schema-v1.sql fixture、SQLite integrity、備份 SHA、Windows 89 PASS、Linux 852 PASS／14 SKIP／71 subtests。實際 stdio 與公開契約增量、既有 16 行為通過。
+- Stage 7 混合檢索、相容性與集合規模 — PASS：120 個 lexical 排序／分頁案例、Windows 86 PASS、Linux 858 PASS／14 SKIP／71 subtests。三規模各 150 次搜尋；1k／10k／100k 的 p95 為 1.407／4.776／35.451 ms。公開契約增量重播已通過。
+- Stage 8 整合、品質及候選矩陣 — PASS：三個 Python 版本各 865 PASS、89.09% changed lines、90.83% core branches、29 個 stable 指標三次一致、6 個相依環境、7 個已安裝 wheel、1 個獨立重建 sdist、8 個 SBOM。
+- Stage 9 文件、安裝與可追溯交付 — PASS：目前介面、wheel 和相對連結一致性；錯工具／wheel／壞連結負例；13 個文件與閘門測試；已安裝 CLI 範例與 doctor；README 和 reference audit 100/100。
+- 正式遠端放行 — NOT_RUN：同 SHA GitHub required check 與分支規則仍未套用／實證，未發布。
 
 # 📜 HISTORY
 
@@ -542,3 +573,94 @@
 
 - [x] 2026-10-12：真人試評已完成並獲使用者明確核准，Stage 7.4 與後續開發允許繼續，不再等待第二位評閱者或計時紀錄。實測 3 頁／71 個框／27 個人工區塊；第二位／裁決／計時未執行且未冒充。文字 Tlm 位移修正、未分類框定位與單人草稿驗證修正均完成；Rust 266 PASS／1 ignored，Python 17 PASS／2 ONNX skipped，fmt／Clippy／UI self-tests／Ruff PASS。現行政策見 native/pdf/docs/specs/stage-12/human-acceptance-2026-10-12.md。
 - 使用者已要求將剩餘變更依主題／時間提交並推送 main。已同步遠端 Office 0.2 的 9 筆提交，保留其 DEVNOTE／封裝／adapter 更新。私人標註、PDF、頁面圖片與建置產物不進 Git。
+
+
+## [2026-12-01T00:27+08:00] Code Graph 交接核對與 P0–P2 規格
+
+<!-- devnote-review:65574be2f4340f1d33c27ea9 -->
+
+核對 Code Graph checkpoint、a404694 和本機四筆文件增量。新增三份 P0–P2 修改規格與架構圖。Windows 定向回歸 41 項通過，另重現既有 branch_id 問題。公開 CI failure 已核對；Linux 根因及發行驗收保留在 Stage 0／1。先前 SNAPSHOT 留在 runtime 自動備份。
+
+
+## [2026-12-01T02:53+08:00] devloop Stage 0 重現及 Stage 1 驗證
+
+<!-- devnote-review:5c293f5d5ebf05640b73ad77 -->
+
+完成歷史 CI 根因與三版本本機基準；修正 PyMuPDF 線框表格及階層搜尋 branch_id，加入依賴下限、CI coverage 與七平台候選驗證。已實測本機 3.12 wheel 正常與最低依賴。核心分支 84.26%，官方 manylinux 與同 SHA 放行仍待完成。
+
+
+## [2026-12-01T03:19+08:00] Stage 1 來源矩陣、覆蓋率與四組實裝通過
+
+<!-- devnote-review:d1a53ade142d9b564fe3b752 -->
+
+Linux 最終三版本各 758 PASS；核心分支 93.15%，CI 啟用強制驗證。已核對來源相同的 Windows x64 與 Linux x86_64 四組隔離安裝、最低依賴及 SBOM。ARM64 與遠端保護 gate 尚待結案。
+
+
+## [2026-12-01T03:45+08:00] ARM64 第一組與斷網實裝通過
+
+<!-- devnote-review:8290f48270d2db7afe956458 -->
+
+保留候選 ARM64 cp312 wheel 並以固定版本 wheelhouse 斷網實裝，完成第五組候選及 SBOM；Linux x86_64 cp312 亦以相同雜湊實測斷網。準備並校驗本機 Rust、Cargo、Python 建置依賴，續建 ARM64 cp311／cp310。遠端放行未核准。
+
+
+## [2026-12-01T04:31+08:00] 七組本機候選通過與 Stage 2 引用工具群
+
+<!-- devnote-review:1668217418a4992d24ec8901 -->
+
+七個 wheel、共同 sdist、八份 SBOM 均通過本機驗收，遠端仍待放行。Stage 2 已遷移首批五個引用工具，新增架構回歸檢查並移除 Skills 對兩個介面層功能的依賴。
+
+
+## [2026-12-01T04:49+08:00] Stage 2 全部工具契約與依賴邊界驗證
+
+<!-- devnote-review:13fd670d23ca547589f65a25 -->
+
+將 39 個工具的 handler、schema、profiles 與既有各入口投影集中為 ToolSpec。文件處理和原子寫入分別移到 pipeline 和 storage，以解除集合和品質基準的反向依賴，保留公開舊路徑。Windows 和 Linux 的完整公開契約及行為重播一致；Windows 168 項與 Linux 768 項測試通過。Stage 3 接續處理引用回條。
+
+
+## [2026-12-01T05:09+08:00] Stage 3 文件與 Code Graph 引用回條驗收
+
+<!-- devnote-review:7b48ed0913938e56fc817096 -->
+
+完成選用 evidence receipt、共用 canonical manifest、來源查核狀態、Git commit 證據與完整輸出預算。Windows／Linux 契約與既有行為回放、MCP stdio、Linux 784 項回歸通過。下一階段接上文件與集合的 metadata predicate。
+
+
+## [2026-12-01T05:27+08:00] Stage 4 文件與集合共用 metadata 過濾
+
+<!-- devnote-review:54b3a5a612cff1124992c606 -->
+
+完成兩入口的共同 predicate、Collection v5、條件與世代綁定 cursor，以及 recall／p95 交錯驗收。Windows 104 項、Linux 814 項通過。下一階段先驗收 lazy adapter registry，再做遠端重用。
+
+
+## [2026-12-01T05:49+08:00] Stage 5 lazy adapter 與遠端條件式重用
+
+<!-- devnote-review:9c60ebca9eac6ec49647264e -->
+
+完成惰性解析器宣告、獨立擴充允許清單、HTTP／Drive 重驗、metadata／payload、授權隔離、清除與配額。保留原公開契約。Windows 原生 114 項、Linux 837 項通過；同一遠端未變時實測不重下載或解析。
+
+
+## [2026-12-01T06:06+08:00] Stage 6 Code Graph 遷移、復原與批次驗證
+
+<!-- devnote-review:21964d1cb81d986a3f3365b3 -->
+
+拆分圖譜 SQLite 儲存並完成真實 v1→v2 遷移，鎖定世代與雜湊，保留舊讀者及可驗證備份。批次重驗納入來源、定位及索引變更。Windows 89、Linux 852 項測試和 MCP stdio 通過。
+
+
+## [2026-12-01T06:20+08:00] Stage 7 選用檢索器與三組集合規模基準
+
+<!-- devnote-review:c929f5596dbe4a9eebacc0dc -->
+
+完成選用 retriever、受授權範圍核對、RRF、原文引用與完整輸出預算。120 個 lexical 結果一致，實跑 1k／10k／100k 規模及 1% 增量與全量抽樣比對，Windows 86 項及 Linux 858 項測試通過。
+
+
+## [2026-12-01T07:17+08:00] Stage 8 穩定品質、覆蓋率與候選實裝驗收
+
+<!-- devnote-review:693ffb75f2fbce128032a187 -->
+
+29 項穩定品質三次校準並接入 CI；舊 filelock 相容性修復。三版本全量回歸、6 組相依、7 組已安裝 wheel、獨立 sdist 重建與 8 組 SBOM 均通過。自動 provider 觀察組 12 通過／5 失敗／1 略過。進入現況與交付文件。
+
+
+## [2026-12-01T07:26+08:00] Stage 9 現況文件與整體本機交付
+
+<!-- devnote-review:afb4730121ef9601d428a479 -->
+
+交付現況架構、介面／平台清單、逐項驗收與安裝指引。文件 gate、反例、13 個測試及實裝範例通過。Stage 0–9 本機完成。正式放行保留遠端同 SHA 與分支規則兩項未驗證狀態。

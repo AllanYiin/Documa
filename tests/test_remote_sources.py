@@ -496,7 +496,7 @@ def test_tool_and_mcp_schemas_share_optional_source_url():
 
 def test_image_only_remote_pdf_reports_ocr_required(fake_transport, monkeypatch):
     from documa.core.ir import DocumentIR, PageIR
-    import documa.interfaces.tools as tool_module
+    from documa.pipeline import document_processing
 
     responses, _ = fake_transport
     responses.append(FakeResponse(b"%PDF-1.7\n"))
@@ -506,7 +506,7 @@ def test_image_only_remote_pdf_reports_ocr_required(fake_transport, monkeypatch)
             return DocumentIR(id="scanned", source_name=source, parser="pymupdf",
                               pages=[PageIR(id="p", page_number=1, width=600, height=800)])
 
-    monkeypatch.setattr(tool_module, "adapter_for_source", lambda *args, **kwargs: ImageOnlyAdapter())
+    monkeypatch.setattr(document_processing, "adapter_for_source", lambda *args, **kwargs: ImageOnlyAdapter())
     payload = process_document_tool("https://public.test/scanned.pdf", keyword_provider="ngram")
     assert payload["status"] == "ok"
     assert payload["reading_status"] == "ocr_required"

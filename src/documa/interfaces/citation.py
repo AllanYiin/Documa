@@ -70,6 +70,47 @@ def _find_chunk(document: DocumentIR, chunk_id: str) -> ChunkIR | None:
     return None
 
 
+def evidence_details(
+    document: DocumentIR, ref_id: str, *, chunk: bool | None = False
+) -> tuple[str, str | None, list[int], list[str]]:
+    """Resolve the full referenced source text, independently of the displayed excerpt."""
+    if chunk is not False:
+        item = _find_chunk(document, ref_id)
+        if item is not None:
+            return (
+                item.id,
+                item.text.raw_text,
+                list(item.page_refs),
+                list(item.source_block_ids),
+            )
+    if chunk is not True:
+        hit = _resolve_block(document, ref_id)
+        if hit is not None:
+            kind, block = hit
+            if kind == "page_block":
+                page, physical_block = block
+                return (
+                    physical_block.id,
+                    physical_block.text.raw_text if physical_block.text else "",
+                    [page.page_number],
+                    [physical_block.id],
+                )
+            ids = list(block.source_block_ids)
+            source_text = {
+                source.id: source.text.raw_text
+                for page in document.pages
+                for source in page.blocks
+                if source.text
+            }
+            return (
+                block.id,
+                "\n\n".join(source_text[item] for item in ids if item in source_text),
+                list(block.page_refs),
+                ids,
+            )
+    return ref_id, None, [], []
+
+
 def _block_facts(document: DocumentIR, kind: str, resolved) -> dict[str, Any]:
     """Extract page refs, paired bboxes, and excerpt for a resolved block."""
     if kind == "document_block":

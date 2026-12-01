@@ -104,8 +104,7 @@ def load_registry(store_dir: str | Path = DEFAULT_STORE_DIR) -> dict[str, Any] |
 
 
 def _save_registry(store_dir: Path, data: dict[str, Any]) -> None:
-    # Local import: tools.py imports this module, so keep the reverse edge lazy.
-    from documa.interfaces.tools import write_payload
+    from documa.storage.payloads import write_payload
 
     _registry_path(store_dir).parent.mkdir(parents=True, exist_ok=True)
     write_payload(_registry_path(store_dir), data)
@@ -158,7 +157,7 @@ def ingest_document(
     directory is content-addressed, so both write identical bytes and the
     second commit turns into a dedup hit.
     """
-    from documa.interfaces.tools import process_document_tool
+    from documa.pipeline.document_processing import process_document
 
     source_path = Path(source)
     if not source_path.is_file():
@@ -186,7 +185,7 @@ def ingest_document(
 
     # Expensive work happens unlocked.
     document_dir = _documents_dir(store) / document_id
-    result = process_document_tool(
+    result = process_document(
         source=str(source_path),
         out=str(document_dir),
         lang=lang,
@@ -215,7 +214,7 @@ def ingest_document(
         "superseded_by": None,
     }
 
-    from documa.interfaces.tools import write_payload
+    from documa.storage.payloads import write_payload
 
     try:
         with _registry_write_lock(store, lock_timeout):

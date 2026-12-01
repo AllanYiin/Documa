@@ -2,6 +2,8 @@
 
 先選 runtime 的作業系統／CPU／Python ABI，再選宿主插件。插件不內嵌 Python runtime；四份 wrapper 都使用同一個 Documa 0.9.0。
 
+本頁說明 0.9.0 的環境與 bundle 選擇。可靠性改版的候選檔已完成本機實裝，正式放行待乾淨候選提交的必要檢查及分支規則證據。 [現況架構與介面](architecture-current.md) · [實作與驗收對照](../spec/reliability-p0-p2/implementation-evidence.md)
+
 ## Runtime
 
 | 目錄／bundle | 目標 |
@@ -19,8 +21,11 @@
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --find-links runtime/linux-arm64 'documa==0.9.0'
-python -m documa.cli doctor --no-benchmark
+python -m pip check
+python -m documa.cli --version
 ```
+
+安裝後會看到 Documa 的版本與相依檢查結果。若有同版 repo checkout，可再執行 `python -m documa.cli doctor --project-root /path/to/Documa --no-benchmark`，讓 doctor 依該 checkout 核對專案文件和 fixture manifest。
 
 Windows 請選 `runtime/windows-x86_64`，以 CPython 3.10 執行 pip。需要套件索引下載一般 Python 相依套件；三個 Rust 模組與 LingXi 模型已內建，不需另裝 LingXi。OCR 是選用功能，未納入本次非 OCR 驗證。
 

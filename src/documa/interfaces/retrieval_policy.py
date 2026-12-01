@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from typing import Any
+
+from documa.core.fingerprints import stable_simhash as stable_simhash
 
 
 _INTENT_PATTERNS = {
@@ -47,17 +48,6 @@ def intent_fit_score(answer_tags: list[str], intents: list[str]) -> float:
     if not factual:
         return 1.0
     return len(set(answer_tags).intersection(factual)) / len(set(factual))
-
-
-def stable_simhash(text: str, bits: int = 64) -> int:
-    """Stable SimHash; Python's process-randomized hash() is never used."""
-    tokens = re.findall(r"[a-z0-9_+\-]{2,}|[\u4e00-\u9fff]{2,}", text.casefold())
-    weights = [0] * bits
-    for token in tokens:
-        digest = int.from_bytes(hashlib.blake2b(token.encode("utf-8"), digest_size=bits // 8).digest(), "big")
-        for index in range(bits):
-            weights[index] += 1 if digest & (1 << index) else -1
-    return sum((1 << index) for index, value in enumerate(weights) if value >= 0)
 
 
 def hamming_distance(left: int, right: int) -> int:

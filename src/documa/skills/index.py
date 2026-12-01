@@ -11,8 +11,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from documa.interfaces.retrieval_policy import stable_simhash
-from documa.pipeline.block_keywords import extract_new_word_terms
+from documa.core.fingerprints import stable_simhash
+from documa.core.new_words import extract_new_word_terms
 from documa.search import hnsw
 from documa.skills.store import active_skill_entries, index_path, load_skill_ir
 

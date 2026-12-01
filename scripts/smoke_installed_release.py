@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import importlib.metadata
@@ -10,6 +11,7 @@ import json
 import os
 import platform
 import sys
+import sysconfig
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -44,13 +46,18 @@ def spacing_pdf() -> bytes:
 
 
 async def smoke() -> dict:
-    assert documa.__version__ == importlib.metadata.version("documa") == "0.9.0"
+    if not __debug__:
+        raise RuntimeError("Release smoke tests require Python assertions to be enabled")
+    assert documa.__version__ == importlib.metadata.version("documa")
+    installed_roots = {Path(sysconfig.get_path(kind)).resolve() for kind in ("purelib", "platlib")}
+    assert any(Path(documa.__file__).resolve().is_relative_to(root) for root in installed_roots), documa.__file__
     assert importlib.util.find_spec("lingxi") is None, "Run in an environment without external LingXi"
     module, version = lingxi_binding()
     assert version == "0.4.5"
     native_hashes = {}
     for name in ("rust_office._core", "rust_pdf._native", "documa._vendor.lingxi._core"):
         native = importlib.import_module(name)
+        assert any(Path(native.__file__).resolve().is_relative_to(root) for root in installed_roots), native.__file__
         native_hashes[name] = hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest()
 
     with TemporaryDirectory(prefix="documa-release-smoke-") as temporary:
@@ -71,31 +78,47 @@ async def smoke() -> dict:
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 names = {tool.name for tool in (await session.list_tools()).tools}
-                assert {"documa_process", "documa_summarize", "documa_search_blocks"} <= names
+                assert {
+                    "documa_process", "documa_summarize", "documa_search_blocks",
+                    "documa_read_block", "documa_cite_block",
+                } <= names
+
+                async def call(name: str, arguments: dict) -> dict:
+                    result = await session.call_tool(name, arguments)
+                    assert not getattr(result, "is_error", getattr(result, "isError", False)), result
+                    payload = json.loads(next(item.text for item in result.content if item.type == "text"))
+                    assert payload["status"] == "ok", payload
+                    return payload
+
                 # Regression: MCP 2 redirects fd 0; the watchdog must not exit.
                 await asyncio.sleep(4.5)
-                processed = await session.call_tool("documa_process", {"source": str(source), "out": str(root / "out")})
-                assert not getattr(processed, "is_error", getattr(processed, "isError", False)), processed
+                await call("documa_process", {"source": str(source), "out": str(root / "out")})
                 ir = root / "out/documa.ir.json"
                 assert ir.is_file()
-                result = await session.call_tool("documa_summarize", {"ir_path": str(ir), "top_k": 2})
-                assert not getattr(result, "is_error", getattr(result, "isError", False)), result
-                payload = json.loads(next(item.text for item in result.content if item.type == "text"))
-                assert payload["status"] == "ok" and payload["provider_version"] == "0.4.5"
+                payload = await call("documa_summarize", {"ir_path": str(ir), "top_k": 2})
+                assert payload["provider_version"] == "0.4.5"
                 assert payload["sentences"] and payload["uses_llm"] is False and payload["llm_tokens_used"] == 0
                 assert all(row["source_block_ids"] and row["block_ids"] for row in payload["sentences"])
                 pdf = root / "spacing.pdf"
                 pdf.write_bytes(spacing_pdf())
-                parsed = await session.call_tool("documa_process", {
+                await call("documa_process", {
                     "source": str(pdf), "out": str(root / "pdf-out"), "pdf_provider": "rust",
                 })
-                assert not getattr(parsed, "is_error", getattr(parsed, "isError", False)), parsed
-                pdf_ir = json.loads((root / "pdf-out/documa.ir.json").read_text(encoding="utf-8"))
+                pdf_ir_path = root / "pdf-out/documa.ir.json"
+                pdf_ir = json.loads(pdf_ir_path.read_text(encoding="utf-8"))
                 assert pdf_ir["parser"] == "rust_pdf" and len(pdf_ir["pages"]) == 1
                 raw_text = "\n".join(block.get("text", {}).get("raw_text", "")
                                      for page in pdf_ir["pages"] for block in page["blocks"]
                                      if block.get("text"))
                 assert "We propose" in raw_text, raw_text
+                matches = await call("documa_search_blocks", {
+                    "ir_path": str(pdf_ir_path), "query": "propose model", "limit": 1,
+                })
+                block = {"ir_path": str(pdf_ir_path), "block_id": matches["results"][0]["block_id"]}
+                read = await call("documa_read_block", block)
+                citation = await call("documa_cite_block", block)
+                assert "We propose" in read["content"] and read["page_refs"] == [1], read
+                assert citation["page_refs"] == [1] and "We propose" in citation["excerpt"], citation
                 return {
                     "status": "PASS", "documa": documa.__version__, "lingxi": version,
                     "python": platform.python_version(), "machine": platform.machine(),
@@ -105,9 +128,16 @@ async def smoke() -> dict:
                     "mcp_transport": "stdio", "mcp_idle_seconds": 4.5,
                     "tool_count": len(names), "summary_rows": len(payload["sentences"]),
                     "source_refs": "PASS", "uses_llm": False,
-                    "rust_pdf_spacing": "PASS",
+                    "rust_pdf_spacing": "PASS", "search_read_cite": "PASS",
                 }
 
 
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(smoke()), ensure_ascii=False, indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    encoded = json.dumps(asyncio.run(smoke()), ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(encoded, encoding="utf-8")
+    else:
+        print(encoded, end="")

@@ -2,6 +2,7 @@ graft native
 include scripts/build_manylinux_release.sh
 include scripts/smoke_installed_release.py
 include scripts/verify_release_artifacts.py
+include scripts/verify_release_candidate.py
 include scripts/package_release.py
 include scripts/package_plugins.py
 include docs/documa/install-0.9.0.md

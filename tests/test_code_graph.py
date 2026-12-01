@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from io import StringIO
 from pathlib import Path
 
@@ -19,10 +21,11 @@ from documa.codegraph import (
     sync_code_graph,
     watch_code_graph,
 )
-from documa.codegraph.store import open_code_graph
+from documa.codegraph.store import clear_code_graph, open_code_graph, workspace_id_for_root
+from documa.codegraph.python_adapter import PythonCodeAdapter
 from documa.cli import main
 from documa.core.ir import BlockIR, BlockType, DocumentIR, PageIR, TextContent, to_plain_data
-from documa.interfaces import call_documa_tool
+from documa.interfaces import call_documa_tool, verify_evidence_tool
 from documa.interfaces.token_counting import TiktokenCounter
 from documa.interfaces.tool_schemas import documa_tool_schemas
 
@@ -40,6 +43,252 @@ class SummaryProvider:
 
     def summarize(self, node: dict) -> str:
         return f"Derived summary for {node['qualifiedName']}"
+
+
+def test_graph_sync_validates_configuration_before_creating_an_index(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    store = tmp_path / "store"
+    outside = tmp_path / "outside.py"
+    outside.write_text("outside = True\n", encoding="utf-8")
+    for root, options, expected in (
+        (repository, {"analysis_profile": "unknown"}, "CODE_ANALYSIS_PROFILE_INVALID"),
+        (tmp_path / "missing", {}, "CODE_ROOT_INVALID"),
+        (repository, {"source_roots": ["missing"]}, "CODE_SOURCE_ROOT_INVALID"),
+        (repository, {"document_paths": [str(outside)]}, "CODE_DOCUMENT_OUTSIDE_SCOPE"),
+        (repository, {"languages": []}, "CODE_LANGUAGE_INVALID"),
+    ):
+        with pytest.raises(CodeGraphError) as exc:
+            sync_code_graph(root, store_dir=store, **options)
+        assert exc.value.code == expected
+    assert not store.exists()
+
+
+def test_graph_scope_filters_and_freshness_reasons(tmp_path, monkeypatch):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    for name in ("selected.py", "excluded.py", "unmatched.py"):
+        (repository / name).write_text("def example():\n    return True\n", encoding="utf-8")
+    store = tmp_path / "store"
+    graph = sync_code_graph(repository, store_dir=store, include=["selected.py", "excluded.py"], exclude=["excluded.py"])
+    assert graph["parsed"] == 1
+    workspace = graph["workspace_id"]
+    assert code_graph_status(workspace, store)["freshness"] == {"state": "fresh"}
+    with monkeypatch.context() as context:
+        context.setattr(PythonCodeAdapter, "version", "changed-for-test")
+        assert code_graph_status(workspace, store)["freshness"] == {"state": "stale", "reason": "adapter_version_changed"}
+    with closing(sqlite3.connect(graph["index_path"])) as connection, connection:
+        connection.execute("DELETE FROM metadata WHERE key = 'scope'")
+    assert code_graph_status(workspace, store)["freshness"] == {"state": "stale", "reason": "index_scope_missing"}
+
+
+def test_graph_inspection_and_clear_reject_an_unrecognized_schema(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    store = tmp_path / "store"
+    workspace = workspace_id_for_root(repository)
+    assert not clear_code_graph(workspace, store)["cleared"]
+    for missing in (workspace, "invalid"):
+        with pytest.raises(CodeGraphError) as exc:
+            open_code_graph(missing, store)
+        assert exc.value.code == "CODE_GRAPH_NOT_FOUND"
+
+    graph = sync_code_graph(repository, store_dir=store)
+    assert clear_code_graph(workspace, store)["cleared"]
+    assert not clear_code_graph(workspace, store)["cleared"]
+    with closing(sqlite3.connect(graph["index_path"])) as connection, connection:
+        connection.execute("PRAGMA user_version = 999")
+    with pytest.raises(CodeGraphError) as exc:
+        clear_code_graph(workspace, store)
+    assert exc.value.code == "CODE_GRAPH_VERSION_OUTDATED"
+    with closing(sqlite3.connect(graph["index_path"])) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 999
+
+
+def test_graph_rebuilds_bindings_when_an_import_changes_or_disappears(tmp_path):
+    source = tmp_path / "example.py"
+    body = "def value():\n    return 1\n"
+    source.write_text("import math\n" + body, encoding="utf-8")
+    store = tmp_path / ".documa"
+    starting = sync_code_graph(tmp_path, store_dir=store)
+    for new_body in ("import json\n" + body, body):
+        source.write_text(new_body, encoding="utf-8")
+        updated = sync_code_graph(tmp_path, store_dir=store)
+        assert updated["resolution"]["reason"] == "global_bindings_changed"
+        assert updated["generation"] != starting["generation"]
+        starting = updated
+
+
+@pytest.mark.parametrize("when", ["before_parse", "after_parse"])
+def test_sync_rejects_racing_source_changes_without_replacing_graph(tmp_path, monkeypatch, when):
+    source = tmp_path / "example.py"
+    source.write_text("def value():\n    return 1\n", encoding="utf-8")
+    store = tmp_path / ".documa"
+    starting = sync_code_graph(tmp_path, store_dir=store)
+    source.write_text("def value():\n    return 2\n", encoding="utf-8")
+    original_parse = PythonCodeAdapter.parse
+
+    def parse(self, *args):
+        if when == "before_parse":
+            source.write_text("def value():\n    return 3\n", encoding="utf-8")
+        result = original_parse(self, *args)
+        if when == "after_parse":
+            source.write_text("def value():\n    return 3\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(PythonCodeAdapter, "parse", parse)
+    with pytest.raises(CodeGraphError) as exc:
+        sync_code_graph(tmp_path, store_dir=store)
+    assert exc.value.code == "CODE_SOURCE_CHANGED_DURING_SYNC"
+    status = code_graph_status(starting["workspace_id"], store)
+    assert status["active_generation"] == starting["generation"]
+    assert status["freshness"]["state"] == "stale"
+
+
+def test_optional_summary_enrichment_preserves_graph_for_missing_and_invalid_results(tmp_path):
+    (tmp_path / "example.py").write_text("def value():\n    return 1\n", encoding="utf-8")
+    store = tmp_path / ".documa"
+    graph = sync_code_graph(tmp_path, store_dir=store)
+
+    class EmptyProvider(SummaryProvider):
+        def summarize(self, node):
+            return None
+
+    class InvalidProvider(SummaryProvider):
+        def summarize(self, node):
+            return "  "
+
+    assert sync_code_graph(tmp_path, store_dir=store, enrichment_provider=EmptyProvider())["enriched"] == 0
+    for invalid, code in ((object(), "CODE_ENRICHMENT_PROVIDER_INVALID"), (InvalidProvider(), "CODE_ENRICHMENT_OUTPUT_INVALID")):
+        with pytest.raises(CodeGraphError) as exc:
+            sync_code_graph(tmp_path, store_dir=store, enrichment_provider=invalid)
+        assert exc.value.code == code
+    assert code_graph_status(graph["workspace_id"], store)["active_generation"] == graph["generation"]
+
+
+def test_sync_tracks_scope_changes_without_reparsing_identical_membership(tmp_path):
+    (tmp_path / "example.py").write_text("def value():\n    return 1\n", encoding="utf-8")
+    store = tmp_path / ".documa"
+    initial = sync_code_graph(tmp_path, include=["*.py"], store_dir=store)
+    changed = sync_code_graph(tmp_path, include=["*.py", "*.md"], store_dir=store)
+    assert changed["changed"] is True
+    assert changed["parsed"] == 0 and changed["unchanged"] == 1
+    assert changed["resolution"]["reason"] == "bindings_unchanged"
+    assert changed["generation"] != initial["generation"]
+    assert code_graph_status(initial["workspace_id"], store)["freshness"]["state"] == "fresh"
+
+
+def test_line_and_file_references_survive_an_unrelated_scoped_update(tmp_path):
+    (tmp_path / "service.py").write_text("# Service\n\ndef serve():\n    return 1\n\ndef other():\n    return 2\n", encoding="utf-8")
+    settings = tmp_path / "settings.py"
+    settings.write_text("def port():\n    return 10\n", encoding="utf-8")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_service.py").write_text(
+        "from service import serve\n\ndef test_service():\n    assert serve() == 1\n", encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "# Service\n\n[Source file](service.py)\n\n[Implementation](service.py#L3-L4)\n\n[Bad span](service.py#L50)\n",
+        encoding="utf-8",
+    )
+    store = tmp_path / ".documa"
+    workspace = sync_code_graph(tmp_path, store_dir=store)["workspace_id"]
+
+    def references():
+        with closing(open_code_graph(workspace, store)) as connection:
+            edges = {
+                (row["type"], row["kind"], row["source_locator"], row["resolution"], row["metadata_json"])
+                for row in connection.execute("""
+                    SELECT edges.type, nodes.kind, nodes.source_locator, edges.resolution, edges.metadata_json
+                    FROM edges JOIN nodes ON nodes.node_id = edges.target_node_id
+                    WHERE edges.type IN ('documents', 'tests')
+                """)
+            }
+            unresolved = {
+                row["expression"] for row in connection.execute(
+                    "SELECT expression FROM blindspots WHERE code = 'UNRESOLVED_DOCUMENT_REFERENCE'"
+                )
+            }
+        return edges, unresolved
+
+    original, unresolved = references()
+    kinds = {(kind, node_kind, locator, resolution) for kind, node_kind, locator, resolution, _ in original}
+    assert ("documents", "file", "service.py", "EXACT") in kinds
+    assert ("documents", "function", "service.py", "EXACT") in kinds
+    assert any(kind == "tests" and locator == "service.py" for kind, _, locator, _ in kinds)
+    assert unresolved == {"service.py#L50"}
+
+    settings.write_text("def port():\n    return 11\n", encoding="utf-8")
+    changed = sync_code_graph(tmp_path, store_dir=store)
+    assert changed["resolution"]["mode"] == "scoped"
+    assert references() == (original, unresolved)
+
+
+def test_changing_a_rust_manifest_requires_global_resolution_in_rust_only_mode(tmp_path):
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text('[package]\nname = "tiny"\nversion = "0.1.0"\n', encoding="utf-8")
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "lib.rs").write_text("pub fn answer() -> u8 { 42 }\n", encoding="utf-8")
+    (tmp_path / "ignore.py").write_text("ignored = True\n", encoding="utf-8")
+    store = tmp_path / ".documa"
+    initial = sync_code_graph(tmp_path, languages=["rust"], store_dir=store)
+    manifest.write_text('[package]\nname = "tiny"\nversion = "0.1.1"\n', encoding="utf-8")
+    changed = sync_code_graph(tmp_path, languages=["rust"], store_dir=store)
+    assert changed["generation"] != initial["generation"]
+    assert changed["resolution"]["reason"] == "rust_or_cargo_changed"
+    assert changed["coverage"]["rust"]["discovered"] == 1
+    assert "python" not in changed["coverage"]
+
+
+def test_resolver_keeps_protocol_decorators_and_imported_members_distinct(tmp_path):
+    (tmp_path / "library.py").write_text(
+        "class RunnerProtocol:\n"
+        "    def run(self): ...\n\n"
+        "class Runner(RunnerProtocol):\n"
+        "    @external_hook\n"
+        "    def run(self):\n"
+        "        return 42\n\n"
+        "    @external_hook\n"
+        "    def run_local(self):\n"
+        "        return self.run()\n\n"
+        "def mark():\n"
+        "    return True\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "consumer.py").write_text(
+        "import library\n"
+        "from library import Runner as Engine\n\n"
+        "def call_runner():\n"
+        "    Engine().run()\n"
+        "    Engine().unknown()\n"
+        "    instance: library.Runner = library.Runner()\n"
+        "    instance.run()\n"
+        "    library.Runner.run(instance)\n"
+        "    Engine.run(instance)\n"
+        "    library.mark()\n"
+        "    library.never_defined()\n",
+        encoding="utf-8",
+    )
+    store = tmp_path / ".documa"
+    workspace = sync_code_graph(tmp_path, store_dir=store)["workspace_id"]
+    with closing(open_code_graph(workspace, store)) as connection:
+        edges = {tuple(row) for row in connection.execute("""
+            SELECT source.qualified_name, edges.type, target.qualified_name, edges.resolution
+            FROM edges JOIN nodes source ON source.node_id = edges.source_node_id
+                       JOIN nodes target ON target.node_id = edges.target_node_id
+            WHERE edges.type IN ('implements', 'decorates', 'calls')
+        """)}
+        unresolved = {row["expression"] for row in connection.execute(
+            "SELECT expression FROM blindspots WHERE code = 'UNRESOLVED_CALL'"
+        )}
+    assert ("library.Runner", "implements", "library.RunnerProtocol", "RESOLVED") in edges
+    assert ("library.Runner.run", "decorates", "external_hook", "RESOLVED") in edges
+    assert ("library.Runner.run_local", "decorates", "external_hook", "RESOLVED") in edges
+    assert ("library.Runner.run_local", "calls", "library.Runner.run", "RESOLVED") in edges
+    assert ("consumer.call_runner", "calls", "library.Runner.run", "RESOLVED") in edges
+    assert ("consumer.call_runner", "calls", "library.mark", "RESOLVED") in edges
+    assert "library.never_defined" in unresolved
 
 
 def _write_repository(root: Path) -> None:
@@ -427,6 +676,16 @@ def test_git_diff_maps_commits_and_worktree_and_rereads_deleted_symbols(tmp_path
     assert cite["revision"] == base and "return 'before'" in cite["body"]
     reread = read_code_evidence(workspace, [cite["blockId"]], store_dir=store)["blocks"][0]
     assert reread["body"] == cite["body"] and reread["sourceHash"] == cite["sourceHash"]
+    receipt = read_code_evidence(workspace, [cite["blockId"]], store_dir=store, include_evidence_receipt=True)["blocks"][0]["evidence_receipt"]
+    assert receipt["verification_state"] == "fresh"
+    assert receipt["locator"]["kind"] == "git_lines"
+    assert receipt["locator"]["commit"] == base
+    assert receipt["source_digest"] == cite["sourceHash"]
+    assert not (root / "old.py").exists()
+    revalidated = verify_evidence_tool([{
+        "claim_id": "historical", "refs": [{"receipt": receipt, "store_dir": str(store)}],
+    }])
+    assert revalidated["items"][0]["evidence_state"] == "valid"
 
     working = query_code_graph(workspace, intent="git_diff", store_dir=store)
     assert working["base"] == head and working["head"] == "worktree"
@@ -551,10 +810,79 @@ def test_evidence_read_is_generation_and_hash_bound(tmp_path: Path):
     assert "def get" in read["blocks"][0]["body"]
     assert read["blocks"][0]["contentHash"] == lookup["nodes"][0]["contentHash"]
 
-    repository = tmp_path / "src" / "pkg" / "repository.py"
-    repository.write_text(repository.read_text(encoding="utf-8").replace("'value'", "'changed'"), encoding="utf-8")
-    with pytest.raises(CodeGraphError, match="changed after indexing"):
+    assert "evidence_receipt" not in read["blocks"][0]
+    args = {"store_dir": store, "include_evidence_receipt": True}
+    verified = read_code_evidence(
+        workspace_id, [block_id], total_max_bytes=1600, **args
+    )
+    receipt = verified["blocks"][0]["evidence_receipt"]
+    assert receipt["verification_state"] == "fresh"
+    assert receipt["locator"]["kind"] == "worktree"
+    assert receipt["source_digest"] == receipt["observed_source_digest"]
+    assert receipt["content_digest"] == read["blocks"][0]["contentHash"]
+    assert (
+        len(
+            json.dumps(
+                {"status": "ok", **verified}, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+        )
+        <= 1600
+    )
+
+    exit_code, cli_read = _run_cli(
+        [
+            "code-graph-read",
+            workspace_id,
+            "--block-id",
+            block_id,
+            "--store-dir",
+            str(store),
+            "--include-evidence-receipt",
+        ]
+    )
+    assert exit_code == 0, cli_read
+    assert (
+        cli_read["blocks"][0]["evidence_receipt"]["content_digest"]
+        == receipt["content_digest"]
+    )
+
+    unread = read_code_evidence(workspace_id, [block_id], total_max_bytes=360, **args)
+    assert unread["blocks"] == [] and unread["unreadBlockIds"] == [block_id]
+
+    package = tmp_path / "src" / "pkg"
+    (package / "unrelated.py").write_text("VALUE = 42\n", encoding="utf-8")
+    assert (
+        sync_code_graph(tmp_path, store_dir=store)["generation"] != synced["generation"]
+    )
+    refreshed = read_code_evidence(workspace_id, [block_id], **args)["blocks"][0][
+        "evidence_receipt"
+    ]
+    assert refreshed["verification_state"] == "fresh"
+    assert refreshed["index_digest"] != receipt["index_digest"]
+    assert refreshed["content_digest"] == receipt["content_digest"]
+
+    repository = package / "repository.py"
+    repository.write_text(
+        repository.read_text(encoding="utf-8").replace("'value'", "'changed'"),
+        encoding="utf-8",
+    )
+    with pytest.raises(CodeGraphError, match="changed after indexing") as legacy:
         read_code_evidence(workspace_id, [block_id], store_dir=store)
+    assert legacy.value.receipt is None
+    with pytest.raises(CodeGraphError, match="changed after indexing") as stale:
+        read_code_evidence(workspace_id, [block_id], **args)
+    assert stale.value.receipt["verification_state"] == "stale"
+    assert stale.value.receipt["stale_reason"] == "source_changed"
+    limited = call_documa_tool("documa_read_code_evidence", {
+        "workspace_id": workspace_id, "block_ids": [block_id], "store_dir": str(store),
+        "total_max_bytes": 360, "include_evidence_receipt": True,
+    })["structuredContent"]
+    assert limited["code"] == "EVIDENCE_BUDGET_TOO_SMALL"
+    assert "evidence_receipt" not in limited
+    repository.unlink()
+    with pytest.raises(CodeGraphError) as missing:
+        read_code_evidence(workspace_id, [block_id], **args)
+    assert missing.value.receipt["verification_state"] == "missing"
 
 
 def test_incremental_sync_noop_diff_and_unavailable_file(tmp_path: Path):

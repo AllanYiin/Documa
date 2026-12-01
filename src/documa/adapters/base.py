@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from documa.core.ir import DocumentIR
 
@@ -27,5 +27,24 @@ class ParserAdapter(ABC):
     name: str
 
     @abstractmethod
-    def parse(self, source: str | Path, options: ParseOptions | None = None) -> DocumentIR:
+    def parse(
+        self, source: str | Path, options: ParseOptions | None = None
+    ) -> DocumentIR:
         """Parse a source document into Documa IR primitives."""
+
+
+ADAPTER_API_VERSION = 1
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterSpec:
+    """Parser declaration. Import its implementation only through the selected factory."""
+
+    id: str
+    api_version: int
+    capabilities: frozenset[str]
+    suffixes: tuple[str, ...]
+    media_types: tuple[str, ...]
+    provider: str
+    priority: int
+    factory: Callable[[], ParserAdapter]

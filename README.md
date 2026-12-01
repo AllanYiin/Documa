@@ -88,7 +88,8 @@ python -m pip install -e ".[all]"
 
 ```powershell
 python -m pip install ./documa-0.9.0-cp310-cp310-win_amd64.whl
-documa doctor --no-benchmark
+python -m pip check
+python -m documa.cli --version
 ```
 
 既有交付包含 Windows x64 cp310、Linux x86_64／ARM64 cp310–cp312；平台限制、套件校驗與目錄配置見 [0.9.0 安裝文件](docs/documa/install-0.9.0.md)。一般 Python 依賴仍由 pip 安裝，完全離線時須另備 dependency wheelhouse。本文不假設指定版本已發布至 PyPI。
@@ -426,7 +427,7 @@ Windows 的 `command` 例如 `D:/projects/Documa/.venv/Scripts/python.exe`。`ag
 
 | 情況 | 處理方式 |
 | --- | --- |
-| 插件有載入，但 `No module named documa` | 檢查宿主實際使用的 Python；以同一執行檔跑 `python -m documa.cli doctor --no-benchmark`。 |
+| 插件有載入，但 `No module named documa` | 確認宿主實際使用的 Python，並以同一執行檔執行 `python -m documa.cli --version`。 |
 | `TOKEN_COUNTER_UNAVAILABLE` | 確認 tiktoken 可用，設定 `DOCUMA_TOKEN_COUNTER=tiktoken:o200k_base`；需要下載 tokenizer cache 的環境須先備妥快取。 |
 | 掃描 PDF 沒有文字 | 安裝 OCR extra 後加 `--ocr`，檢查 pipeline report；遠端來源回 `ocr_required`／`no_readable_text` 不代表已讀取內容。 |
 | 搜尋零結果或未命中同義詞 | 先使用文件原詞、縮寫或較短詞組。預設不是跨語言 embedding search。 |
@@ -444,6 +445,7 @@ python -m pip install -e ".[dev]"
 python -m pytest
 python scripts/validate_agent_plugins.py
 python scripts/package_plugins.py --check
+python scripts/verify_current_documentation.py
 ```
 
 Rust workspace 可分別驗證：
@@ -457,7 +459,7 @@ cargo test --manifest-path native/office/Cargo.toml --workspace --locked
 
 | 主題 | 文件／入口 |
 | --- | --- |
-| 架構與分層 | [Architecture](docs/documa/architecture.md) |
+| 架構與分層 | [現況架構與介面](docs/documa/architecture-current.md) · [歷史開發基線](docs/documa/architecture.md) |
 | Metadata 與篩選能力 | [Metadata and filtering](docs/documa/metadata-and-filtering.md) |
 | IR 相容性 | [IR compatibility](docs/spec/ir-compatibility.md) |
 | 遠端 PDF／Drive | [接入與來源收據](docs/documa/remote-pdf.md) |
@@ -467,6 +469,8 @@ cargo test --manifest-path native/office/Cargo.toml --workspace --locked
 | Code graph | [程式庫圖譜操作與驗收](docs/documa/code-graph.md) |
 | ContextIR／Skill Loader | [進階 agent 使用方式](docs/documa/advanced-agent-usage.md) |
 | 回答與引用驗證 | [Answer verification example](examples/answer_verification/README.md) |
+| 選用檢索器與規模 | [檢索器設定](docs/documa/collection-retrievers.md) · [Collection 規模基準](benchmarks/collection_scale/README.md) |
+| 可靠性改版 | [P0／P1／P2 實作與驗收對照](docs/spec/reliability-p0-p2/implementation-evidence.md) |
 
 ## 授權
 

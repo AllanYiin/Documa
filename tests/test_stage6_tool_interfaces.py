@@ -3,11 +3,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from documa.cli import main
+from documa.cli import build_parser, main
 from documa.core.ir import BlockIR, BlockType, DocumentIR, PageIR, TextContent, to_plain_data
 from documa.interfaces import call_documa_tool, list_documa_tools, openai_tool_schemas
 from documa.interfaces.mcp_server import create_mcp_server
+from documa.interfaces.tool_catalog import TOOL_SPECS
 from documa.interfaces.tools import process_document_tool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +36,59 @@ def make_ir_file(tmp: str) -> Path:
 
 
 class Stage6ToolInterfaceTests(unittest.TestCase):
+    def test_tool_catalog_binds_every_published_tool_and_profile(self):
+        names = [spec.name for spec in TOOL_SPECS]
+        self.assertEqual(len(names), len(set(names)))
+        mcp_order = [spec.mcp_order for spec in TOOL_SPECS if spec.mcp_order is not None]
+        self.assertEqual(len(mcp_order), len(set(mcp_order)))
+        for name in ("admin", "advanced", "agent"):
+            direct = [tool["name"] for tool in list_documa_tools(name)]
+            self.assertEqual(direct, [spec.name for spec in TOOL_SPECS if name in spec.profiles])
+        for spec in TOOL_SPECS:
+            with self.subTest(tool=spec.name):
+                self.assertEqual(spec.handler().__name__, spec.handler_name)
+
+    def test_cli_projections_bind_legacy_aliases_and_keep_exit_status(self):
+        argv = ["search-blocks", "sample.json", "--query", "中文", "--term", "beta", "--no-snippets", "--no-body"]
+        parsed = vars(build_parser().parse_args(argv))
+        self.assertEqual(parsed["any_of"], ["beta"])
+        self.assertTrue(parsed["no_snippets"])
+        self.assertNotIn("_documa_tool_spec", parsed)
+        with patch("documa.interfaces.tools.search_blocks_tool", return_value={"status": "ok"}) as handler:
+            self.assertEqual(main(argv), 0)
+        self.assertEqual(handler.call_args.kwargs["query"], "中文")
+        self.assertEqual(handler.call_args.kwargs["any_of"], ["beta"])
+        self.assertIs(handler.call_args.kwargs["include_snippets"], False)
+        self.assertIs(handler.call_args.kwargs["search_body"], False)
+
+        with patch("documa.interfaces.tools.load_skill_tool", return_value={"status": "warning"}) as handler:
+            self.assertEqual(main(["skills", "load", "整理", "--no-render"]), 0)
+        self.assertEqual(handler.call_args.kwargs["task"], "整理")
+        self.assertIs(handler.call_args.kwargs["render"], False)
+
+    def test_schema_discovery_rejects_an_unknown_profile(self):
+        with self.assertRaisesRegex(ValueError, "Unknown Documa tool profile"):
+            openai_tool_schemas(profile="does-not-exist")
+
+    def test_openai_schema_projection_recurses_and_preserves_source_contract(self):
+        record = {"type": "object", "properties": {"value": {"type": "string"}, "enabled": {"type": "boolean"}}}
+        schema = {"type": "object", "properties": {"records": {"type": "array", "items": record}, "accept": True}}
+        descriptor = {"name": "fixture", "description": "Fixture", "inputSchema": schema}
+        with patch("documa.interfaces.tool_schemas.documa_tool_schemas", return_value=[descriptor]):
+            normal, = openai_tool_schemas()
+            strict, = openai_tool_schemas(strict=True)
+        normal_parameters = normal["function"]["parameters"]
+        strict_parameters = strict["function"]["parameters"]
+        self.assertNotIn("required", normal_parameters)
+        self.assertEqual(strict_parameters["required"], ["records", "accept"])
+        for projected in (normal_parameters, strict_parameters):
+            self.assertFalse(projected["additionalProperties"])
+            self.assertFalse(projected["properties"]["records"]["items"]["additionalProperties"])
+            self.assertIs(projected["properties"]["accept"], True)
+        self.assertEqual(strict_parameters["properties"]["records"]["items"]["required"], ["value", "enabled"])
+        self.assertNotIn("additionalProperties", schema)
+        self.assertNotIn("required", record)
+
     def test_direct_tool_call_returns_mcp_compatible_structured_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             ir_path = make_ir_file(tmp)

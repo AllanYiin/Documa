@@ -1,5 +1,7 @@
 # Documa Core Architecture
 
+此頁保留早期設計與開發基線。版本、交付平台、目前工具與使用範例請見 [Documa 現況架構與介面](architecture-current.md)。
+
 Stage 0 establishes the package skeleton and stable contracts.
 
 ## Layers
@@ -11,6 +13,8 @@ Stage 0 establishes the package skeleton and stable contracts.
 5. Interfaces expose the same behavior through Python API, CLI, MCP, and tool calling.
 
 ## Stage 0 Non-goals
+
+此段為專案起始階段的歷史範圍記錄。
 
 - No UI.
 - No MCP server implementation.

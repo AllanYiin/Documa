@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from uuid import uuid4
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -13,9 +14,15 @@ from typing import Any
 from documa.collections import registry as registry_store
 from documa.core import doc_regions, snippet_windows
 from documa.core.query import parse_query
+from documa.core.search_filters import (
+    SearchFilterError, SearchFilters, decode_search_cursor, encode_search_cursor,
+    paging_fingerprint, parse_search_filters,
+)
 from documa.core.serialization import document_from_plain_data
 from documa.pipeline.block_tree import document_block_text
 from documa.pipeline.page_refs import ensure_page_citation_map, page_citation_metadata
+from documa.pipeline.search_metadata import DocumentSearchMetadata
+from documa.search import retrievers
 
 # Version 2: FTS columns store CJK text with per-character segmentation so the
 # unicode61 tokenizer can match CJK sub-phrases.
@@ -24,7 +31,8 @@ from documa.pipeline.page_refs import ensure_page_citation_map, page_citation_me
 # store_collection_health and must be rebuilt via build_collection_index.
 # Version 4: heading_path no longer repeats the document root title (the
 # source name, often a filesystem path) at the head of every stored path.
-INDEX_VERSION = "4"
+# Version 5: per-block predicate metadata and cursor generations.
+INDEX_VERSION = "5"
 DEFAULT_COLLECTION_ID = "default"
 INDEX_FILENAME = "collection_index.sqlite3"
 
@@ -60,6 +68,7 @@ def _connect(store_dir: str | Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     # Concurrent ingests serialize on the write lock instead of erroring.
     conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
@@ -71,7 +80,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
           collection_id TEXT PRIMARY KEY,
           index_version TEXT NOT NULL,
           created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
+          updated_at TEXT NOT NULL,
+          generation TEXT
         );
         CREATE TABLE IF NOT EXISTS documents (
           collection_id TEXT NOT NULL,
@@ -108,6 +118,14 @@ def _init_schema(conn: sqlite3.Connection) -> None:
           created_at TEXT NOT NULL,
           UNIQUE (collection_id, registry_document_id, block_id)
         );
+        CREATE TABLE IF NOT EXISTS block_filter_metadata (
+          source_rowid INTEGER PRIMARY KEY REFERENCES blocks(rowid) ON DELETE CASCADE,
+          physical_pages_json TEXT NOT NULL,
+          doc_region TEXT NOT NULL,
+          confidence REAL,
+          languages_json TEXT NOT NULL,
+          ocr INTEGER
+        );
         CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts USING fts5(
           collection_id UNINDEXED,
           registry_document_id UNINDEXED,
@@ -121,6 +139,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         """
     )
     _ensure_documents_columns(conn)
+    if "generation" not in {row["name"] for row in conn.execute("PRAGMA table_info(collections)")}:
+        conn.execute("ALTER TABLE collections ADD COLUMN generation TEXT")
 
 
 def _ensure_documents_columns(conn: sqlite3.Connection) -> None:
@@ -173,6 +193,7 @@ def _record_rows(store: Path, collection_id: str, entry: dict[str, Any], now: st
     """Build block rows for one registry document; also returns its page count."""
     document, _ = _load_document(store, entry)
     page_citations = ensure_page_citation_map(document)
+    metadata = DocumentSearchMetadata(document)
     by_id = {block.id: block for block in document.document_blocks}
     rows = []
     for block in document.document_blocks:
@@ -196,6 +217,7 @@ def _record_rows(store: Path, collection_id: str, entry: dict[str, Any], now: st
                 "body": body,
                 "keywords_json": _json(keywords),
                 "keywords_text": " ".join(keywords),
+                "filter_metadata": metadata.block(block),
                 "page_refs_json": _json(block.page_refs),
                 "bbox_refs_json": _json(block.bbox_refs),
                 "citation_string": _citation_string(source_name, citation_meta),
@@ -312,6 +334,15 @@ def _insert_document_rows(
                 row["created_at"],
             ),
         )
+        filters = row["filter_metadata"]
+        conn.execute(
+            """
+            INSERT INTO block_filter_metadata(
+              source_rowid, physical_pages_json, doc_region, confidence, languages_json, ocr
+            ) VALUES(?, ?, ?, ?, ?, ?)
+            """,
+            (cursor.lastrowid, _json(filters.pages), filters.doc_region, filters.confidence, _json(filters.languages), filters.ocr),
+        )
         conn.execute(
             """
             INSERT INTO blocks_fts(
@@ -352,13 +383,14 @@ def build_collection_index(
             conn.execute("DELETE FROM documents WHERE collection_id = ?", (collection_id,))
             conn.execute(
                 """
-                INSERT INTO collections(collection_id, index_version, created_at, updated_at)
-                VALUES(?, ?, ?, ?)
+                INSERT INTO collections(collection_id, index_version, created_at, updated_at, generation)
+                VALUES(?, ?, ?, ?, ?)
                 ON CONFLICT(collection_id) DO UPDATE SET
                   index_version = excluded.index_version,
-                  updated_at = excluded.updated_at
+                  updated_at = excluded.updated_at,
+                  generation = excluded.generation
                 """,
-                (collection_id, INDEX_VERSION, now, now),
+                (collection_id, INDEX_VERSION, now, now, uuid4().hex),
             )
 
             block_count = 0
@@ -455,7 +487,7 @@ def _row_to_result(row: sqlite3.Row, score: float, units: list[str]) -> dict[str
 def _delete_document_rows(conn: sqlite3.Connection, collection_id: str, registry_document_id: str) -> None:
     predicate = "collection_id = ? AND registry_document_id = ?"
     params = (collection_id, registry_document_id)
-    conn.execute(f"DELETE FROM blocks_fts WHERE {predicate}", params)
+    conn.execute(f"DELETE FROM blocks_fts WHERE rowid IN (SELECT rowid FROM blocks WHERE {predicate})", params)
     conn.execute(f"DELETE FROM blocks WHERE {predicate}", params)
     conn.execute(f"DELETE FROM documents WHERE {predicate}", params)
 
@@ -506,7 +538,7 @@ def upsert_document_index(
                 return {"status": "ok", "collection_id": collection_id, "document_id": document_id, "updated": False, "reason": "content_hash_unchanged"}
             _delete_document_rows(conn, collection_id, document_id)
             block_count = _insert_document_rows(conn, store, collection_id, entry, now)
-            conn.execute("UPDATE collections SET updated_at = ? WHERE collection_id = ?", (now, collection_id))
+            conn.execute("UPDATE collections SET updated_at = ?, generation = ? WHERE collection_id = ?", (now, uuid4().hex, collection_id))
             conn.commit()
     except (OSError, sqlite3.Error, KeyError, ValueError, json.JSONDecodeError) as exc:
         return {"status": "error", "code": "COLLECTION_INDEX_UPSERT_FAILED", "message": str(exc), "document_id": document_id}
@@ -529,7 +561,7 @@ def remove_document_index(
         with _connect(store) as conn:
             _init_schema(conn)
             _delete_document_rows(conn, collection_id, registry_document_id)
-            conn.execute("UPDATE collections SET updated_at = ? WHERE collection_id = ?", (now, collection_id))
+            conn.execute("UPDATE collections SET updated_at = ?, generation = ? WHERE collection_id = ?", (now, uuid4().hex, collection_id))
             conn.commit()
     except (OSError, sqlite3.Error) as exc:
         return {"status": "error", "code": "COLLECTION_INDEX_REMOVE_FAILED", "message": str(exc), "document_id": registry_document_id}
@@ -557,7 +589,46 @@ def _row_region_score(row: sqlite3.Row) -> float:
     return round(float(-row["rank"]) * doc_regions.doc_region_multiplier(region), 6)
 
 
-def _match_sql(document_id_count: int) -> str:
+def _filter_sql(filters: SearchFilters) -> tuple[str, tuple[Any, ...]]:
+    sql = []
+    values: list[Any] = []
+    for column, selected in (
+        ("blocks.block_type", filters.block_types),
+        ("filter_meta.doc_region", filters.doc_regions),
+    ):
+        if selected:
+            sql.append(f"{column} IN ({', '.join('?' for _ in selected)})")
+            values.extend(selected)
+    if filters.min_confidence is not None:
+        sql.append("filter_meta.confidence >= ?")
+        values.append(filters.min_confidence)
+    if filters.languages:
+        sql.append(
+            "EXISTS (SELECT 1 FROM json_each(filter_meta.languages_json) WHERE value IN (SELECT value FROM json_each(?)))"
+        )
+        values.append(_json(filters.languages))
+    if filters.ocr is not None:
+        sql.append("filter_meta.ocr = ?")
+        values.append(filters.ocr)
+    if filters.page is not None:
+        # SQLite only binds signed 64-bit integers. IR physical page numbers
+        # beyond that range cannot be evaluated by a collection index.
+        largest_page = (1 << 63) - 1
+        low, high = (
+            filters.page.minimum or 1,
+            min(filters.page.maximum or largest_page, largest_page),
+        )
+        if low > largest_page:
+            sql.append("0")
+        else:
+            sql.append(
+                "EXISTS (SELECT 1 FROM json_each(filter_meta.physical_pages_json) WHERE value BETWEEN ? AND ?)"
+            )
+            values.extend((low, high))
+    return " AND " + " AND ".join(sql), tuple(values)
+
+
+def _match_sql(document_id_count: int, filters_sql: str = "") -> str:
     # bm25() is an FTS5 auxiliary function and may only appear in the query
     # level that MATCHes blocks_fts, so the innermost query materializes it as
     # a plain `rank` column; window functions run one level up over that.
@@ -565,6 +636,11 @@ def _match_sql(document_id_count: int) -> str:
     if document_id_count:
         placeholders = ", ".join("?" for _ in range(document_id_count))
         doc_filter = f" AND blocks.registry_document_id IN ({placeholders})"
+    metadata_join = (
+        "JOIN block_filter_metadata AS filter_meta ON filter_meta.source_rowid = blocks.rowid"
+        if filters_sql
+        else ""
+    )
     return f"""
         SELECT * FROM (
             SELECT matched.*,
@@ -582,13 +658,215 @@ def _match_sql(document_id_count: int) -> str:
                 JOIN blocks ON blocks.rowid = blocks_fts.rowid
                 JOIN documents ON documents.collection_id = blocks.collection_id
                   AND documents.registry_document_id = blocks.registry_document_id
-                WHERE blocks_fts MATCH ? AND blocks.collection_id = ?{doc_filter}
+                {metadata_join}
+                WHERE blocks_fts MATCH ? AND blocks.collection_id = ?{doc_filter}{filters_sql}
             ) AS matched
         )
         WHERE doc_rank <= ?
         ORDER BY rank ASC, registry_document_id ASC, order_index ASC
         LIMIT ?
         """
+
+
+def _provider_rows(
+    conn: sqlite3.Connection,
+    store: Path,
+    collection_id: str,
+    generation: str,
+    query: str,
+    scoped_ids: list[str],
+    active: dict[str, dict[str, Any]],
+    predicate: SearchFilters | None,
+    provider: str,
+) -> tuple[list[sqlite3.Row], dict[str, Any]]:
+    scope = set(scoped_ids)
+    request = retrievers.RetrievalRequest(
+        query, collection_id, generation, tuple(sorted(scope))
+    )
+    candidates, reason = retrievers.request_candidates(provider, request)
+    diagnostics = {
+        "provider": provider,
+        "mode": "lexical",
+        "received": len(candidates),
+        "accepted": 0,
+    }
+    if reason:
+        return [], {**diagnostics, "reason": reason}
+    accepted = []
+    loaded = {}
+    seen = set()
+    duplicates = 0
+    for candidate in candidates:
+        if not isinstance(candidate, retrievers.RetrievalCandidate) or not all(
+            isinstance(item, str) and item
+            for item in (
+                candidate.document_id,
+                candidate.block_id,
+                candidate.generation,
+                candidate.source_id,
+            )
+        ):
+            continue
+        identity = (candidate.document_id, candidate.block_id)
+        if identity in seen:
+            duplicates += 1
+            continue
+        if candidate.generation != generation or (
+            scope and candidate.document_id not in scope
+        ):
+            continue
+        entry = active.get(candidate.document_id)
+        if entry is None:
+            continue
+        row = conn.execute(
+            """
+            SELECT blocks.*, documents.content_hash AS indexed_content_hash,
+                   documents.block_count AS doc_block_count, documents.page_count AS doc_page_count
+            FROM blocks JOIN documents USING (collection_id, registry_document_id)
+            WHERE blocks.collection_id = ? AND blocks.registry_document_id = ? AND blocks.block_id = ?
+            """,
+            (collection_id, *identity),
+        ).fetchone()
+        if (
+            row is None
+            or row["indexed_content_hash"] != entry.get("content_hash")
+            or row["ir_document_id"] != candidate.source_id
+        ):
+            continue
+        if candidate.document_id not in loaded:
+            try:
+                relative = Path(PurePosixPath(entry["ir_path"]))
+                root = store.resolve()
+                if relative.anchor or not (root / relative).resolve().is_relative_to(
+                    root
+                ):
+                    continue
+                doc, _ = _load_document(store, entry)
+            except (OSError, TypeError, KeyError, ValueError):
+                loaded[candidate.document_id] = None
+            else:
+                metadata = DocumentSearchMetadata(doc)
+                loaded[candidate.document_id] = (
+                    (doc, metadata) if doc.id == candidate.source_id else None
+                )
+        item = loaded[candidate.document_id]
+        if item is None:
+            continue
+        doc, metadata = item
+        block = metadata.blocks.get(candidate.block_id)
+        if block is None or (
+            predicate is not None and not predicate.matches(metadata.block(block))
+        ):
+            continue
+        if document_block_text(doc, block) != row["body"]:
+            continue
+        seen.add(identity)
+        accepted.append(row)
+    diagnostics.update(
+        accepted=len(accepted),
+        duplicates=duplicates,
+        discarded=len(candidates) - len(accepted) - duplicates,
+    )
+    if accepted:
+        diagnostics["mode"] = "hybrid"
+    else:
+        diagnostics["reason"] = "no_verified_candidates"
+    return accepted, diagnostics
+
+
+def _fused_rows(
+    lexical: list[sqlite3.Row], external: list[sqlite3.Row]
+) -> list[tuple[float, sqlite3.Row]]:
+    lexical = sorted(
+        lexical,
+        key=lambda row: (
+            -_row_region_score(row),
+            row["registry_document_id"],
+            row["block_id"],
+        ),
+    )
+    ranks: list[dict[tuple[str, str], int]] = []
+    rows = {}
+    for source in (lexical, external):
+        ranked = {}
+        for row in source:
+            key = (row["registry_document_id"], row["block_id"])
+            if key not in ranked:
+                ranked[key] = len(ranked) + 1
+                rows.setdefault(key, row)
+                if len(ranked) == retrievers.CANDIDATE_LIMIT:
+                    break
+        ranks.append(ranked)
+    scored = [
+        (
+            sum(1 / (retrievers.RRF_K + rank[key]) for rank in ranks if key in rank),
+            ranks[0].get(key, 101),
+            key,
+        )
+        for key in rows
+    ]
+    scored.sort(key=lambda item: (-item[0], item[1], item[2]))
+    return [(round(score, 8), rows[key]) for score, _, key in scored]
+
+
+def _hybrid_results(
+    lexical: list[sqlite3.Row],
+    external: list[sqlite3.Row],
+    units: list[str],
+    *,
+    limit: int,
+    offset: int,
+    per_document_limit: int | None,
+    group_by_document: bool,
+) -> tuple[list[dict[str, Any]], bool]:
+    counts: dict[str, int] = {}
+    seen = set()
+    flat = []
+    grouped: dict[str, dict[str, Any]] = {}
+    for score, row in _fused_rows(lexical, external):
+        document_id = row["registry_document_id"]
+        dedupe = row["dedupe_key"]
+        if not group_by_document and dedupe and dedupe in seen:
+            continue
+        counts[document_id] = counts.get(document_id, 0) + 1
+        if per_document_limit is not None and counts[document_id] > max(
+            1, int(per_document_limit)
+        ):
+            continue
+        result = _row_to_result(row, score=score, units=units)
+        if not group_by_document:
+            flat.append(result)
+            if dedupe:
+                seen.add(dedupe)
+            continue
+        group = grouped.setdefault(
+            document_id,
+            {
+                "registry_document_id": document_id,
+                "source_name": row["source_name"],
+                "best_score": score,
+                "top_snippet": result["snippet"],
+                "hit_count": 0,
+                "total_blocks": row["doc_block_count"],
+                "page_count": row["doc_page_count"],
+                "top_blocks": [],
+            },
+        )
+        group["hit_count"] += 1
+        if len(group["top_blocks"]) < _GROUP_TOP_REFS:
+            for key in ("registry_document_id", "source_name", "citation_string"):
+                result.pop(key, None)
+            group["top_blocks"].append(result)
+    ordered = list(grouped.values()) if group_by_document else flat
+    return ordered[offset : offset + limit], len(ordered) > offset + limit
+
+
+def _registry_generation(store: Path) -> str:
+    try:
+        status = (store / "registry.json").stat()
+        return f"{status.st_ino}:{status.st_mtime_ns}:{status.st_ctime_ns}:{status.st_size}"
+    except FileNotFoundError:
+        return "empty"
 
 
 def search_collection(
@@ -600,6 +878,11 @@ def search_collection(
     per_document_limit: int | None = None,
     document_ids: list[str] | None = None,
     group_by_document: bool = False,
+    filters: dict[str, Any] | None = None,
+    cursor: str | None = None,
+    retriever: str | None = None,
+    *,
+    include_paging_state: bool = False,
 ) -> ToolPayload:
     """Search the local collection index and return citation-ready block hits.
 
@@ -609,13 +892,34 @@ def search_collection(
     for breadth questions like "which documents mention X".
     """
 
+    try:
+        predicate = parse_search_filters(filters)
+        if cursor is not None and predicate is None:
+            raise SearchFilterError(
+                "A cursor requires the original metadata filters.",
+                code="SEARCH_CURSOR_INVALID",
+            )
+    except SearchFilterError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    if retriever is not None and (
+        not isinstance(retriever, str) or not retriever.strip()
+    ):
+        return {
+            "status": "error",
+            "code": "RETRIEVER_INVALID",
+            "message": "Provide a configured retriever name.",
+        }
     store = Path(store_dir)
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
     scoped_ids: list[str] = []
     if document_ids is not None:
         scoped_ids = [str(item).strip() for item in document_ids]
-        if not scoped_ids or any(not item for item in scoped_ids) or len(scoped_ids) > _MAX_DOCUMENT_IDS:
+        if (
+            not scoped_ids
+            or any(not item for item in scoped_ids)
+            or len(scoped_ids) > _MAX_DOCUMENT_IDS
+        ):
             return {
                 "status": "error",
                 "code": "DOCUMENT_IDS_INVALID",
@@ -644,48 +948,219 @@ def search_collection(
     # unit past the requested page (after the registry staleness post-filter)
     # keeps has_more exact without over-fetch multipliers. In grouped mode the
     # paging unit is a document, and each contributes at most doc_rank_cap rows.
-    fetch_budget = offset + limit + 1
     if group_by_document:
         doc_rank_cap = _GROUP_TOP_REFS
         if per_document_limit is not None:
             doc_rank_cap = max(1, min(int(per_document_limit), _GROUP_TOP_REFS))
-        fetch_limit = fetch_budget * doc_rank_cap
     else:
-        doc_rank_cap = max(1, int(per_document_limit)) if per_document_limit is not None else _UNLIMITED_DOC_RANK
+        doc_rank_cap = (
+            max(1, int(per_document_limit))
+            if per_document_limit is not None
+            else _UNLIMITED_DOC_RANK
+        )
         # Slack beyond the page so exact-duplicate suppression and doc-region
         # demotion can drop or reorder rows without starving the page.
-        fetch_limit = fetch_budget + _FLAT_RERANK_SLACK
-    match_sql = _match_sql(len(scoped_ids))
+    filters_sql, filter_params = (
+        _filter_sql(predicate) if predicate is not None else ("", ())
+    )
+    match_sql = _match_sql(len(scoped_ids), filters_sql)
+    fingerprint = None
+    external = []
+    diagnostics = None
     try:
+        registry_generation = (
+            _registry_generation(store)
+            if predicate is not None or retriever is not None
+            else None
+        )
         active_entries = _active_registry_entry_map(store)
         with _connect(store) as conn:
             _init_schema(conn)
+            indexed = None
+            if predicate is not None or retriever is not None:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                indexed = _collection_row(conn, collection_id)
+            if predicate is not None:
+                if indexed is None:
+                    return {
+                        "status": "error",
+                        "code": "COLLECTION_INDEX_NOT_FOUND",
+                        "message": f"Collection index not found: {collection_id}",
+                    }
+                if (
+                    indexed["index_version"] != INDEX_VERSION
+                    or not indexed["generation"]
+                ):
+                    return {
+                        "status": "error",
+                        "code": "COLLECTION_INDEX_VERSION_OUTDATED",
+                        "message": "Run documa index-collection to rebuild the metadata index.",
+                        "collection_id": collection_id,
+                        "index_version": indexed["index_version"],
+                    }
+            if retriever is not None:
+                if (
+                    indexed is not None
+                    and indexed["generation"]
+                    and indexed["index_version"] == INDEX_VERSION
+                ):
+                    external, diagnostics = _provider_rows(
+                        conn,
+                        store,
+                        collection_id,
+                        indexed["generation"],
+                        query,
+                        scoped_ids,
+                        active_entries,
+                        predicate,
+                        retriever,
+                    )
+                else:
+                    diagnostics = {
+                        "provider": retriever,
+                        "mode": "lexical",
+                        "reason": "retriever_index_unavailable",
+                    }
+            if predicate is not None:
+                fingerprint = paging_fingerprint(
+                    f"{indexed['generation']}:{registry_generation}",
+                    predicate,
+                    {
+                        "query": query,
+                        "collection_id": collection_id,
+                        "document_ids": sorted(set(scoped_ids)),
+                        "group_by_document": group_by_document,
+                        "per_document_limit": per_document_limit,
+                        **(
+                            {
+                                "retriever": retriever,
+                                "candidates": [
+                                    (row["registry_document_id"], row["block_id"])
+                                    for row in external
+                                ],
+                            }
+                            if retriever is not None
+                            else {}
+                        ),
+                    },
+                )
+                if cursor is not None:
+                    offset = decode_search_cursor(cursor, fingerprint)
+            fetch_budget = offset + limit + 1
+            if external:
+                fetch_limit = retrievers.CANDIDATE_LIMIT + _FLAT_RERANK_SLACK
+            elif predicate is not None:
+                # Filtered ranking and duplicate suppression use one stable set
+                # across pages, then apply output limits in the same order.
+                fetch_limit = -1
+            else:
+                fetch_limit = (
+                    fetch_budget * doc_rank_cap
+                    if group_by_document
+                    else fetch_budget + _FLAT_RERANK_SLACK
+                )
             # All query units are required first; fall back to any-unit matching
             # only when the strict query finds nothing, and say so in match_mode
             # so callers know precision was degraded.
             match_mode = "all_terms"
-            base_params = (collection_id, *scoped_ids, doc_rank_cap, fetch_limit)
+            base_params = (
+                collection_id,
+                *scoped_ids,
+                *filter_params,
+                doc_rank_cap,
+                fetch_limit,
+            )
             rows = conn.execute(match_sql, (and_query, *base_params)).fetchall()
             if not rows and or_query != and_query:
                 match_mode = "any_term"
                 rows = conn.execute(match_sql, (or_query, *base_params)).fetchall()
+            if (
+                predicate is not None or retriever is not None
+            ) and registry_generation != _registry_generation(store):
+                raise SearchFilterError(
+                    "The collection registry changed during the search. Restart without a cursor.",
+                    code="SEARCH_CURSOR_INVALID",
+                )
+    except SearchFilterError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
     except sqlite3.OperationalError as exc:
-        return {"status": "error", "code": "FTS_QUERY_INVALID", "message": str(exc), "query": query}
+        return {
+            "status": "error",
+            "code": "FTS_QUERY_INVALID",
+            "message": str(exc),
+            "query": query,
+        }
     except (OSError, ValueError) as exc:
         return {"status": "error", "code": "REGISTRY_LOAD_FAILED", "message": str(exc)}
     except sqlite3.Error as exc:
-        return {"status": "error", "code": "COLLECTION_SEARCH_FAILED", "message": str(exc)}
+        return {
+            "status": "error",
+            "code": "COLLECTION_SEARCH_FAILED",
+            "message": str(exc),
+        }
 
+    if external:
+        lexical = [
+            row
+            for row in rows
+            if (entry := active_entries.get(row["registry_document_id"]))
+            and entry.get("content_hash") == row["indexed_content_hash"]
+        ]
+        results, more = _hybrid_results(
+            lexical,
+            external,
+            units,
+            limit=limit,
+            offset=offset,
+            per_document_limit=per_document_limit,
+            group_by_document=group_by_document,
+        )
+        return {
+            "status": "ok",
+            "collection_id": collection_id,
+            "match_mode": match_mode,
+            "result_count": len(results),
+            "offset": offset,
+            "has_more": more,
+            "results": results,
+            "retrieval": diagnostics,
+            **(
+                {"group_by_document": True, "document_count": len(results)}
+                if group_by_document
+                else {}
+            ),
+            **(
+                {"paging_fingerprint": fingerprint}
+                if fingerprint and include_paging_state
+                else {}
+            ),
+            **(
+                {
+                    "next_cursor": encode_search_cursor(
+                        fingerprint, offset + len(results)
+                    )
+                }
+                if fingerprint and more
+                else {}
+            ),
+        }
+    retrieval_notice = {"retrieval": diagnostics} if diagnostics is not None else {}
     if group_by_document:
         rollups: list[dict[str, Any]] = []
         by_doc: dict[str, dict[str, Any]] = {}
         for row in rows:
             doc_id = row["registry_document_id"]
             active_entry = active_entries.get(doc_id)
-            if active_entry is None or active_entry.get("content_hash") != row["indexed_content_hash"]:
+            if (
+                active_entry is None
+                or active_entry.get("content_hash") != row["indexed_content_hash"]
+            ):
                 continue
             rollup = by_doc.get(doc_id)
-            block_result = _row_to_result(row, score=_row_region_score(row), units=units)
+            block_result = _row_to_result(
+                row, score=_row_region_score(row), units=units
+            )
             if rollup is None:
                 if len(rollups) >= fetch_budget:
                     continue
@@ -704,7 +1179,11 @@ def search_collection(
                 rollups.append(rollup)
             # The rollup already identifies the document; nested top blocks
             # only need block-level routing fields.
-            for repeated_key in ("registry_document_id", "source_name", "citation_string"):
+            for repeated_key in (
+                "registry_document_id",
+                "source_name",
+                "citation_string",
+            ):
                 block_result.pop(repeated_key, None)
             rollup["top_blocks"].append(block_result)
         results = rollups[offset : offset + limit]
@@ -717,28 +1196,55 @@ def search_collection(
             "document_count": len(results),
             "offset": offset,
             "has_more": len(rollups) > offset + limit,
+            **(
+                {"paging_fingerprint": fingerprint}
+                if fingerprint and include_paging_state
+                else {}
+            ),
+            **(
+                {
+                    "next_cursor": encode_search_cursor(
+                        fingerprint, offset + len(results)
+                    )
+                }
+                if fingerprint and len(rollups) > offset + limit
+                else {}
+            ),
             "results": results,
+            **retrieval_notice,
         }
 
     # Flat hits share the single-document ranking discipline: exact duplicates
     # (same content hash) are suppressed and navigation/boilerplate regions are
     # demoted before the page is cut.
-    scored: list[dict[str, Any]] = []
+    scored: list[tuple[float, sqlite3.Row]] = []
     seen_hashes: set[str] = set()
     for row in rows:
         doc_id = row["registry_document_id"]
         active_entry = active_entries.get(doc_id)
-        if active_entry is None or active_entry.get("content_hash") != row["indexed_content_hash"]:
+        if (
+            active_entry is None
+            or active_entry.get("content_hash") != row["indexed_content_hash"]
+        ):
             continue
         dedupe_key = str(row["dedupe_key"] or "")
         if dedupe_key and dedupe_key in seen_hashes:
             continue
         if dedupe_key:
             seen_hashes.add(dedupe_key)
-        scored.append(_row_to_result(row, score=_row_region_score(row), units=units))
-    scored.sort(key=lambda item: (-item["score"], item["registry_document_id"], item["block_id"]))
+        scored.append((_row_region_score(row), row))
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            item[1]["registry_document_id"],
+            item[1]["block_id"],
+        )
+    )
 
-    results = scored[offset : offset + limit]
+    results = [
+        _row_to_result(row, score=score, units=units)
+        for score, row in scored[offset : offset + limit]
+    ]
     return {
         "status": "ok",
         "collection_id": collection_id,
@@ -746,7 +1252,18 @@ def search_collection(
         "result_count": len(results),
         "offset": offset,
         "has_more": len(scored) > offset + limit,
+        **(
+            {"paging_fingerprint": fingerprint}
+            if fingerprint and include_paging_state
+            else {}
+        ),
+        **(
+            {"next_cursor": encode_search_cursor(fingerprint, offset + len(results))}
+            if fingerprint and len(scored) > offset + limit
+            else {}
+        ),
         "results": results,
+        **retrieval_notice,
     }
 
 

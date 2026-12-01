@@ -17,6 +17,7 @@ from documa.core.ir import (
     TableIR,
     TextContent,
 )
+from documa.core.version import __version__ as __version__
 from documa.summarization import (
     SummaryError,
     SummaryOptions,
@@ -49,5 +50,3 @@ __all__ = [
     "summarize_document",
     "summarize_text",
 ]
-
-__version__ = "0.9.0"

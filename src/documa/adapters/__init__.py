@@ -1,17 +1,11 @@
 """Parser adapter interfaces and implementations."""
 
-from documa.adapters.base import ParseOptions, ParserAdapter
-from documa.adapters.docx_adapter import DocxAdapter
-from documa.adapters.email_adapter import EmailAdapter
-from documa.adapters.html_adapter import HtmlAdapter
-from documa.adapters.ipynb_adapter import IpynbAdapter
-from documa.adapters.markdown_adapter import MarkdownAdapter
-from documa.adapters.pptx_adapter import PptxAdapter
-from documa.adapters.pymupdf_adapter import PyMuPDFAdapter
-from documa.adapters.rust_pdf_adapter import RustPdfAdapter
+from documa.adapters._lazy import load_adapter_class
+from documa.adapters.base import AdapterSpec, ParseOptions, ParserAdapter
 from documa.adapters.registry import adapter_for_source
 
 __all__ = [
+    "AdapterSpec",
     "DocxAdapter",
     "EmailAdapter",
     "HtmlAdapter",
@@ -24,3 +18,13 @@ __all__ = [
     "RustPdfAdapter",
     "adapter_for_source",
 ]
+
+
+def __getattr__(name: str):
+    if name in __all__:
+        return load_adapter_class(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})

@@ -41,9 +41,10 @@ dependencies = [
   "beautifulsoup4>=4.12",
   "extract-msg>=0.49",
   "nbformat>=5.10",
-  "mcp>=1.0,<3",
+  "mcp>=1.21.1,<3",
   "tiktoken>=0.7",
-  "PyYAML>=6.0",
+  "PyYAML>=6.0; python_version < '3.12'",
+  "PyYAML>=6.0.1; python_version >= '3.12'",
 ]
 
 [project.optional-dependencies]
@@ -68,7 +69,7 @@ documents = [
   "extract-msg>=0.49",
   "nbformat>=5.10",
 ]
-mcp = ["mcp>=1.0,<3"]
+mcp = ["mcp>=1.21.1,<3"]
 # Real token counting for query budgets: chars/4-style heuristics are banned.
 tokens = ["tiktoken>=0.7"]
 # Optional multi-language code graph adapters. Python's authoritative AST

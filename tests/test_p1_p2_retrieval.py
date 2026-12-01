@@ -275,6 +275,43 @@ class P1P2RetrievalTests(unittest.TestCase):
         self.assertTrue(result["retrieval"]["route_sources"])
         self.assertTrue(all(row["branch_id"] in result["retrieval"]["route_block_ids"] for row in result["results"]))
 
+    def test_routed_search_preserves_short_branch_ids_under_response_budget(self):
+        document = _hierarchical_document(6)
+        prefix = f"db_{document.id}_"
+        for block in document.document_blocks:
+            block.id = prefix + block.id
+            if block.parent_id is not None:
+                block.parent_id = prefix + block.parent_id
+            block.child_ids = [prefix + child_id for child_id in block.child_ids]
+        BlockKeywordExtractionStage().run(document)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ir_path = self._write(tmp, document)
+            build_search_sidecar(document, Path(tmp) / "documa.search.idx")
+            arguments = {
+                "ir_path": str(ir_path),
+                "query": "policy 5 capital buffer",
+                "granularity": "leaf",
+                "response_profile": "debug",
+            }
+            for budget in (0, 2000):
+                with self.subTest(budget=budget):
+                    result = call_documa_tool(
+                        "documa_search_blocks", {**arguments, "max_response_tokens": budget}
+                    )["structuredContent"]
+                    self.assertEqual(result["block_id_prefix"], prefix)
+                    self.assertEqual(result["results"][0]["branch_id"], "sec-5")
+                    route_ids = result["retrieval"]["route_block_ids"]
+                    self.assertTrue(all(row["branch_id"] in route_ids for row in result["results"]))
+                    if budget:
+                        serialized = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+                        self.assertLessEqual(len(serialized), budget)
+
+            tiny = call_documa_tool(
+                "documa_search_blocks", {**arguments, "max_response_tokens": 1}
+            )["structuredContent"]
+            self.assertEqual(tiny["code"], "RESPONSE_BUDGET_TOO_SMALL")
+
 
 if __name__ == "__main__":
     unittest.main()

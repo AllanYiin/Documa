@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Documa 可靠性改版
+
+- 以 ToolSpec 共用 Python、CLI、MCP 與 OpenAI 工具契約，維持既有入口及 profile。
+- 加入選用的證據回條、批次重驗、文件與集合 metadata 條件、分頁游標及經宿主核准的混合檢索。
+- 支援按需載入解析器與核准的第三方擴充。遠端 PDF 可依授權範圍啟用條件式快取。
+- Code Graph 索引升至 SQLite v2，提供受控 v1 遷移、備份復原和未來 schema 拒絕。首次同步可用較早的 filelock 相依。
+- CI 納入穩定品質、變更覆蓋、核心分支及相依矩陣。候選 wheel、重建 sdist 與 SBOM 已完成本機驗收。正式放行仍待同一乾淨候選提交的遠端證據。 [現況架構](docs/documa/architecture-current.md) · [驗收對照](docs/spec/reliability-p0-p2/implementation-evidence.md)
+
 ## v0.9.0 — PDF 語意結構與正文閱讀流（2026-09-08）
 
 - **英文空白與幾何修正**：從字形間距恢復詞間空白，修正 CTM／Form 矩陣組合、窄欄順序與段落行距；垂直旁註保留為頁首頁尾來源。

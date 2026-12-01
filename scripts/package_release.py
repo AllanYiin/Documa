@@ -11,10 +11,10 @@ from pathlib import Path
 
 try:
     from .package_plugins import ZIPPED_PLUGINS, build_zip_bytes
-    from .verify_release_artifacts import release_version, verify
+    from .verify_release_artifacts import REQUIRED_WHEEL_TAGS, release_version, require_assertions, verify
 except ImportError:  # Direct script execution.
     from package_plugins import ZIPPED_PLUGINS, build_zip_bytes
-    from verify_release_artifacts import release_version, verify
+    from verify_release_artifacts import REQUIRED_WHEEL_TAGS, release_version, require_assertions, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"codex-documa": "codex", "claude-code-documa": "claude-code", "hermes-documa": "hermes"}
@@ -29,6 +29,7 @@ def sha256(path: Path) -> str:
 
 
 def installed_evidence(wheel: Path, smoke: dict) -> None:
+    require_assertions()
     assert smoke["status"] == "PASS" and smoke["documa"] == release_version()
     assert smoke["lingxi"] == "0.4.5" and smoke["external_lingxi"] is False
     assert smoke["rust_pdf_spacing"] == "PASS"
@@ -41,6 +42,7 @@ def installed_evidence(wheel: Path, smoke: dict) -> None:
 
 
 def bundle_zip(path: Path, root: Path, payloads: list[Path]) -> None:
+    require_assertions()
     sums = "".join(f"{sha256(p)}  {p.relative_to(root).as_posix()}\n" for p in sorted(payloads))
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
         for source in sorted(payloads):
@@ -61,6 +63,7 @@ def bundle_zip(path: Path, root: Path, payloads: list[Path]) -> None:
 
 
 def package(artifacts: Path, evidence: Path, output: Path) -> Path:
+    require_assertions()
     version = release_version()
     gates = json.loads((evidence / "gates.json").read_text(encoding="utf-8-sig"))
     assert gates["version"] == version
@@ -70,10 +73,10 @@ def package(artifacts: Path, evidence: Path, output: Path) -> Path:
     wheels = sorted(artifacts.rglob(f"documa-{version}-*.whl"))
     assert wheels, "No runtime wheels"
     assert len({wheel.name for wheel in wheels}) == len(wheels), "Duplicate wheels"
-    required = {"cp310-cp310-win_amd64"}
-    required.update(f"{abi}-{abi}-manylinux_2_28_{arch}" for abi in ("cp310", "cp311", "cp312") for arch in ("aarch64", "x86_64"))
     actual = {p.name.removeprefix(f"documa-{version}-").removesuffix(".whl") for p in wheels}
-    assert actual == required, f"Release target matrix incomplete: {required - actual}; unexpected: {actual - required}"
+    assert actual == REQUIRED_WHEEL_TAGS, (
+        f"Release target matrix incomplete: {REQUIRED_WHEEL_TAGS - actual}; unexpected: {actual - REQUIRED_WHEEL_TAGS}"
+    )
     verified = []
     for wheel in wheels:
         report = verify(wheel, sdist)

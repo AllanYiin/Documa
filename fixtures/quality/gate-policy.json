@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "layout_manifest": "fixtures/pdf/manifest.json",
+  "layout_manifest_sha256": "7569fecf060201fe8f41788e0b02f076028f4f1a6441bfec2ed06bca76e3c6a7",
+  "providers": {
+    "pdf": "pymupdf",
+    "office": "python",
+    "keywords": "ngram"
+  },
+  "max_response_tokens": 1600,
+  "stable_layout": {
+    "reading-order-multicolumn-001": {
+      "source": "fixtures/pdf/real/two-column-article.pdf",
+      "source_sha256": "a5e25c1b33d22eaf23985569ff1f33cf77e5b883befe1c2b9ab0d17cb9bdde7a",
+      "gold": "fixtures/pdf/gold/reading-order-multicolumn-001/expected.partial.json",
+      "gold_sha256": "210e335ca9b4ef6a9892dd3e4a5de94287657978491afbd382f4bb73f69c5009",
+      "metrics": {
+        "reading_order.score": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "table-structure-001": {
+      "source": "fixtures/pdf/real/annual-report.pdf",
+      "source_sha256": "590798d84418a2a9e6d62b9a764b162919be2634d3387c5526ccb364e3ee4d25",
+      "gold": "fixtures/pdf/gold/table-structure-001/expected.partial.json",
+      "gold_sha256": "cd17301f8d55eb0191ab2e5bedc093fa41b86a54040d07248f27f2e28d202561",
+      "metrics": {
+        "table_0.teds_s": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "table_1.teds_s": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "table-crosspage-001": {
+      "source": "fixtures/pdf/real/cross-page-table.pdf",
+      "source_sha256": "86c8e964b3ca9814e1170c41dece2b74eb2081bb83f3f94615495d6753080543",
+      "gold": "fixtures/pdf/gold/table-crosspage-001/expected.partial.json",
+      "gold_sha256": "ee7e51a5e150a3a60fd794d778fa5ab9bc78994ad919f1ccbd88a85826a50b42",
+      "metrics": {
+        "table_0.teds_s": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "table-financial-001": {
+      "source": "fixtures/pdf/real/financial-statement.pdf",
+      "source_sha256": "c17fa1970fd6a65dffde8632318cc28861e6ae5c8669dc2b077ec2927de14c7c",
+      "gold": "fixtures/pdf/gold/table-financial-001/expected.partial.json",
+      "gold_sha256": "eb9a9be8c96007772b79eb4e909a257141f20645ef98e3ad75087198921029e7",
+      "metrics": {
+        "table_0.teds_s": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "layout-header-footer-001": {
+      "source": "fixtures/pdf/real/header-footer-noise.pdf",
+      "source_sha256": "5c3ac90e5296096b1efcfc144094ac75827302d60df85f3daf24b95350e839c4",
+      "gold": "fixtures/pdf/gold/layout-header-footer-001/expected.partial.json",
+      "gold_sha256": "0ba0245cca913fdf0a181824ce930e0bc35d1f68cf5aa280c3c8265bf1a00fe9",
+      "metrics": {
+        "reading_order.score": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "header_footer.score": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "language-zh-en-001": {
+      "source": "fixtures/pdf/real/zh-en-mixed-brief.pdf",
+      "source_sha256": "cc03216bc98edca5219dde8657dc7a62aadf591533dc8c58a74795b7e6da8a9f",
+      "gold": "fixtures/pdf/gold/language-zh-en-001/expected.partial.json",
+      "gold_sha256": "510da669840b1965b4bc3630a3ebe8fe747b308f66ca453568d1292d1aa30b48",
+      "metrics": {
+        "reading_order.score": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "toc-long-001": {
+      "source": "fixtures/pdf/real/long-toc-manual.pdf",
+      "source_sha256": "534c8b0553c0016599d23aca9500bb55402c405e7b41d145985c58b18f45b027",
+      "gold": "fixtures/pdf/gold/toc-long-001/expected.partial.json",
+      "gold_sha256": "92ca33a0d6e2ab614eb81c7aa224eb33519d49df842523e6370db6433ba16081",
+      "metrics": {
+        "relations.score": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    }
+  },
+  "observational_layout": {
+    "inline-superscript-style-001": "Readiness fixture without fixed layout gold.",
+    "non-text-objects-001": "Readiness fixture without fixed layout gold.",
+    "paragraph-grouping-001": "Readiness fixture without fixed layout gold.",
+    "rag-rlm-chunking-001": "Readiness fixture without fixed layout gold.",
+    "footnote-linking-001": "Pinned and automatic calibration both missed the annotated footnote link.",
+    "toc-linking-001": "Readiness fixture without fixed layout gold.",
+    "image-chart-asset-extraction-001": "Pinned and automatic calibration both missed the annotated caption-to-image relation.",
+    "reading-order-threecolumn-001": "Automatic PDF calibration had a reading-order failure, although pinned PyMuPDF passed.",
+    "reading-order-sidebar-001": "Automatic PDF calibration had a sidebar reading-order failure, although pinned PyMuPDF passed.",
+    "table-merged-cells-001": "Automatic PDF calibration had a merged-cell failure, although pinned PyMuPDF passed.",
+    "ocr-scanned-001": "The optional OCR engine is not installed in the stable runner."
+  },
+  "stable_retrieval": {
+    "pdf-english": {
+      "source": "fixtures/pdf/real/two-column-article.pdf",
+      "sha256": "a5e25c1b33d22eaf23985569ff1f33cf77e5b883befe1c2b9ab0d17cb9bdde7a",
+      "targets": [
+        {
+          "query": "Layered media boundary",
+          "text_prefix": "Layered media introduce boundary effects",
+          "content_digest": "sha256:2c2970a7d55f038956de58b2453285edc2e140598b67cfb0d8ada9b3be2d419a",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        },
+        {
+          "query": "second parameter loss",
+          "text_prefix": "The second parameter is loss.",
+          "content_digest": "sha256:5961db035271f2136d46d2ff0a0e05d5a000c4805e5f6006be5ce89a2a3a6e25",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        },
+        {
+          "query": "Measurement setup",
+          "text_prefix": "Figure 1: Measurement setup",
+          "content_digest": "sha256:3bf27bdead2fcc7003c4963c3b8e0db55dc261aaa279639db1c8bdb2dbe71604",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        }
+      ],
+      "headings": [],
+      "reading_order": [],
+      "metrics": {
+        "recall_at_5": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "citation_roundtrip": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "stale_detection": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "budget_correctness": {
+          "floor": 1.0,
+          "baseline": 1.0
+        }
+      }
+    },
+    "pdf-traditional-chinese": {
+      "source": "fixtures/pdf/real/zh-en-mixed-brief.pdf",
+      "sha256": "cc03216bc98edca5219dde8657dc7a62aadf591533dc8c58a74795b7e6da8a9f",
+      "targets": [
+        {
+          "query": "營運月報",
+          "text_prefix": "營運月報 Monthly Operations Brief",
+          "content_digest": "sha256:4d9c224f09697e9c7928980764ab4306c982f6b38d9b08e679e0ec99cff18619",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        },
+        {
+          "query": "產能概況",
+          "text_prefix": "一、產能概況",
+          "content_digest": "sha256:e3c8565d41d9edc89ce4148ac19fc212bb54c41779807830d69f591c807fd02e",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        },
+        {
+          "query": "品質事件",
+          "text_prefix": "二、品質事件 Quality Events",
+          "content_digest": "sha256:e49d857a2d2c8ef1fe1eb4de7a92657580f559f8b23b70d2df4955af874e4fbb",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          }
+        }
+      ],
+      "headings": [],
+      "reading_order": [],
+      "metrics": {
+        "recall_at_5": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "citation_roundtrip": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "stale_detection": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "budget_correctness": {
+          "floor": 1.0,
+          "baseline": 1.0
+        }
+      }
+    },
+    "markdown-bilingual": {
+      "source": "fixtures/quality/retrieval-brief.md",
+      "sha256": "52649b3596526314742bbbc8f1ecb4a5bb0130081dba989c42b5e91d1e49fb7c",
+      "targets": [
+        {
+          "query": "recovery window logistics",
+          "text_prefix": "The recovery window for the logistics service",
+          "content_digest": "sha256:4d193f0d72db3ab8a72de9dc5637e33fc64693e8ac5a6cfd7999d29a25a4ee4b",
+          "locator": {
+            "kind": "structure"
+          }
+        },
+        {
+          "query": "最近二十四小時",
+          "text_prefix": "每日快照可回復最近二十四小時",
+          "content_digest": "sha256:994b488d991dc20255ca4b186132a61a576003b11859ecb75a5955875b78f636",
+          "locator": {
+            "kind": "structure"
+          }
+        },
+        {
+          "query": "scheduled release snapshot",
+          "text_prefix": "The operations desk verifies the snapshot",
+          "content_digest": "sha256:170584ae528773b342d9c2d5872ff44e2e64cdae48d4802293cb64fccdac3c71",
+          "locator": {
+            "kind": "structure"
+          }
+        }
+      ],
+      "headings": [
+        "Service continuity brief",
+        "資料復原",
+        "Operational ownership"
+      ],
+      "reading_order": [
+        "Service continuity brief",
+        "The recovery window",
+        "資料復原",
+        "每日快照",
+        "Operational ownership",
+        "The operations desk"
+      ],
+      "metrics": {
+        "recall_at_5": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "citation_roundtrip": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "stale_detection": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "budget_correctness": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "heading_recall": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "reading_order": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    },
+    "docx-traditional-chinese": {
+      "source": "native/office/fixtures/smoke.docx",
+      "sha256": "d8d0f2e8462fd8c228a5536266ba811c59bf96ee53cebbec3104034596d7821c",
+      "targets": [
+        {
+          "query": "策略總覽",
+          "text_prefix": "策略總覽",
+          "content_digest": "sha256:c42ed3b7962afd07dddbab7b708e3a3bf86270f9ee2ace15b0120405695ff191",
+          "locator": {
+            "kind": "structure"
+          }
+        },
+        {
+          "query": "保留文件結構",
+          "text_prefix": "Rust Office 保留文件結構",
+          "content_digest": "sha256:cf23854928720eb0cc7f6ffd0fa8ccdc8daca063fb9f98a2863459c06b3588c4",
+          "locator": {
+            "kind": "structure"
+          }
+        },
+        {
+          "query": "段落與表格",
+          "text_prefix": "格式 | 支援",
+          "content_digest": "sha256:c7b3080679408ba3eba41051e1167893f7455179b916aa70cfeaa2ae70c87c77",
+          "locator": {
+            "kind": "structure"
+          }
+        }
+      ],
+      "headings": [
+        "策略總覽"
+      ],
+      "reading_order": [
+        "策略總覽",
+        "Rust Office"
+      ],
+      "metrics": {
+        "recall_at_5": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "citation_roundtrip": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "stale_detection": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "budget_correctness": {
+          "floor": 1.0,
+          "baseline": 1.0
+        },
+        "heading_recall": {
+          "floor": 0.85,
+          "baseline": 1.0
+        },
+        "reading_order": {
+          "floor": 0.85,
+          "baseline": 1.0
+        }
+      }
+    }
+  }
+}

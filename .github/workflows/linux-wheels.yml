@@ -1,10 +1,11 @@
-name: Linux wheels
+name: Release candidate wheels
 
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -42,19 +43,169 @@ jobs:
           # This release smoke checks all native imports, bundled LingXi,
           # and MCP process/summary/source references from the installed wheel.
           CIBW_TEST_COMMAND: >-
-            python -I {project}/scripts/smoke_installed_release.py &&
-            python -m pip check
+            python -I "{project}/scripts/smoke_installed_release.py" --output "{project}/wheel-smoke.json" &&
+            python -m pip check > "{project}/wheel-pip-check.txt" &&
+            python -m pip list --format=freeze --exclude documa --exclude pip --exclude setuptools --exclude wheel > "{project}/wheel-constraints.txt" &&
+            documa doctor --project-root "{project}" > "{project}/wheel-doctor.json"
 
-      - name: Record wheel checksums
-        working-directory: wheelhouse
-        run: sha256sum ./*.whl > SHA256SUMS.txt
+      - name: Record tested wheel evidence
+        run: |
+          mv wheel-smoke.json wheelhouse/smoke.json
+          mv wheel-pip-check.txt wheelhouse/pip-check.txt
+          mv wheel-doctor.json wheelhouse/doctor.json
+          mv wheel-constraints.txt wheelhouse/constraints.txt
+          git rev-parse HEAD > wheelhouse/commit.txt
+          (cd wheelhouse && sha256sum documa-*.whl > SHA256SUMS.txt)
 
       - name: Upload tested wheel
         uses: actions/upload-artifact@v4
         with:
           name: documa-linux-${{ matrix.target.arch }}-${{ matrix.python }}
+          path: wheelhouse/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-windows:
+    name: Windows x64 / cp310
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      # The archive verifier compares packaged Python files byte-for-byte with Git.
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and test installed wheel
+        uses: pypa/cibuildwheel@v4.2.0
+        env:
+          CIBW_BUILD: cp310-win_amd64
+          CIBW_ARCHS_WINDOWS: AMD64
+          # Release wheels do not carry MSVC program databases (LNK1140).
+          CIBW_ENVIRONMENT_WINDOWS: >-
+            DOCUMA_TOKEN_COUNTER=tiktoken:o200k_base
+            CARGO_PROFILE_RELEASE_DEBUG=0
+            CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=0
+            RUSTFLAGS=-Clink-arg=/DEBUG:NONE
+          CIBW_TEST_COMMAND: >-
+            python -I "{project}/scripts/smoke_installed_release.py" --output "{project}/wheel-smoke.json" &&
+            python -m pip check > "{project}/wheel-pip-check.txt" &&
+            python -m pip list --format=freeze --exclude documa --exclude pip --exclude setuptools --exclude wheel > "{project}/wheel-constraints.txt" &&
+            documa doctor --project-root "{project}" > "{project}/wheel-doctor.json"
+      - name: Record tested wheel evidence
+        shell: bash
+        run: |
+          mv wheel-smoke.json wheelhouse/smoke.json
+          mv wheel-pip-check.txt wheelhouse/pip-check.txt
+          mv wheel-doctor.json wheelhouse/doctor.json
+          mv wheel-constraints.txt wheelhouse/constraints.txt
+          git rev-parse HEAD > wheelhouse/commit.txt
+          (cd wheelhouse && sha256sum documa-*.whl > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documa-windows-x64-cp310
+          path: wheelhouse/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-source:
+    name: Rebuild and test the source distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DOCUMA_TOKEN_COUNTER: tiktoken:o200k_base
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and test from the candidate sdist
+        run: |
+          python -m pip install build
+          python -m build --sdist --outdir source-dist
+          git rev-parse HEAD > source-dist/commit.txt
+          (cd source-dist && sha256sum documa-*.tar.gz > SHA256SUMS.txt)
+          python -m venv "$RUNNER_TEMP/documa-sdist-venv"
+          testpy="$RUNNER_TEMP/documa-sdist-venv/bin/python"
+          cd "$RUNNER_TEMP"
+          "$testpy" -m pip wheel --no-deps --wheel-dir sdist-wheel "$GITHUB_WORKSPACE"/source-dist/documa-*.tar.gz
+          "$testpy" -m pip install sdist-wheel/documa-*.whl
+          "$testpy" -I "$GITHUB_WORKSPACE/scripts/smoke_installed_release.py" --output "$GITHUB_WORKSPACE/source-dist/smoke.json"
+          "$testpy" -m pip check > "$GITHUB_WORKSPACE/source-dist/pip-check.txt"
+          "$testpy" -m pip list --format=freeze --exclude documa --exclude pip --exclude setuptools --exclude wheel > "$GITHUB_WORKSPACE/source-dist/constraints.txt"
+          "$testpy" -I -m documa.cli doctor --project-root "$GITHUB_WORKSPACE" > "$GITHUB_WORKSPACE/source-dist/doctor.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documa-candidate-sdist
+          path: source-dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  validate-candidate:
+    name: Verify candidate artifacts and release gates
+    runs-on: ubuntu-24.04
+    needs: [build, build-windows, build-source]
+    if: ${{ always() }}
+    env:
+      LINUX_RESULT: ${{ needs.build.result }}
+      WINDOWS_RESULT: ${{ needs.build-windows.result }}
+      SOURCE_RESULT: ${{ needs.build-source.result }}
+    steps:
+      - name: Require the complete build matrix
+        run: test "$LINUX_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$SOURCE_RESULT" = success
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: candidate
+      - name: Verify candidate bytes and installed evidence
+        run: python scripts/verify_release_candidate.py --artifacts candidate --commit "$GITHUB_SHA" --output release-candidate.json
+      - name: Verify required checks, coverage, and quality on the candidate SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push \
+            --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')
+          test -n "$run"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+            | jq --arg sha "$GITHUB_SHA" -r '.jobs[] | select(.name == "documa-ci-required" and .head_sha == $sha and .conclusion == "success") | .name' \
+            | grep -qx documa-ci-required
+          gh run download "$run" --name test-evidence-python-3.12 --dir ci-evidence --repo "$GITHUB_REPOSITORY"
+          jq --arg sha "$GITHUB_SHA" -e '.sha == $sha and .tracked_worktree_dirty == false and .mode == "required" and .status == "pass"' ci-evidence/coverage-policy.json
+          gh run download "$run" --name stable-quality-gate --dir ci-evidence --repo "$GITHUB_REPOSITORY"
+          policy_sha=$(python -c 'import hashlib; from pathlib import Path; print(hashlib.sha256(Path("fixtures/quality/gate-policy.json").read_bytes().replace(b"\r\n", b"\n")).hexdigest())')
+          jq --arg sha "$GITHUB_SHA" --arg policy "$policy_sha" -e \
+            '.commit == $sha and .policy_sha256 == $policy and .tracked_worktree_dirty == false and .status == "PASS" and (.stable_metrics | length > 0 and all(.pass))' \
+            ci-evidence/stable-quality.json
+      - name: Verify branch protection requires the check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protection.required_status_checks.contexts[]?'
+            gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" \
+              --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context'
+          } > required-checks.txt
+          grep -qx documa-ci-required required-checks.txt
+      - name: Record release readiness
+        run: |
+          jq -n --arg sha "$GITHUB_SHA" '{status: "PASS", commit: $sha, required_check: "documa-ci-required"}' > release-readiness.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && hashFiles('release-candidate.json') != '' }}
+        with:
+          name: documa-candidate-verification
           path: |
-            wheelhouse/*.whl
-            wheelhouse/SHA256SUMS.txt
+            release-candidate.json
+            release-readiness.json
+            candidate-sbom/
           if-no-files-found: error
           retention-days: 7

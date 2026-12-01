@@ -18,6 +18,8 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ matrix.python-version == '3.12' && '0' || '1' }}
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -33,8 +35,37 @@ jobs:
         run: python scripts/validate_agent_plugins.py
       - name: Check plugin zips are in sync with plugin sources
         run: python scripts/package_plugins.py --check
+      - name: Verify current architecture documentation
+        run: python scripts/verify_current_documentation.py
       - name: Run tests
-        run: python -m pytest
+        run: python -m pytest --cov=documa --cov-branch --cov-report=xml:coverage.xml --junitxml=junit.xml
+      - name: Summarize coverage
+        if: ${{ always() && hashFiles('coverage.xml') != '' }}
+        run: python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Enforce changed line and core branch coverage
+        if: ${{ always() && matrix.python-version == '3.12' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python .github/scripts/coverage_gate.py --base "$BASE_SHA" --coverage coverage.xml \
+            --output coverage-policy.json --enforce >> "$GITHUB_STEP_SUMMARY"
+      - name: Record evidence commit
+        if: ${{ always() }}
+        run: |
+          git rev-parse HEAD > commit.txt
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+      - name: Upload test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-evidence-python-${{ matrix.python-version }}
+          path: |
+            junit.xml
+            coverage.xml
+            coverage-policy.json
+            commit.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Run Documa doctor
         run: documa doctor
 
@@ -61,8 +92,98 @@ jobs:
           path: token-economy.json
           retention-days: 7
 
-  # Observational quality gate: never blocks merges while thresholds are being
-  # calibrated. Promotion to a hard gate is documented in CHANGELOG.md.
+  dependency-checks:
+    name: Dependencies (${{ matrix.python-version }}, ${{ matrix.resolution }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+        resolution: [lowest-direct, highest]
+    env:
+      RESOLUTION: ${{ matrix.resolution }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Resolve and test one independent dependency environment
+        run: |
+          python -m pip install 'uv==0.8.8'
+          python -m venv "$RUNNER_TEMP/documa-dependencies"
+          testpy="$RUNNER_TEMP/documa-dependencies/bin/python"
+          uv pip compile pyproject.toml --python "$testpy" --resolution "$RESOLUTION" \
+            --extra dev --extra documents --extra code --output-file dependencies.txt
+          "$testpy" -m pip install -e '.[dev,documents,code]' -c dependencies.txt
+          "$testpy" -m pip list --format=freeze > installed-dependencies.txt
+          "$testpy" -m pip check > dependency-pip-check.txt
+          "$testpy" -c 'import google.protobuf, tree_sitter, tree_sitter_rust'
+          "$testpy" -m pytest -q --junitxml=dependency-junit.xml \
+            tests/test_stage6_tool_interfaces.py tests/test_pymupdf_adapter.py
+          "$testpy" -m documa.cli doctor > dependency-doctor.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: documa-dependencies-${{ matrix.python-version }}-${{ matrix.resolution }}
+          path: |
+            dependencies.txt
+            installed-dependencies.txt
+            dependency-pip-check.txt
+            dependency-junit.xml
+            dependency-doctor.json
+          if-no-files-found: error
+          retention-days: 7
+
+  documa-ci-required:
+    name: documa-ci-required
+    runs-on: ubuntu-latest
+    needs: [test, token-economy-benchmark, dependency-checks, quality-stable]
+    if: ${{ always() }}
+    steps:
+      - name: Require tests, dependencies, token contract, and stable quality
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+          TOKEN_RESULT: ${{ needs.token-economy-benchmark.result }}
+          DEPS_RESULT: ${{ needs.dependency-checks.result }}
+          QUALITY_RESULT: ${{ needs.quality-stable.result }}
+        run: |
+          printf 'Python matrix: %s\nToken contract: %s\nDependency matrix: %s\nStable quality: %s\n' \
+            "$TEST_RESULT" "$TOKEN_RESULT" "$DEPS_RESULT" "$QUALITY_RESULT"
+          test "$TEST_RESULT" = success && test "$TOKEN_RESULT" = success && \
+            test "$DEPS_RESULT" = success && test "$QUALITY_RESULT" = success
+
+  quality-stable:
+    name: Stable document quality
+    runs-on: ubuntu-latest
+    env:
+      DOCUMA_TOKEN_COUNTER: tiktoken:o200k_base
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install stable quality providers
+        run: python -m pip install -e ".[documents,tokens]"
+      - name: Enforce the fixed quality baseline
+        run: >-
+          python .github/scripts/quality_gate.py --expected-commit "$GITHUB_SHA"
+          --output stable-quality.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload stable quality evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-quality-gate
+          path: stable-quality.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Observe the full automatic-provider corpus alongside the stable gate.
   quality-benchmark:
     runs-on: ubuntu-latest
     continue-on-error: true

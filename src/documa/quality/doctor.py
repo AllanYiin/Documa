@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from documa import __version__
+from documa.core.version import __version__
 from documa.quality.benchmark import BenchmarkOptions, run_fixture_benchmark
 from documa.summarization import SummaryError, load_lingxi_summary_provider
 

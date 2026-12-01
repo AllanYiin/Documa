@@ -23,6 +23,7 @@ from documa.codegraph.store import (
     clear_code_graph,
     code_graph_status,
     index_path,
+    restore_code_graph_backup,
     sync_code_graph,
     workspace_id_for_root,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "index_path",
     "query_code_graph",
     "read_code_evidence",
+    "restore_code_graph_backup",
     "sync_code_graph",
     "watch_code_graph",
     "workspace_id_for_root",

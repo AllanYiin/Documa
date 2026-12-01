@@ -28,3 +28,22 @@ Drive `usercontent`／`uc` 下載網址會保留確認與簽章參數送出，�
 connector 的 `file_uri` 若是物件，取其 `download_url` 字串作為 `source`，不要把整個物件或 `sediment://` 的 `file_id` 傳給 Documa。暫時網址失效時重新 fetch；來源引用仍使用 `source_url` 中的 Drive 連結。
 
 HTML 登入／確認頁、401／403、TLS 錯誤、超時、超限與下載不完整都回傳 `status="error"` 及結構化 error code／suggested action，不建立成功 IR。Drive 的大檔確認頁須改用 connector 或 OAuth；不要把 TLS 驗證失敗誤判為已讀取，也不要關閉憑證驗證。PDF 標頭驗證後仍由既有 parser 驗證完整文件結構。
+
+
+## 選用遠端來源重用
+
+指定 `--out` 時，可以用下列宿主環境變數啟用本機重用。沒有設定授權範圍時，Documa 走原有下載流程。
+
+| 變數 | 用途 |
+| --- | --- |
+| `DOCUMA_SOURCE_CACHE_MODE` | 預設 `off`。`metadata` 保存消毒後的來源資訊、驗證值和衍生輸出清冊。`payload` 另外保留以 SHA-256 驗證的 PDF 位元組。 |
+| `DOCUMA_SOURCE_CACHE_SCOPE` | 宿主負責提供代表目前帳號與權限的穩定不透明識別。切換帳號或權限時應替換。 |
+| `DOCUMA_SOURCE_CACHE_DIR` | 本機快取目錄，預設 `.documa/source-cache`。 |
+| `DOCUMA_SOURCE_CACHE_TTL_SECONDS` | 紀錄保留秒數，預設 `604800`。 |
+| `DOCUMA_SOURCE_CACHE_MAX_BYTES` | 紀錄與原始檔快取上限，預設 `1073741824`。 |
+
+HTTP 會先使用 ETag，再使用 Last-Modified。條件標頭只會送到已核對的同一個最終 URL。獲得 HTTP 304 且輸出清冊完整時，Documa 可直接重用解析結果。Google Drive 會在相同授權下驗證 PDF 的下載權限和版本。回應的 `source_cache` 提供 `revalidated`、`payload_bytes` 與 `parse_executed`，以便核對是否發生重新下載或解析。 [Google Drive Files 資源](https://developers.google.com/workspace/drive/api/reference/rest/v3/files) · [Google Drive 版本說明](https://developers.google.com/workspace/drive/api/guides/change-overview)
+
+具 `no-store` 的回應視為當次讀取。HTTP 失敗時，解析工具回傳錯誤，先前已輸出的文件仍可由其 IR 路徑讀取。匯入時若是由連接器提供本機檔案，Documa 沿用現有本機處理方式。
+
+可以在仍保留原本 `DOCUMA_SOURCE_CACHE_SCOPE` 的程序中呼叫 `documa.pipeline.source_cache.clear_source_cache()`，清除該範圍的重用紀錄及無主 PDF 快取。已輸出到使用者選定目錄的 IR 與匯出檔會保留。

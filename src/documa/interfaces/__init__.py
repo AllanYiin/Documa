@@ -43,6 +43,7 @@ from documa.interfaces.tools import (
     sync_code_graph_tool,
     validate_ir_tool,
     verify_citations_tool,
+    verify_evidence_tool,
     view_document_tool,
 )
 
@@ -90,5 +91,6 @@ __all__ = [
     "sync_code_graph_tool",
     "validate_ir_tool",
     "verify_citations_tool",
+    "verify_evidence_tool",
     "view_document_tool",
 ]

@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Any, Protocol
 
 
-CODE_GRAPH_SCHEMA_VERSION = 1
+CODE_GRAPH_SCHEMA_VERSION = 2
 CODE_GRAPH_ANALYZER_VERSION = "python-ast-v1"
 
 

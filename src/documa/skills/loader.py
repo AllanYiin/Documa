@@ -7,8 +7,8 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from documa.core import token_counting
 from documa.core.ir import to_plain_data
-from documa.interfaces import token_counting
 from documa.skills.index import block_scores, inspect_index, query_skill_candidates
 from documa.skills.models import SkillBlockIR, SkillBlockRole, SkillBundle, SkillEdgeType, SkillIR
 from documa.skills.store import active_skill_entries, ensure_skill_store, load_skill_ir

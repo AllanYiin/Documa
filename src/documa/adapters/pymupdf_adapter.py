@@ -178,12 +178,18 @@ _ROW_KEY_RE = re.compile(r"^(?:[A-Z][A-Z0-9-]{1,}|[0-9]+(?:[.)%]|[.][0-9]+)?|[A-
 
 
 def _find_page_tables(page: Any) -> list[Any]:
-    if not hasattr(page, "find_tables"):
+    find_tables = getattr(page, "find_tables", None)
+    if find_tables is None:
         return []
     try:
-        stdout = StringIO()
-        with redirect_stdout(stdout):
-            finder = page.find_tables()
+        with redirect_stdout(StringIO()):
+            # Keep the ruled-table behavior when newer PyMuPDF bundles layout detection.
+            try:
+                finder = find_tables(use_layout=False)
+            except TypeError as exc:
+                if "unexpected keyword argument 'use_layout'" not in str(exc):
+                    raise
+                finder = find_tables()
     except Exception:
         return []
     return list(getattr(finder, "tables", []) or [])

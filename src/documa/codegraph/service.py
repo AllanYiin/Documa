@@ -6,15 +6,17 @@ import json
 import re
 import sqlite3
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
 from documa.codegraph.document_adapter import block_body, read_local_document
 from documa.codegraph.models import CodeEdgeType, CodeNodeKind, EdgeResolution, sha256_bytes, sha256_text
 from documa.codegraph.search import rank_entries
-from documa.codegraph.store import CodeGraphError, _freshness, _metadata, graph_coverage, open_code_graph
+from documa.codegraph.store import CodeGraphError, _freshness, _metadata, graph_coverage, graph_receipt_index_digest, open_code_graph
 from documa.codegraph.tour import tour_entries, tour_steps
 from documa.core.errors import DocumaError
+from documa.core.evidence import EvidenceReceipt, canonical_index_digest, make_evidence_receipt
 
 
 QUERY_INTENTS = {
@@ -513,6 +515,90 @@ def query_code_graph(
         connection.close()
 
 
+def _code_evidence_receipt(
+    block: dict[str, Any],
+    workspace_id: str,
+    index_digest: str,
+    metadata: dict[str, str],
+    *,
+    observed_source_digest: str | None,
+    unavailable_reason: str | None = None,
+    evidence_changed: bool = False,
+) -> EvidenceReceipt:
+    historical = block.get("evidenceKind") == "git"
+    span = block.get("sourceSpan") or {}
+    locator = {
+        "kind": "git_lines" if historical else "worktree",
+        "path": block["sourceLocator"],
+        **({"commit": block["revision"]} if historical else {}),
+        **(
+            {"start_line": span["startLine"], "end_line": span["endLine"]}
+            if span
+            else {}
+        ),
+        **({"page": block["page"]} if "page" in block else {}),
+    }
+    schema_version = metadata["schema_version"]
+    if historical:
+        # A historical blob has its own stable manifest, even when the active
+        # worktree index is rebuilt or the file no longer exists in the worktree.
+        index_digest = canonical_index_digest(
+            "codegraph_git",
+            schema_version,
+            {block["sourceLocator"]: block["sourceHash"]},
+            scope={"commit": block["revision"]},
+            configuration={"evidence_format": 1},
+        )
+    updated = metadata.get("updated_at")
+    return make_evidence_receipt(
+        source_kind="codegraph",
+        source_id=workspace_id,
+        evidence_id=block["blockId"],
+        locator=locator,
+        source_digest=block["sourceHash"],
+        observed_source_digest=observed_source_digest,
+        content_digest=block.get("contentHash"),
+        index_digest=index_digest,
+        schema_version=schema_version,
+        generated_at=datetime.fromtimestamp(float(updated), timezone.utc).isoformat()
+        if updated and not historical
+        else None,
+        unavailable_reason=unavailable_reason,
+        evidence_changed=evidence_changed,
+    )
+
+
+def _fit_code_receipt_budget(
+    result: dict[str, Any],
+    requested: list[str],
+    *,
+    max_bytes: int | None,
+    max_tokens: int | None,
+    token_counter: TokenCounter | None,
+) -> dict[str, Any]:
+    while True:
+        payload = json.dumps(
+            {"status": "ok", **result}, ensure_ascii=False, separators=(",", ":")
+        )
+        bytes_fit = max_bytes is None or len(payload.encode("utf-8")) <= max_bytes
+        tokens_fit = max_tokens is None or token_counter.count(payload) <= max_tokens
+        if bytes_fit and tokens_fit:
+            return result
+        if not result["blocks"]:
+            raise CodeGraphError(
+                "CODE_GRAPH_EVIDENCE_BUDGET_TOO_SMALL",
+                "The evidence response metadata exceeds the requested budget.",
+            )
+        removed = result["blocks"].pop()
+        unread = {*result["unreadBlockIds"], removed["blockId"]}
+        result["unreadBlockIds"] = [
+            block_id for block_id in requested if block_id in unread
+        ]
+        result["totalBytes"] -= removed["bytes"]
+        if token_counter:
+            result["totalTokens"] -= removed["tokens"]
+
+
 def read_code_evidence(
     workspace_id: str,
     block_ids: list[str],
@@ -523,42 +609,82 @@ def read_code_evidence(
     token_counter: TokenCounter | None = None,
     store_dir: str | Path = ".documa",
     max_block_lines: int | None = None,
+    include_evidence_receipt: bool = False,
 ) -> dict[str, Any]:
     """Read one to three source blocks and fail closed on any hash drift."""
 
     requested = list(dict.fromkeys(block_ids))
     if not requested or len(requested) > 3:
-        raise CodeGraphError("CODE_GRAPH_BLOCK_LIMIT", "Read one to three code evidence blocks.")
+        raise CodeGraphError(
+            "CODE_GRAPH_BLOCK_LIMIT", "Read one to three code evidence blocks."
+        )
     if max_block_lines is not None and max_block_lines < 1:
-        raise CodeGraphError("CODE_GRAPH_LIMIT_INVALID", "Evidence line limit must be positive.")
+        raise CodeGraphError(
+            "CODE_GRAPH_LIMIT_INVALID", "Evidence line limit must be positive."
+        )
     if total_max_tokens is not None and token_counter is None:
-        raise CodeGraphError("TOKEN_COUNTER_UNAVAILABLE", "A real token counter is required for a token hard cap.")
+        raise CodeGraphError(
+            "TOKEN_COUNTER_UNAVAILABLE",
+            "A real token counter is required for a token hard cap.",
+        )
     connection = open_code_graph(workspace_id, store_dir)
     try:
         metadata = _metadata(connection)
         generation = metadata.get("active_generation")
         if expected_generation is not None and expected_generation != generation:
-            raise CodeGraphError("CODE_GRAPH_STALE", "Code graph generation changed before evidence read.")
+            raise CodeGraphError(
+                "CODE_GRAPH_STALE",
+                "Code graph generation changed before evidence read.",
+            )
         root = Path(metadata["workspace_root"]).resolve()
+        index_digest = None
+        if include_evidence_receipt:
+            index_digest = metadata.get("receipt_index_digest")
+            if not index_digest:
+                indexed_sources = dict(
+                    connection.execute("SELECT relative_path, digest FROM files")
+                )
+                index_digest = graph_receipt_index_digest(
+                    _json(metadata["scope"]),
+                    indexed_sources,
+                    metadata["schema_version"],
+                    metadata.get("analyzer_version"),
+                )
         placeholders = ",".join("?" for _ in requested)
-        rows = list(connection.execute(f"SELECT * FROM nodes WHERE node_id IN ({placeholders})", requested))
+        rows = list(
+            connection.execute(
+                f"SELECT * FROM nodes WHERE node_id IN ({placeholders})", requested
+            )
+        )
         by_id = {str(row["node_id"]): row for row in rows}
-        historical = {block_id for block_id in requested if block_id.startswith("git-proof:")}
-        missing = [block_id for block_id in requested if block_id not in by_id and block_id not in historical]
+        historical = {
+            block_id for block_id in requested if block_id.startswith("git-proof:")
+        }
+        missing = [
+            block_id
+            for block_id in requested
+            if block_id not in by_id and block_id not in historical
+        ]
         if missing:
             placeholders = ",".join("?" for _ in missing)
-            sites = connection.execute(f"""
+            sites = connection.execute(
+                f"""
                 SELECT o.occurrence_id AS node_id, o.file_id, o.text AS qualified_name, 'callsite' AS kind,
                        f.relative_path AS source_locator, o.start_line, o.end_line, o.start_column, o.end_column,
                        o.metadata_json, o.role AS occurrence_role
                 FROM occurrences o JOIN files f ON f.file_id = o.file_id
                 WHERE o.role IN ('call','callback','import','rust_call','rust_export','cargo_dependency')
                   AND o.occurrence_id IN ({placeholders})
-            """, missing)
+            """,
+                missing,
+            )
             by_id.update({str(row["node_id"]): row for row in sites})
             missing = [block_id for block_id in missing if block_id not in by_id]
         if missing:
-            raise CodeGraphError("CODE_GRAPH_BLOCK_NOT_FOUND", f"Unknown code graph blocks: {', '.join(missing)}")
+            raise CodeGraphError(
+                "CODE_GRAPH_BLOCK_NOT_FOUND",
+                f"Unknown code graph blocks: {', '.join(missing)}",
+            )
         evidence: list[dict[str, Any]] = []
         unread: list[str] = []
         spent_bytes = 0
@@ -568,15 +694,38 @@ def read_code_evidence(
                 from documa.codegraph.git_review import read_historical_evidence
 
                 if "scope" not in metadata:
-                    raise CodeGraphError("CODE_GRAPH_STALE", "Synchronize the repository scope before reading Git evidence.")
-                block = read_historical_evidence(root, _json(metadata["scope"]), block_id)
+                    raise CodeGraphError(
+                        "CODE_GRAPH_STALE",
+                        "Synchronize the repository scope before reading Git evidence.",
+                    )
+                block = read_historical_evidence(
+                    root, _json(metadata["scope"]), block_id
+                )
+                if index_digest:
+                    block["evidence_receipt"] = _code_evidence_receipt(
+                        block,
+                        workspace_id,
+                        index_digest,
+                        metadata,
+                        observed_source_digest=block["sourceHash"],
+                    )
                 size = len(block["body"].encode("utf-8"))
                 tokens = token_counter.count(block["body"]) if token_counter else 0
-                if ((total_max_bytes is not None and spent_bytes + size > total_max_bytes)
-                        or (total_max_tokens is not None and spent_tokens + tokens > total_max_tokens)):
+                if (
+                    total_max_bytes is not None and spent_bytes + size > total_max_bytes
+                ) or (
+                    total_max_tokens is not None
+                    and spent_tokens + tokens > total_max_tokens
+                ):
                     unread.append(block_id)
                 else:
-                    evidence.append({**block, "bytes": size, **({"tokens": tokens} if token_counter else {})})
+                    evidence.append(
+                        {
+                            **block,
+                            "bytes": size,
+                            **({"tokens": tokens} if token_counter else {}),
+                        }
+                    )
                     spent_bytes += size
                     spent_tokens += tokens
                 continue
@@ -585,17 +734,101 @@ def read_code_evidence(
             indexed_metadata = _json(row["metadata_json"])
             if (
                 not locator
-                or row["kind"] in {CodeNodeKind.WORKSPACE.value, CodeNodeKind.PACKAGE.value, CodeNodeKind.EXTERNAL_MODULE.value, CodeNodeKind.EXTERNAL_SYMBOL.value}
-                or (row["kind"] == CodeNodeKind.FILE.value and indexed_metadata.get("language") == "document")
+                or row["kind"]
+                in {
+                    CodeNodeKind.WORKSPACE.value,
+                    CodeNodeKind.PACKAGE.value,
+                    CodeNodeKind.EXTERNAL_MODULE.value,
+                    CodeNodeKind.EXTERNAL_SYMBOL.value,
+                }
+                or (
+                    row["kind"] == CodeNodeKind.FILE.value
+                    and indexed_metadata.get("language") == "document"
+                )
             ):
-                raise CodeGraphError("CODE_GRAPH_BLOCK_UNREADABLE", f"Code graph node has no readable source: {block_id}")
+                raise CodeGraphError(
+                    "CODE_GRAPH_BLOCK_UNREADABLE",
+                    f"Code graph node has no readable source: {block_id}",
+                )
             source = (root / str(locator)).resolve()
-            if root not in source.parents or not source.is_file():
-                raise CodeGraphError("CODE_GRAPH_SOURCE_INVALID", f"Code evidence source is missing or escapes the workspace: {locator}")
-            raw = source.read_bytes()
-            file_row = connection.execute("SELECT digest FROM files WHERE file_id = ?", (row["file_id"],)).fetchone()
-            if file_row is None or sha256_bytes(raw) != file_row["digest"]:
-                raise CodeGraphError("CODE_GRAPH_SOURCE_STALE", f"Code source changed after indexing: {locator}")
+            in_scope = root in source.parents
+            file_row = connection.execute(
+                "SELECT digest FROM files WHERE file_id = ?", (row["file_id"],)
+            ).fetchone()
+            failure_block = (
+                {
+                    "blockId": block_id,
+                    "sourceLocator": str(locator),
+                    "sourceSpan": _span(row),
+                    "sourceHash": file_row["digest"] if file_row else None,
+                    "contentHash": row["content_hash"]
+                    if "content_hash" in row.keys()
+                    else None,
+                }
+                if index_digest
+                else {}
+            )
+            if not in_scope or not source.is_file():
+                receipt = (
+                    _code_evidence_receipt(
+                        failure_block,
+                        workspace_id,
+                        index_digest,
+                        metadata,
+                        observed_source_digest=None,
+                        unavailable_reason="source_missing"
+                        if in_scope
+                        else "source_forbidden",
+                    )
+                    if index_digest
+                    else None
+                )
+                raise CodeGraphError(
+                    "CODE_GRAPH_SOURCE_INVALID",
+                    f"Code evidence source is missing or escapes the workspace: {locator}",
+                    receipt=receipt,
+                )
+            try:
+                raw = source.read_bytes()
+            except (FileNotFoundError, PermissionError) as exc:
+                if not index_digest:
+                    raise
+                receipt = _code_evidence_receipt(
+                    failure_block,
+                    workspace_id,
+                    index_digest,
+                    metadata,
+                    observed_source_digest=None,
+                    unavailable_reason="source_missing"
+                    if isinstance(exc, FileNotFoundError)
+                    else "source_forbidden",
+                )
+                raise CodeGraphError(
+                    "CODE_GRAPH_SOURCE_INVALID",
+                    f"Code evidence source is unavailable: {locator}",
+                    receipt=receipt,
+                ) from exc
+            observed_digest = sha256_bytes(raw)
+            if file_row is None or observed_digest != file_row["digest"]:
+                receipt = (
+                    _code_evidence_receipt(
+                        failure_block,
+                        workspace_id,
+                        index_digest,
+                        metadata,
+                        observed_source_digest=observed_digest,
+                        unavailable_reason="snapshot_unavailable"
+                        if file_row is None
+                        else None,
+                    )
+                    if index_digest
+                    else None
+                )
+                raise CodeGraphError(
+                    "CODE_GRAPH_SOURCE_STALE",
+                    f"Code source changed after indexing: {locator}",
+                    receipt=receipt,
+                )
             callsite = row["kind"] == "callsite"
             document_block = row["kind"] == CodeNodeKind.DOCUMENT_BLOCK.value
             span = _span(row)
@@ -603,68 +836,148 @@ def read_code_evidence(
                 try:
                     document = read_local_document(source)
                 except (DocumaError, ValueError, OSError) as exc:
-                    raise CodeGraphError("CODE_GRAPH_BLOCK_UNREADABLE", f"Could not reread indexed document: {locator}") from exc
-                body = next((
-                    block_body(block) for page in document.pages if page.page_number == indexed_metadata["page"]
-                    for block in page.blocks if block.id == indexed_metadata["blockId"]
-                ), "")
-                if sha256_bytes(source.read_bytes()) != file_row["digest"]:
-                    raise CodeGraphError("CODE_GRAPH_SOURCE_STALE", f"Document changed while reading evidence: {locator}")
+                    raise CodeGraphError(
+                        "CODE_GRAPH_BLOCK_UNREADABLE",
+                        f"Could not reread indexed document: {locator}",
+                    ) from exc
+                body = next(
+                    (
+                        block_body(block)
+                        for page in document.pages
+                        if page.page_number == indexed_metadata["page"]
+                        for block in page.blocks
+                        if block.id == indexed_metadata["blockId"]
+                    ),
+                    "",
+                )
+                latest_digest = sha256_bytes(source.read_bytes())
+                if latest_digest != file_row["digest"]:
+                    receipt = (
+                        _code_evidence_receipt(
+                            failure_block,
+                            workspace_id,
+                            index_digest,
+                            metadata,
+                            observed_source_digest=latest_digest,
+                        )
+                        if index_digest
+                        else None
+                    )
+                    raise CodeGraphError(
+                        "CODE_GRAPH_SOURCE_STALE",
+                        f"Document changed while reading evidence: {locator}",
+                        receipt=receipt,
+                    )
                 actual_hash = sha256_text(body)
             elif row["kind"] in {CodeNodeKind.FILE.value, CodeNodeKind.MODULE.value}:
                 body = raw.decode("utf-8")
                 actual_hash = sha256_bytes(raw)
             else:
                 lines = raw.decode("utf-8").splitlines()
-                body = "\n".join(lines[int(row["start_line"]) - 1 : int(row["end_line"])])
+                body = "\n".join(
+                    lines[int(row["start_line"]) - 1 : int(row["end_line"])]
+                )
                 actual_hash = sha256_text(body)
+            mismatch = (
+                indexed_metadata.get("sourceDigest") != file_row["digest"]
+                if callsite
+                else actual_hash != row["content_hash"]
+            )
+            if mismatch:
+                receipt = (
+                    _code_evidence_receipt(
+                        failure_block,
+                        workspace_id,
+                        index_digest,
+                        metadata,
+                        observed_source_digest=observed_digest,
+                        evidence_changed=True,
+                    )
+                    if index_digest
+                    else None
+                )
+                label = "Callsite source" if callsite else "Code evidence body"
+                raise CodeGraphError(
+                    "CODE_GRAPH_BODY_HASH_MISMATCH",
+                    f"{label} hash mismatch: {block_id}",
+                    receipt=receipt,
+                )
             if callsite:
-                if indexed_metadata.get("sourceDigest") != file_row["digest"]:
-                    raise CodeGraphError("CODE_GRAPH_BODY_HASH_MISMATCH", f"Callsite source hash mismatch: {block_id}")
                 span = {"startLine": span["startLine"], "endLine": span["endLine"]}
-            elif actual_hash != row["content_hash"]:
-                raise CodeGraphError("CODE_GRAPH_BODY_HASH_MISMATCH", f"Code evidence body hash mismatch: {block_id}")
             complete = True
             if max_block_lines is not None:
                 body_lines = body.splitlines()
                 if len(body_lines) > max_block_lines:
                     body = "\n".join(body_lines[:max_block_lines])
                     if span:
-                        span = {"startLine": span["startLine"], "endLine": span["startLine"] + max_block_lines - 1}
+                        span = {
+                            "startLine": span["startLine"],
+                            "endLine": span["startLine"] + max_block_lines - 1,
+                        }
                     actual_hash = sha256_text(body)
                     complete = False
             body_bytes = len(body.encode("utf-8"))
             body_tokens = token_counter.count(body) if token_counter else None
-            exceeds = (total_max_bytes is not None and spent_bytes + body_bytes > total_max_bytes) or (
-                total_max_tokens is not None and spent_tokens + int(body_tokens or 0) > total_max_tokens
+            exceeds = (
+                total_max_bytes is not None
+                and spent_bytes + body_bytes > total_max_bytes
+            ) or (
+                total_max_tokens is not None
+                and spent_tokens + int(body_tokens or 0) > total_max_tokens
             )
             if exceeds:
                 unread.append(block_id)
                 continue
-            evidence.append(
-                {
-                    "blockId": block_id,
-                    "title": str(row["qualified_name"]),
-                    "body": body,
-                    "sourceLocator": str(locator),
-                    "sourceSpan": span,
-                    "sourceFreshness": "fresh",
-                    "authority": "tool" if document_block else "developer",
-                    "contentHash": actual_hash,
-                    **({"sourceHash": file_row["digest"], "revision": generation} if callsite or document_block or max_block_lines else {}),
-                    **({"evidenceKind": {
-                        "import": "import", "rust_export": "registration", "cargo_dependency": "dependency",
-                    }.get(row["occurrence_role"], "callsite")} if callsite else {}),
-                    **({"evidenceKind": "document", "documentBlockId": indexed_metadata["blockId"],
-                        "page": indexed_metadata["page"]} if document_block else {}),
-                    **({"completeBlock": False} if not complete else {}),
-                    "bytes": body_bytes,
-                    **({"tokens": body_tokens} if body_tokens is not None else {}),
-                }
-            )
+            evidence_block = {
+                "blockId": block_id,
+                "title": str(row["qualified_name"]),
+                "body": body,
+                "sourceLocator": str(locator),
+                "sourceSpan": span,
+                "sourceFreshness": "fresh",
+                "authority": "tool" if document_block else "developer",
+                "contentHash": actual_hash,
+                **(
+                    {"sourceHash": file_row["digest"], "revision": generation}
+                    if callsite or document_block or max_block_lines
+                    else {}
+                ),
+                **(
+                    {
+                        "evidenceKind": {
+                            "import": "import",
+                            "rust_export": "registration",
+                            "cargo_dependency": "dependency",
+                        }.get(row["occurrence_role"], "callsite")
+                    }
+                    if callsite
+                    else {}
+                ),
+                **(
+                    {
+                        "evidenceKind": "document",
+                        "documentBlockId": indexed_metadata["blockId"],
+                        "page": indexed_metadata["page"],
+                    }
+                    if document_block
+                    else {}
+                ),
+                **({"completeBlock": False} if not complete else {}),
+                "bytes": body_bytes,
+                **({"tokens": body_tokens} if body_tokens is not None else {}),
+            }
+            if index_digest:
+                evidence_block["evidence_receipt"] = _code_evidence_receipt(
+                    {**evidence_block, "sourceHash": file_row["digest"]},
+                    workspace_id,
+                    index_digest,
+                    metadata,
+                    observed_source_digest=observed_digest,
+                )
+            evidence.append(evidence_block)
             spent_bytes += body_bytes
             spent_tokens += int(body_tokens or 0)
-        return {
+        result = {
             "workspaceId": workspace_id,
             "generation": generation,
             "sourceTreeHash": metadata.get("source_tree_hash"),
@@ -673,6 +986,15 @@ def read_code_evidence(
             **({"totalTokens": spent_tokens} if token_counter else {}),
             "unreadBlockIds": unread,
         }
+        if include_evidence_receipt:
+            return _fit_code_receipt_budget(
+                result,
+                requested,
+                max_bytes=total_max_bytes,
+                max_tokens=total_max_tokens,
+                token_counter=token_counter,
+            )
+        return result
     finally:
         connection.close()
 

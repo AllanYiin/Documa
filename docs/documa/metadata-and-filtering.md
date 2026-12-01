@@ -225,3 +225,18 @@ Collection registry 只會將 active 文件納入正常索引與搜尋；搜尋�
 4. CLI、MCP 與 function-calling schema 是否公開相同參數。
 5. sidecar digest 或 index version 是否需要更新，以免沿用舊衍生資料。
 6. `nav` 預設回應是否仍維持精簡，新增資訊是否只在 `evidence`／`debug` 出現。
+
+
+## 結構化 metadata 條件
+
+單文件與集合搜尋接受 `filters`。CLI 使用 `--filters-json`。同一物件內各欄位取交集，陣列內任一值命中即可。
+
+| 欄位 | 比對方式 |
+| --- | --- |
+| `page` | 可給 `min`、`max` 或兩端，含端點。比對真實 PDF 頁碼。 |
+| `block_type`、`doc_region` | 依現行 IR 類型及文件區域精確比對。 |
+| `min_confidence` | 比對可規範化的最低信心。已知低、中、高對應 0、0.5、1。 |
+| `language` | 比對原資料已記錄的語言標籤，正規化大小寫後精確比對。 |
+| `ocr` | `true` 比對已記錄的 OCR 來源，`false` 比對已知的非 OCR 來源。 |
+
+提供同一查詢與條件，再把 `next_cursor` 作為 `cursor` 可從已交付的位置續讀。查詢、條件、索引或 registry 已變時，重新從第一頁開始。若舊集合索引回傳 `COLLECTION_INDEX_VERSION_OUTDATED`，使用 `documa index-collection` 重建。 [現行介面](architecture-current.md)

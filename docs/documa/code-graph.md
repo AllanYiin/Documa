@@ -82,3 +82,18 @@ python -m documa.cli code-graph-watch . --source-root src --language python --la
 ```
 
 本交付使用工作區原始碼與本機插件 ZIP。需要別的執行環境時，讓插件連到包含此實作的 Documa runtime。
+
+
+## 圖譜版本與復原
+
+目前索引使用 SQLite schema v2。既有 v1 索引仍可讀取，第一次同步會在 workspace 鎖內建立版本備份，再遷移到 v2。遷移保留已發布的 generation 和證據 ID，並核對 SQLite 完整性。遇到較新版索引時，讀取、同步和清除會保留原索引並回傳版本錯誤。
+
+備份放在同一 workspace 的索引目錄，檔名含版本與 SHA-256。可用 `documa.codegraph.restore_code_graph_backup(workspace_id, backup_path, store_dir)` 復原。Documa 會核對備份的 workspace、版本及雜湊，並保留復原前的索引備份。
+
+## 批次重驗引用
+
+`documa_verify_evidence` 可在 advanced 或 admin profile 使用。每次可查驗 1 至 50 個 `items`，每項填入 `claim_id` 與 1 至 20 筆 `refs`，整批最多 200 筆。重複引用會保留在各自的輸入位置。
+
+文件引用提供 `ir_path` 加上 `block_id` 或 `chunk_id`。若要比較舊與新解析產物，可附上舊 `receipt` 和 `current_ir_path`。程式碼引用可提供 `workspace_id` 和 `block_id`，或使用先前取得的回條。有自訂索引位置時可附 `store_dir`。
+
+逐筆結果會回傳目前查核狀態與理由。若索引已換代，但原文和定位都能核對，結果保留舊索引摘要並回傳目前回條。整體 claim 結果彙整為 `valid`、`stale`、`unknown`、`missing` 或 `mixed`。

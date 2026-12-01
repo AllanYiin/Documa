@@ -187,10 +187,10 @@ def _quality_case_result(case: FixtureCase, options: BenchmarkOptions, gold_path
 
     # Lazy import through the tools layer: the metrics stay pipeline-free, the
     # orchestrator needs a processed document to score.
-    from documa.interfaces.tools import process_document_tool
+    from documa.pipeline.document_processing import process_document
 
     try:
-        payload = process_document_tool(
+        payload = process_document(
             source=str(fixture_path),
             ocr=needs_ocr,
             pdf_provider=options.pdf_provider,

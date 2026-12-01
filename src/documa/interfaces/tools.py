@@ -7,10 +7,9 @@ import hashlib
 import json
 import os
 import re
-import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from documa.adapters.base import ParseOptions
 from documa.adapters.registry import adapter_for_source
@@ -19,14 +18,19 @@ from documa.collections import sqlite_index as collection_index
 from documa.collections.email_collection import MailboxIngestionOptions, ingest_mailbox_collection
 from documa.core import snippet_windows
 from documa.core.errors import DocumaError
+from documa.core.evidence import EvidenceReceipt
 from documa.core.block_scope import descendant_ids, is_ancestor, top_branch_id
-from documa.core.ir import DocumentBlockIR, DocumentBlockType, DocumentIR, repair_surrogate_text, to_plain_data
+from documa.core.ir import DocumentBlockIR, DocumentBlockType, DocumentIR, to_plain_data
 from documa.core.reading import bounded_window, complete_unit_for_kind
 from documa.core.query import parse_query
+from documa.core.search_filters import (
+    SearchFilterError, decode_search_cursor, encode_search_cursor, paging_fingerprint, parse_search_filters,
+)
 from documa.core.serialization import document_from_plain_data
 from documa.exporters import BlockJsonExporter, ExportOptions, JsonExporter, MarkdownExporter, RagJsonExporter
 from documa.interfaces import citation, retrieval_policy, search_ranking, token_counting
 from documa.interfaces.tool_schemas import documa_tool_schemas
+from documa.interfaces.tool_catalog import CITE_BLOCK, CITE_CHUNK, RENDER_CITATION, SOURCE_WINDOW, TOOL_BY_NAME
 from documa.pipeline import (
     BlockKeywordExtractionStage,
     BlockTreeBuildingStage,
@@ -36,12 +40,15 @@ from documa.pipeline import (
     run_default_pipeline,
 )
 from documa.pipeline.block_tree import document_block_text
+from documa.pipeline.document_processing import document_error_payload, parse_document, process_document
+from documa.pipeline.evidence import DocumentEvidence, observe_document_evidence
 from documa.pipeline.page_refs import document_page_ref_kind, ensure_page_citation_map, page_citation_metadata
+from documa.pipeline.search_metadata import DocumentSearchMetadata
 from documa.viewer import VIEWER_FORMATS, ViewerOptions, build_universal_viewer, render_viewer
 from documa.quality import BenchmarkOptions, DoctorOptions, run_doctor, run_fixture_benchmark
-from documa.search.sidecar import build_search_sidecar, route_sections, section_sketches, sidecar_path, source_digest
+from documa.search.sidecar import route_sections, section_sketches, sidecar_path, source_digest
 from documa.summarization import SummaryError, SummaryOptions, summarize_document
-from documa.sources import MaterializedSource, materialize_source
+from documa.storage.payloads import write_payload
 
 
 ToolPayload = dict[str, Any]
@@ -71,39 +78,6 @@ _SEARCH_FIELD_WEIGHTS = {
     "body": 1,
     "type": 1,
 }
-
-
-def _documa_error_payload(exc: DocumaError) -> ToolPayload:
-    payload = exc.to_dict()
-    payload["status"] = "error"
-    return payload
-
-
-_ADAPTER_DISTRIBUTIONS = {
-    "pymupdf": "PyMuPDF",
-    "docx": "python-docx",
-    "pptx": "python-pptx",
-    "html": "beautifulsoup4",
-    "msg": "extract-msg",
-    "ipynb": "nbformat",
-}
-
-
-def _stamp_provenance(document: DocumentIR, pipeline_profile: str | None = None) -> None:
-    """Record producer/adapter versions and the pipeline profile on the IR."""
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        document.producer_version = version("documa")
-    except PackageNotFoundError:
-        document.producer_version = None
-    distribution = _ADAPTER_DISTRIBUTIONS.get(document.parser or "")
-    if distribution:
-        try:
-            document.adapter_version = f"{document.parser}/{version(distribution)}"
-        except PackageNotFoundError:
-            document.adapter_version = None
-    document.pipeline_profile = pipeline_profile
 
 
 def _env_cache_size(name: str, default: int) -> int:
@@ -157,6 +131,23 @@ def _load_document_uncached(path: str | Path) -> DocumentIR:
     return document_from_plain_data(payload)
 
 
+def _load_document_with_receipt(
+    ir_path: str, include_receipt: bool,
+) -> tuple[DocumentIR, DocumentEvidence | None]:
+    if not include_receipt:
+        return load_document(ir_path), None
+    supplied = Path(ir_path)
+    entry = None
+    reference = str(ir_path)
+    if not supplied.exists() and reference.startswith(registry_store.DOCUMENT_ID_PREFIX):
+        entry = registry_store.get_entry(registry_store.DEFAULT_STORE_DIR, reference)
+    path = _resolve_document_path(ir_path)
+    if entry and path.resolve() != (Path(registry_store.DEFAULT_STORE_DIR) / entry["ir_path"]).resolve():
+        entry = None
+    document = _load_document_uncached(path)
+    return document, observe_document_evidence(document, path, registry_entry=entry)
+
+
 def load_document(path: str | Path) -> DocumentIR:
     """Load an IR document from a file path or a registry document_id."""
     resolved = _resolve_document_path(path)
@@ -172,23 +163,6 @@ def load_document(path: str | Path) -> DocumentIR:
     while len(_DOCUMENT_CACHE) > _DOCUMENT_CACHE_MAX_ENTRIES:
         _DOCUMENT_CACHE.popitem(last=False)
     return document
-
-
-def write_payload(path: str | Path, payload: Any) -> None:
-    output_path = Path(path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    text = repair_surrogate_text(payload) if isinstance(payload, str) else json.dumps(to_plain_data(payload), ensure_ascii=False, indent=2)
-    temp_path = output_path.with_name(f"{output_path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with temp_path.open("w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-        temp_path.replace(output_path)
-    except Exception:
-        try:
-            temp_path.unlink()
-        except OSError:
-            pass
-        raise
 
 
 def inspect_document(document: DocumentIR) -> ToolPayload:
@@ -218,62 +192,10 @@ def parse_document_tool(
     office_provider: str = "auto",
     source_url: str | None = None,
 ) -> ToolPayload:
-    try:
-        with materialize_source(source, source_url) as resolved:
-            return _parse_local_document_tool(
-                resolved.path, out, lang, progress, pdf_provider, office_provider, resolved,
-            )
-    except DocumaError as exc:
-        return _documa_error_payload(exc)
-
-
-def _parse_local_document_tool(
-    source: str,
-    out: str | None,
-    lang: str,
-    progress: str,
-    pdf_provider: str,
-    office_provider: str,
-    resolved: MaterializedSource,
-) -> ToolPayload:
-    output_dir = Path(out) if out else None
-    asset_dir = output_dir / "assets" if output_dir else None
-    languages = [part.strip() for part in lang.split(",") if part.strip()]
-
-    try:
-        document = adapter_for_source(
-            source,
-            pdf_provider=pdf_provider,
-            office_provider=office_provider,
-        ).parse(
-            source,
-            ParseOptions(
-                languages=languages or ["auto"],
-                asset_dir=asset_dir,
-                metadata={"progress": progress},
-            ),
-        )
-    except DocumaError as exc:
-        return _documa_error_payload(exc)
-
-    resolved.stamp(document)
-    _stamp_provenance(document)
-    payload = to_plain_data(document)
-    output_path = None
-    if output_dir:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / "documa.ir.json"
-        write_payload(output_path, payload)
-
-    return {
-        "status": "ok",
-        "document_id": document.id,
-        "page_count": document.page_count,
-        "parser": document.parser,
-        "output_path": str(output_path) if output_path else None,
-        "document": None if output_path else payload,
-        **({"source_access": resolved.provenance} if resolved.provenance else {}),
-    }
+    return parse_document(
+        source=source, out=out, lang=lang, progress=progress, pdf_provider=pdf_provider,
+        office_provider=office_provider, source_url=source_url,
+    )
 
 
 def process_document_tool(
@@ -288,137 +210,11 @@ def process_document_tool(
     keyword_provider: str = "lingxi",
     source_url: str | None = None,
 ) -> ToolPayload:
-    try:
-        # Keep the PDF alive through OCR, pipeline stages and exports.
-        with materialize_source(source, source_url) as resolved:
-            return _process_local_document_tool(
-                resolved.path, out, lang, max_chars, export_formats, ocr,
-                pdf_provider, office_provider, keyword_provider, resolved,
-            )
-    except DocumaError as exc:
-        return _documa_error_payload(exc)
-
-
-def _process_local_document_tool(
-    source: str,
-    out: str | None,
-    lang: str,
-    max_chars: int,
-    export_formats: list[str] | str | None,
-    ocr: bool,
-    pdf_provider: str,
-    office_provider: str,
-    keyword_provider: str,
-    resolved: MaterializedSource,
-) -> ToolPayload:
-    output_dir = Path(out) if out else None
-    asset_dir = output_dir / "assets" if output_dir else None
-    languages = [part.strip() for part in lang.split(",") if part.strip()]
-    if isinstance(export_formats, str):
-        export_formats = [export_formats]
-    export_formats = export_formats or []
-
-    source_is_pdf = Path(source).suffix.casefold() == ".pdf"
-    effective_pdf_provider = "pymupdf" if ocr and source_is_pdf and pdf_provider == "auto" else pdf_provider
-    try:
-        document = adapter_for_source(
-            source,
-            pdf_provider=effective_pdf_provider,
-            office_provider=office_provider,
-        ).parse(
-            source,
-            ParseOptions(languages=languages or ["auto"], asset_dir=asset_dir),
-        )
-    except DocumaError as exc:
-        return _documa_error_payload(exc)
-
-    resolved.stamp(document)
-    if effective_pdf_provider != pdf_provider:
-        document.metadata["pdf_provider"] = {
-            "requested": pdf_provider,
-            "actual": effective_pdf_provider,
-            "fallback": True,
-            "reason_code": "OCR_REQUIRES_PYMUPDF_RENDERER",
-        }
-
-    context = PipelineContext(
-        settings={
-            "max_chars": max_chars,
-            "ocr": ocr,
-            "source_path": str(Path(source).resolve()),
-            "keyword_provider": keyword_provider,
-        }
+    return process_document(
+        source=source, out=out, lang=lang, max_chars=max_chars, export_formats=export_formats,
+        ocr=ocr, pdf_provider=pdf_provider, office_provider=office_provider,
+        keyword_provider=keyword_provider, source_url=source_url,
     )
-    pipeline_run = run_default_pipeline(document, context, include_chunking=True)
-    _stamp_provenance(pipeline_run.document, pipeline_profile="ocr" if ocr else "default")
-    payload = to_plain_data(pipeline_run.document)
-
-    warnings = []
-    for stage in pipeline_run.stage_results:
-        reason = stage.report.get("skipped_reason")
-        if stage.stage_name == "ocr" and ocr and reason:
-            warnings.append(f"ocr: {reason}")
-    reading_receipt = {}
-    if resolved.provenance and not any(
-        block.text and block.text.raw_text.strip()
-        for page in pipeline_run.document.pages for block in page.blocks
-    ):
-        # Successful parsing of image pages does not mean the PDF was read.
-        warnings.append("PDF_NO_READABLE_TEXT: the PDF has no extracted text.")
-        reading_receipt = {
-            "reading_status": "no_readable_text" if ocr else "ocr_required",
-            "suggested_action": (
-                "Inspect OCR diagnostics or PDF pages; do not report the document as read."
-                if ocr else "Reprocess with ocr=true (requires documa[all]) before answering from this PDF."
-            ),
-        }
-    output_path = None
-    pipeline_report_path = None
-    search_index_path = None
-    export_paths: dict[str, str] = {}
-
-    if output_dir:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / "documa.ir.json"
-        write_payload(output_path, payload)
-        pipeline_report_path = output_dir / "pipeline_report.json"
-        write_payload(pipeline_report_path, pipeline_run.report())
-        search_index_path = output_dir / "documa.search.idx"
-        build_search_sidecar(pipeline_run.document, search_index_path)
-        exporters = {
-            "json": JsonExporter(),
-            "markdown": MarkdownExporter(),
-            "rag-json": RagJsonExporter(),
-            "block-json": BlockJsonExporter(),
-        }
-        export_names = export_formats or ["rag-json"]
-        for export_format in export_names:
-            if export_format not in exporters:
-                return {"status": "error", "message": f"Unsupported export format: {export_format}"}
-            suffix = {"json": "json", "markdown": "md", "rag-json": "rag.json", "block-json": "blocks.json"}[
-                export_format
-            ]
-            export_path = output_dir / f"documa.{suffix}"
-            write_payload(export_path, exporters[export_format].export(pipeline_run.document, ExportOptions()))
-            export_paths[export_format] = str(export_path)
-
-    return {
-        "status": "ok",
-        "document_id": pipeline_run.document.id,
-        "page_count": pipeline_run.document.page_count,
-        "parser": pipeline_run.document.parser,
-        "chunk_count": len(pipeline_run.document.chunks),
-        "relation_count": len(pipeline_run.document.relations),
-        "output_path": str(output_path) if output_path else None,
-        "export_paths": export_paths,
-        "warnings": warnings,
-        "pipeline": pipeline_run.summary(),
-        "pipeline_report_path": str(pipeline_report_path) if pipeline_report_path else None,
-        "search_index_path": str(search_index_path) if search_index_path else None,
-        "document": None if output_path else payload,
-        **({"source_access": resolved.provenance} if resolved.provenance else {}),
-        **reading_receipt,
-    }
 
 
 def ingest_mailbox_tool(
@@ -576,7 +372,7 @@ def view_document_tool(
         else:
             document = load_document(str(ir_path))
     except DocumaError as exc:
-        return _documa_error_payload(exc)
+        return document_error_payload(exc)
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
 
@@ -707,10 +503,33 @@ def _compact_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _error_with_evidence_receipt(
+    payload: ToolPayload, receipt: EvidenceReceipt, *,
+    max_tokens: int | None = None, max_bytes: int | None = None,
+) -> ToolPayload:
+    result = {**payload, "evidence_receipt": receipt}
+    serialized = _compact_json(result)
+    if max_tokens is not None:
+        counter = token_counting.get_token_counter()
+        if counter is None:
+            return _token_counter_unavailable_payload()
+        tokens_fit = counter.count(serialized) <= max_tokens
+    else:
+        tokens_fit = True
+    if tokens_fit and (max_bytes is None or len(serialized.encode("utf-8")) <= max_bytes):
+        return result
+    return {
+        "status": "error",
+        "code": "EVIDENCE_BUDGET_TOO_SMALL",
+        "message": "Increase the response budget to fit the evidence receipt.",
+    }
+
+
 def _result_budget_ref(row: dict[str, Any]) -> dict[str, Any]:
     """Keep the smallest actionable identity when one result exceeds budget."""
     keys = (
         "block_id",
+        "branch_id",
         "registry_document_id",
         "document_id",
         "source_name",
@@ -801,6 +620,8 @@ def _count_budgeted_payload(counter: Any, payload: ToolPayload) -> int:
 def _apply_response_token_budget(
     payload: ToolPayload,
     max_response_tokens: int,
+    *,
+    page: tuple[str, int, bool] | None = None,
 ) -> tuple[ToolPayload, ToolPayload | None]:
     """Enforce a hard ceiling on the complete serialized structured payload."""
     counter = token_counting.get_token_counter()
@@ -817,12 +638,26 @@ def _apply_response_token_budget(
         "hard_limit": True,
     }
 
-    if _count_budgeted_payload(counter, working) > max_response_tokens:
+    def measure() -> int:
+        if page is not None:
+            fingerprint, offset, source_has_more = page
+            count = len(working.get("results") or [])
+            has_more = source_has_more or count < len(original_rows)
+            working["has_more"] = has_more
+            if has_more and count:
+                working["next_cursor"] = encode_search_cursor(
+                    fingerprint, offset + count
+                )
+            else:
+                working.pop("next_cursor", None)
+        return _count_budgeted_payload(counter, working)
+
+    if measure() > max_response_tokens:
         for row in working.get("results") or []:
             _strip_optional_result_metadata(row)
-    while len(working.get("results") or []) > 1 and _count_budgeted_payload(counter, working) > max_response_tokens:
+    while len(working.get("results") or []) > 1 and measure() > max_response_tokens:
         working["results"].pop()
-    if working.get("results") and _count_budgeted_payload(counter, working) > max_response_tokens:
+    if working.get("results") and measure() > max_response_tokens:
         working["results"] = [_result_budget_ref(working["results"][0])]
 
     _prune_next_actions(working)
@@ -838,13 +673,21 @@ def _apply_response_token_budget(
         "total_matches",
         "offset",
     ):
-        if _count_budgeted_payload(counter, working) <= max_response_tokens:
+        if measure() <= max_response_tokens:
             break
         working.pop(optional_key, None)
 
-    working["budget"]["dropped_results"] = len(original_rows) - len(working.get("results") or [])
-    spent = _count_budgeted_payload(counter, working)
+    working["budget"]["dropped_results"] = len(original_rows) - len(
+        working.get("results") or []
+    )
+    spent = measure()
     if spent > max_response_tokens:
+        if page is not None and original_rows:
+            return {}, {
+                "status": "error",
+                "code": "RESPONSE_BUDGET_TOO_SMALL",
+                "message": "Increase max_response_tokens to fit a result and its search cursor.",
+            }
         minimum = {
             "status": working.get("status", "ok"),
             "results": [],
@@ -1035,7 +878,7 @@ def _format_search_row(
         "proximity_score": row.get("proximity_score"),
         "intent_fit": row.get("intent_fit"),
         "utility": row.get("utility"),
-        "branch_id": row.get("branch_id"),
+        "branch_id": _short_block_id(row.get("branch_id"), id_prefix),
         "children_count": len(block.child_ids),
         "matched_terms": row["matched_terms"],
         "matched_terms_count": row["matched_terms_count"],
@@ -1185,18 +1028,46 @@ def read_block_tool(
     max_chars: int | None = None,
     max_tokens: int | None = None,
     start: int = 0,
+    include_evidence_receipt: bool = False,
 ) -> ToolPayload:
     try:
-        document = load_document(ir_path)
+        document, evidence = _load_document_with_receipt(
+            ir_path, include_evidence_receipt
+        )
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
+    return _read_document_block(
+        document,
+        block_id,
+        include_children,
+        max_chars,
+        max_tokens,
+        start,
+        evidence=evidence,
+    )
+
+
+def _read_document_block(
+    document: DocumentIR,
+    block_id: str,
+    include_children: bool = False,
+    max_chars: int | None = None,
+    max_tokens: int | None = None,
+    start: int = 0,
+    *,
+    evidence: DocumentEvidence | None = None,
+    count_full_response: bool = True,
+) -> ToolPayload:
     _ensure_document_blocks(document)
     page_citations = ensure_page_citation_map(document)
     by_id = _block_index(document)
     prefix = _block_id_prefix(document)
     block = by_id.get(_canonical_block_id(block_id, prefix, by_id))
     if block is None:
-        return {"status": "error", "message": f"Unknown block_id: {block_id}"}
+        payload = {"status": "error", "message": f"Unknown block_id: {block_id}"}
+        if evidence:
+            return _error_with_evidence_receipt(payload, evidence.receipt(block_id, None, [], []), max_tokens=max_tokens)
+        return payload
 
     selected = [block]
     if include_children:
@@ -1211,42 +1082,76 @@ def read_block_tool(
     counter = token_counting.get_token_counter()
     if max_tokens is not None and counter is None:
         return _token_counter_unavailable_payload()
-    text = "\n\n".join(document_block_text(document, item) for item in selected if document_block_text(document, item)).strip()
+    text = "\n\n".join(
+        document_block_text(document, item)
+        for item in selected
+        if document_block_text(document, item)
+    ).strip()
     source_type = str(block.metadata.get("source_block_type") or "").casefold()
     kind = "table" if block.type == DocumentBlockType.TABLE else "paragraph"
     if source_type in {"code", "code_block"}:
         kind = "code"
     elif source_type in {"list", "list_item"}:
         kind = "list"
-    content, end, truncated = bounded_window(
-        text,
-        start=start,
-        max_chars=max_chars,
-        max_tokens=max_tokens,
-        counter=counter,
-        kind=kind,
-    )
     page_refs = sorted({page for item in selected for page in item.page_refs})
     short_id = _short_block_id(block.id, prefix)
-    return _drop_empty_fields(
-        {
-            "status": "ok",
-            "document_id": document.id,
-            "block_id_prefix": _emitted_block_id_prefix(document),
-            "page_ref_kind": document_page_ref_kind(document),
-            "block_id": short_id,
-            "block_path": _block_path(block.id, by_id),
-            "content": content,
-            "truncated": truncated,
-            "returned_range": {"start": max(0, min(int(start), len(text))), "end": end},
-            "continuation": {"block_id": short_id, "start": end} if truncated else None,
-            "complete_unit": complete_unit_for_kind(kind),
-            "token_estimate": counter.count(content) if counter else None,
-            "token_counter": counter.name if counter else None,
-            "page_refs": page_refs,
-            "page": page_citation_metadata(page_refs, page_citations).get("citation_label") or None,
-        }
+    receipt = (
+        evidence.receipt(*citation.evidence_details(document, block.id))
+        if evidence
+        else None
     )
+    body_budget = max_tokens
+    while True:
+        content, end, truncated = bounded_window(
+            text,
+            start=start,
+            max_chars=max_chars,
+            max_tokens=body_budget,
+            counter=counter,
+            kind=kind,
+        )
+        payload = _drop_empty_fields(
+            {
+                "status": "ok",
+                "document_id": document.id,
+                "block_id_prefix": _emitted_block_id_prefix(document),
+                "page_ref_kind": document_page_ref_kind(document),
+                "block_id": short_id,
+                "block_path": _block_path(block.id, by_id),
+                "content": content,
+                "truncated": truncated,
+                "returned_range": {
+                    "start": max(0, min(int(start), len(text))),
+                    "end": end,
+                },
+                "continuation": {"block_id": short_id, "start": end}
+                if truncated
+                else None,
+                "complete_unit": complete_unit_for_kind(kind),
+                "token_estimate": counter.count(content) if counter else None,
+                "token_counter": counter.name if counter else None,
+                "page_refs": page_refs,
+                "page": page_citation_metadata(page_refs, page_citations).get(
+                    "citation_label"
+                )
+                or None,
+            }
+        )
+        if receipt is None:
+            return payload
+        payload["evidence_receipt"] = receipt
+        if max_tokens is None or not count_full_response:
+            return payload
+        over = counter.count(_compact_json(payload)) - max_tokens
+        if over <= 0:
+            return payload
+        body_budget -= max(1, over)
+        if body_budget <= 0:
+            return {
+                "status": "error",
+                "code": "EVIDENCE_BUDGET_TOO_SMALL",
+                "message": "Increase max_tokens to fit the evidence receipt and response metadata.",
+            }
 
 
 def read_blocks_tool(
@@ -1255,21 +1160,32 @@ def read_blocks_tool(
     total_max_tokens: int = 800,
     per_block_max_tokens: int | None = None,
     context_mode: str = "none",
+    include_evidence_receipt: bool = False,
 ) -> ToolPayload:
     """Read several evidence blocks under one exact shared token budget."""
     if isinstance(block_ids, str):
         block_ids = [part.strip() for part in block_ids.split(",") if part.strip()]
     block_ids = list(dict.fromkeys(block_ids))
     if not block_ids:
-        return {"status": "error", "code": "BLOCK_IDS_REQUIRED", "message": "Provide at least one block id."}
+        return {
+            "status": "error",
+            "code": "BLOCK_IDS_REQUIRED",
+            "message": "Provide at least one block id.",
+        }
     mode = context_mode.casefold()
     if mode not in {"none", "auto", "neighbors", "children"}:
-        return {"status": "error", "code": "INVALID_CONTEXT_MODE", "message": f"Unknown context_mode: {context_mode}"}
+        return {
+            "status": "error",
+            "code": "INVALID_CONTEXT_MODE",
+            "message": f"Unknown context_mode: {context_mode}",
+        }
     counter = token_counting.get_token_counter()
     if counter is None:
         return _token_counter_unavailable_payload()
     try:
-        document = load_document(ir_path)
+        document, evidence = _load_document_with_receipt(
+            ir_path, include_evidence_receipt
+        )
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
     _ensure_document_blocks(document)
@@ -1285,11 +1201,23 @@ def read_blocks_tool(
     for block_id in block_ids:
         block = by_id.get(_canonical_block_id(block_id, prefix, by_id))
         if block is None:
-            return {"status": "error", "code": "UNKNOWN_BLOCK_ID", "message": f"Unknown block_id: {block_id}"}
+            payload = {
+                "status": "error",
+                "code": "UNKNOWN_BLOCK_ID",
+                "message": f"Unknown block_id: {block_id}",
+            }
+            if evidence:
+                return _error_with_evidence_receipt(
+                    payload, evidence.receipt(block_id, None, [], []), max_tokens=total_max_tokens,
+                )
+            return payload
         add(block.id)
-        use_children = mode == "children" or (mode == "auto" and block.type == DocumentBlockType.SECTION)
+        use_children = mode == "children" or (
+            mode == "auto" and block.type == DocumentBlockType.SECTION
+        )
         use_neighbors = mode == "neighbors" or (
-            mode == "auto" and _block_neighbor_metadata(block, ordered, positions)["needs_next"]
+            mode == "auto"
+            and _block_neighbor_metadata(block, ordered, positions)["needs_next"]
         )
         if use_children:
             pending = list(block.child_ids)
@@ -1315,23 +1243,70 @@ def read_blocks_tool(
         block_limit = remaining
         if per_block_max_tokens is not None:
             block_limit = min(block_limit, max(1, int(per_block_max_tokens)))
-        item = read_block_tool(ir_path, block_id, max_tokens=block_limit)
+        item = (
+            _read_document_block(
+                document,
+                block_id,
+                max_tokens=block_limit,
+                evidence=evidence,
+                count_full_response=False,
+            )
+            if evidence
+            else read_block_tool(ir_path, block_id, max_tokens=block_limit)
+        )
         if item.get("status") != "ok":
             return item
         remaining -= int(item.get("token_estimate") or 0)
         # Envelope-level fields; repeating them per contained block is waste.
-        for repeated_key in ("status", "document_id", "block_id_prefix", "page_ref_kind", "token_counter"):
+        for repeated_key in (
+            "status",
+            "document_id",
+            "block_id_prefix",
+            "page_ref_kind",
+            "token_counter",
+        ):
             item.pop(repeated_key, None)
         items.append(item)
-    return {
+    payload = {
         "status": "ok",
         "document_id": document.id,
-        **({"block_id_prefix": emitted_prefix} if (emitted_prefix := _emitted_block_id_prefix(document)) else {}),
+        **(
+            {"block_id_prefix": emitted_prefix}
+            if (emitted_prefix := _emitted_block_id_prefix(document))
+            else {}
+        ),
         "page_ref_kind": document_page_ref_kind(document),
         "results": items,
-        "budget": {"total_max_tokens": budget, "spent_tokens": budget - remaining, "remaining_tokens": remaining, "token_counter": counter.name},
-        "has_more": len(items) < len(expanded) or any(item.get("truncated") for item in items),
+        "budget": {
+            "total_max_tokens": budget,
+            "spent_tokens": budget - remaining,
+            "remaining_tokens": remaining,
+            "token_counter": counter.name,
+        },
+        "has_more": len(items) < len(expanded)
+        or any(item.get("truncated") for item in items),
     }
+    if evidence:
+        while counter.count(_compact_json(payload)) > budget:
+            if not items:
+                return {
+                    "status": "error",
+                    "code": "EVIDENCE_BUDGET_TOO_SMALL",
+                    "message": "Increase total_max_tokens to fit the evidence response.",
+                }
+            removed = items.pop()
+            remaining += int(removed.get("token_estimate") or 0)
+            payload["budget"].update(
+                spent_tokens=budget - remaining, remaining_tokens=remaining
+            )
+            payload["has_more"] = True
+        if not items and expanded:
+            return {
+                "status": "error",
+                "code": "EVIDENCE_BUDGET_TOO_SMALL",
+                "message": "Increase total_max_tokens to fit an evidence item and its receipt.",
+            }
+    return payload
 
 
 def search_blocks_tool(
@@ -1355,9 +1330,40 @@ def search_blocks_tool(
     max_evidence_tokens: int | None = None,
     adaptive_top_k: bool = True,
     max_results_per_branch: int | None = None,
+    filters: dict[str, Any] | None = None,
+    cursor: str | None = None,
 ) -> ToolPayload:
     try:
-        document = load_document(ir_path)
+        predicate = parse_search_filters(filters)
+        if cursor is not None and predicate is None:
+            raise SearchFilterError(
+                "A cursor requires the original metadata filters.",
+                code="SEARCH_CURSOR_INVALID",
+            )
+    except SearchFilterError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    try:
+        target = _resolve_document_path(ir_path) if predicate is not None else ir_path
+        initial = target.stat() if predicate is not None else None
+        document = load_document(target)
+        if initial is not None:
+            latest = target.stat()
+            if (
+                initial.st_ino,
+                initial.st_mtime_ns,
+                initial.st_ctime_ns,
+                initial.st_size,
+            ) != (
+                latest.st_ino,
+                latest.st_mtime_ns,
+                latest.st_ctime_ns,
+                latest.st_size,
+            ):
+                return {
+                    "status": "error",
+                    "code": "SEARCH_CURSOR_INVALID",
+                    "message": "The document index changed while reading. Restart without a cursor.",
+                }
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
     _ensure_document_blocks(document)
@@ -1366,11 +1372,19 @@ def search_blocks_tool(
     id_prefix = _block_id_prefix(document)
     requested_granularity = granularity.casefold()
     if requested_granularity not in {"auto", "section", "leaf", "mixed"}:
-        return {"status": "error", "code": "INVALID_GRANULARITY", "message": f"Unknown granularity: {granularity}"}
+        return {
+            "status": "error",
+            "code": "INVALID_GRANULARITY",
+            "message": f"Unknown granularity: {granularity}",
+        }
     if scope_block_id is not None:
         scope_block_id = _canonical_block_id(scope_block_id, id_prefix, by_id)
         if scope_block_id not in by_id:
-            return {"status": "error", "code": "UNKNOWN_SCOPE_BLOCK", "message": f"Unknown scope_block_id: {scope_block_id}"}
+            return {
+                "status": "error",
+                "code": "UNKNOWN_SCOPE_BLOCK",
+                "message": f"Unknown scope_block_id: {scope_block_id}",
+            }
     intents = retrieval_policy.query_intents(query)
     effective_granularity = requested_granularity
     if effective_granularity == "auto":
@@ -1380,10 +1394,13 @@ def search_blocks_tool(
     if max_evidence_tokens is not None and evidence_counter is None:
         return _token_counter_unavailable_payload()
     structural_types = {DocumentBlockType.DOCUMENT, DocumentBlockType.SECTION}
+
     def eligible(block: DocumentBlockIR) -> bool:
         structural = block.type in structural_types
-        return block.id in scoped_ids and (effective_granularity == "mixed" or structural == (effective_granularity == "section"))
-
+        return block.id in scoped_ids and (
+            effective_granularity == "mixed"
+            or structural == (effective_granularity == "section")
+        )
 
     query_spec = parse_query(query, any_of)
     raw_terms = list(query_spec.units)
@@ -1392,7 +1409,7 @@ def search_blocks_tool(
 
     route_rows: list[dict[str, Any]] = []
     route_index_path: str | None = None
-    if effective_granularity in {"leaf", "mixed"} and raw_terms:
+    if predicate is None and effective_granularity in {"leaf", "mixed"} and raw_terms:
         try:
             candidate_index = sidecar_path(_resolve_document_path(ir_path))
             route_rows = route_sections(
@@ -1403,18 +1420,56 @@ def search_blocks_tool(
             )
             if route_rows:
                 route_index_path = str(candidate_index)
-                if sum(1 for block in document.document_blocks if block.type == DocumentBlockType.SECTION) > 5:
-                    routed_ids = set().union(*(descendant_ids(row["block_id"], by_id) for row in route_rows))
+                if (
+                    sum(
+                        1
+                        for block in document.document_blocks
+                        if block.type == DocumentBlockType.SECTION
+                    )
+                    > 5
+                ):
+                    routed_ids = set().union(
+                        *(descendant_ids(row["block_id"], by_id) for row in route_rows)
+                    )
                     scoped_ids.intersection_update(routed_ids)
         except OSError:
             route_rows = []
-    profile, legacy_verbosity = _normalized_response_profile(response_profile, verbosity)
+    profile, legacy_verbosity = _normalized_response_profile(
+        response_profile, verbosity
+    )
     selected_fields = list(fields or _DEFAULT_SEARCH_FIELDS)
     if search_body and "body" not in selected_fields:
         selected_fields.append("body")
     if not search_body:
         selected_fields = [field for field in selected_fields if field != "body"]
-    snippet_field_set = set(snippet_fields) if snippet_fields is not None else set(_DEFAULT_SNIPPET_FIELDS)
+    snippet_field_set = (
+        set(snippet_fields)
+        if snippet_fields is not None
+        else set(_DEFAULT_SNIPPET_FIELDS)
+    )
+
+    fingerprint = None
+    if predicate is not None:
+        try:
+            fingerprint = paging_fingerprint(
+                f"{document.id}:{initial.st_ino}:{initial.st_mtime_ns}:{initial.st_ctime_ns}:{initial.st_size}",
+                predicate,
+                {
+                    "query": query,
+                    "any_of": any_of,
+                    "fields": selected_fields,
+                    "search_body": search_body,
+                    "granularity": effective_granularity,
+                    "scope_block_id": scope_block_id,
+                    "adaptive_top_k": adaptive_top_k,
+                    "max_evidence_tokens": max_evidence_tokens,
+                    "max_results_per_branch": max_results_per_branch,
+                },
+            )
+            if cursor is not None:
+                offset = decode_search_cursor(cursor, fingerprint)
+        except SearchFilterError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
 
     if not raw_terms:
         empty: ToolPayload = {
@@ -1427,11 +1482,15 @@ def search_blocks_tool(
             "hints": ["Empty query; provide query terms or any_of synonyms."],
         }
         if profile != "nav" or legacy_verbosity is not None:
-            empty.update({"query": query, "terms": [], "searched_fields": selected_fields})
+            empty.update(
+                {"query": query, "terms": [], "searched_fields": selected_fields}
+            )
         if legacy_verbosity is not None:
             empty["verbosity"] = legacy_verbosity
         if max_response_tokens is not None:
-            empty, budget_error = _apply_response_token_budget(empty, max_response_tokens)
+            empty, budget_error = _apply_response_token_budget(
+                empty, max_response_tokens
+            )
             if budget_error is not None:
                 return budget_error
         return empty
@@ -1447,17 +1506,27 @@ def search_blocks_tool(
     term_block_frequency = [0] * len(query_terms)
     body_length_total = 0
     body_length_count = 0
+    metadata = DocumentSearchMetadata(document) if predicate is not None else None
     for block in document.document_blocks:
-        if not eligible(block):
+        if not eligible(block) or (
+            predicate is not None and not predicate.matches(metadata.block(block))
+        ):
             continue
         body: str | None = None
         field_values = {
             "title": block.title or "",
             "preview": block.text_preview or "",
             "type": block.type.value,
-            "search_terms": " ".join(str(item) for item in block.metadata.get("search_terms", [])),
-            "keywords": " ".join(str(item) for item in block.metadata.get("keyword_terms", [])),
-            "new_words": " ".join(str(item.get("term")) for item in block.metadata.get("new_word_terms", [])),
+            "search_terms": " ".join(
+                str(item) for item in block.metadata.get("search_terms", [])
+            ),
+            "keywords": " ".join(
+                str(item) for item in block.metadata.get("keyword_terms", [])
+            ),
+            "new_words": " ".join(
+                str(item.get("term"))
+                for item in block.metadata.get("new_word_terms", [])
+            ),
         }
         field_texts = []
         for field_name in selected_fields:
@@ -1487,7 +1556,11 @@ def search_blocks_tool(
                 matches.setdefault(field_name, []).append(raw_term)
                 field_hits.append((field_name, len(hits)))
                 for start, end in hits:
-                    if not include_snippets or field_name not in snippet_field_set or len(snippets) >= max_snippets:
+                    if (
+                        not include_snippets
+                        or field_name not in snippet_field_set
+                        or len(snippets) >= max_snippets
+                    ):
                         break
                     snippet_text = _make_snippet(
                         field_text,
@@ -1502,34 +1575,68 @@ def search_blocks_tool(
                     if snippet_text in seen_snippet_texts:
                         continue
                     seen_snippet_texts.add(snippet_text)
-                    snippets.append({"field": field_name, "keyword": raw_term, "snippet": snippet_text})
+                    snippets.append(
+                        {
+                            "field": field_name,
+                            "keyword": raw_term,
+                            "snippet": snippet_text,
+                        }
+                    )
             if field_hits:
                 term_block_frequency[term_index] += 1
                 if raw_term not in matched:
                     matched.append(raw_term)
             term_field_hits.append(field_hits)
         searchable_text = " ".join(text for _, text in field_texts).casefold()
-        exact_phrase = any(phrase.casefold() in searchable_text for phrase in query_spec.phrases)
+        exact_phrase = any(
+            phrase.casefold() in searchable_text for phrase in query_spec.phrases
+        )
         if not matched and not exact_phrase:
             continue
-        candidates.append((block, term_field_hits, matched, matches, snippets, body_length, exact_phrase))
+        candidates.append(
+            (
+                block,
+                term_field_hits,
+                matched,
+                matches,
+                snippets,
+                body_length,
+                exact_phrase,
+            )
+        )
 
     # Pass 2: BM25-lite scoring — IDF over blocks, saturated term frequency,
     # existing field weights as multipliers, mild length normalization on body
     # hits, and doc-region demotion (TOC/furniture never outrank body evidence).
     block_count = len(document.document_blocks)
-    average_body_length = body_length_total / body_length_count if body_length_count else 0.0
+    average_body_length = (
+        body_length_total / body_length_count if body_length_count else 0.0
+    )
     results = []
-    for block, term_field_hits, matched, matches, snippets, body_length, exact_phrase in candidates:
+    for (
+        block,
+        term_field_hits,
+        matched,
+        matches,
+        snippets,
+        body_length,
+        exact_phrase,
+    ) in candidates:
         score = 0.0
         for term_index, field_hits in enumerate(term_field_hits):
             if not field_hits:
                 continue
-            idf = search_ranking.inverse_block_frequency(block_count, term_block_frequency[term_index])
+            idf = search_ranking.inverse_block_frequency(
+                block_count, term_block_frequency[term_index]
+            )
             for field_name, hit_count in field_hits:
-                field_score = _SEARCH_FIELD_WEIGHTS.get(field_name, 1) * search_ranking.saturated_term_frequency(hit_count)
+                field_score = _SEARCH_FIELD_WEIGHTS.get(
+                    field_name, 1
+                ) * search_ranking.saturated_term_frequency(hit_count)
                 if field_name == "body":
-                    field_score *= search_ranking.body_length_normalization(body_length, average_body_length)
+                    field_score *= search_ranking.body_length_normalization(
+                        body_length, average_body_length
+                    )
                 score += idf * field_score
         if exact_phrase:
             score += 2.0
@@ -1537,16 +1644,32 @@ def search_blocks_tool(
         score *= search_ranking.doc_region_multiplier(doc_region)
         if score <= 0:
             continue
-        selection = _selection_metadata(block, document, by_id, ordered_blocks, block_positions, doc_region)
+        selection = _selection_metadata(
+            block, document, by_id, ordered_blocks, block_positions, doc_region
+        )
         ranking_text = " ".join(
-            part for part in [block.title or "", block.text_preview or "", document_block_text(document, block)] if part
+            part
+            for part in [
+                block.title or "",
+                block.text_preview or "",
+                document_block_text(document, block),
+            ]
+            if part
         )
         coverage = retrieval_policy.coverage_score(matched, raw_terms)
         proximity = retrieval_policy.proximity_score(ranking_text, raw_terms)
-        intent_fit = retrieval_policy.intent_fit_score(selection["answer_tags"], intents)
-        score *= (0.65 + 0.35 * coverage) * (0.85 + 0.15 * proximity) * (0.75 + 0.25 * intent_fit)
+        intent_fit = retrieval_policy.intent_fit_score(
+            selection["answer_tags"], intents
+        )
+        score *= (
+            (0.65 + 0.35 * coverage)
+            * (0.85 + 0.15 * proximity)
+            * (0.75 + 0.25 * intent_fit)
+        )
         evidence_tokens = (
-            evidence_counter.count(document_block_text(document, block)) if max_evidence_tokens is not None else max(1, len(ranking_text) // 4)
+            evidence_counter.count(document_block_text(document, block))
+            if max_evidence_tokens is not None
+            else max(1, len(ranking_text) // 4)
         )
         results.append(
             {
@@ -1555,7 +1678,9 @@ def search_blocks_tool(
                 "score": round(score, 4),
                 "matched_terms": matched,
                 "matched_terms_count": len(set(matched)),
-                "query_matched_terms_count": len({term.casefold() for term in matched} & precision_term_keys),
+                "query_matched_terms_count": len(
+                    {term.casefold() for term in matched} & precision_term_keys
+                ),
                 "snippets": snippets,
                 "recommended_read_chars": selection["recommended_read_chars"],
                 "neighbors": selection["neighbors"],
@@ -1573,14 +1698,23 @@ def search_blocks_tool(
                 "content_hash": block.content_hash,
             }
         )
-    results.sort(key=lambda item: (-item["score"], item.get("order_index") or 0, item["block_id"]))
+    results.sort(
+        key=lambda item: (
+            -item["score"],
+            item.get("order_index") or 0,
+            item["block_id"],
+        )
+    )
     filtered_results: list[dict[str, Any]] = []
     seen_hashes: set[str] = set()
     for row in results:
         content_hash = str(row.get("content_hash") or "")
         if content_hash and content_hash in seen_hashes:
             continue
-        if effective_granularity == "mixed" and by_id[row["block_id"]].type in structural_types:
+        if (
+            effective_granularity == "mixed"
+            and by_id[row["block_id"]].type in structural_types
+        ):
             descendant = next(
                 (
                     other
@@ -1597,16 +1731,24 @@ def search_blocks_tool(
                 other
                 for other in filtered_results
                 if other["branch_id"] == row["branch_id"]
-                and retrieval_policy.hamming_distance(int(other["simhash"]), int(row["simhash"])) <= 3
+                and retrieval_policy.hamming_distance(
+                    int(other["simhash"]), int(row["simhash"])
+                )
+                <= 3
                 and other.get("numeric_values") == row.get("numeric_values")
-                and abs(int(other["evidence_tokens"]) - int(row["evidence_tokens"])) <= max(2, int(row["evidence_tokens"]) // 10)
+                and abs(int(other["evidence_tokens"]) - int(row["evidence_tokens"]))
+                <= max(2, int(row["evidence_tokens"]) // 10)
             ),
             None,
         )
         if near_duplicate is not None:
             continue
         if max_results_per_branch is not None:
-            branch_count = sum(1 for other in filtered_results if other["branch_id"] == row["branch_id"])
+            branch_count = sum(
+                1
+                for other in filtered_results
+                if other["branch_id"] == row["branch_id"]
+            )
             if branch_count >= max(1, int(max_results_per_branch)):
                 continue
         filtered_results.append(row)
@@ -1615,7 +1757,9 @@ def search_blocks_tool(
     total_matches = len(filtered_results)
     if adaptive_top_k or max_evidence_tokens is not None:
         results = retrieval_policy.mmr_select(
-            filtered_results, limit=len(filtered_results), max_evidence_tokens=max_evidence_tokens
+            filtered_results,
+            limit=len(filtered_results),
+            max_evidence_tokens=max_evidence_tokens,
         )
     else:
         results = filtered_results
@@ -1640,19 +1784,31 @@ def search_blocks_tool(
     payload: ToolPayload = {
         "status": "ok",
         "document_id": document.id,
-        **({"block_id_prefix": emitted_prefix} if (emitted_prefix := _emitted_block_id_prefix(document)) else {}),
+        **(
+            {"block_id_prefix": emitted_prefix}
+            if (emitted_prefix := _emitted_block_id_prefix(document))
+            else {}
+        ),
         "response_profile": profile,
         "total_matches": total_matches,
         "offset": offset,
         "results": page,
     }
+    if fingerprint is not None:
+        payload["has_more"] = offset + len(page) < len(results)
+        if payload["has_more"] and page:
+            payload["next_cursor"] = encode_search_cursor(
+                fingerprint, offset + len(page)
+            )
     if profile == "evidence":
         payload.update(
             {
                 "page_ref_kind": document_page_ref_kind(document),
                 "retrieval": {
                     "effective_granularity": effective_granularity,
-                    "selected_evidence_tokens": sum(int(row.get("evidence_tokens") or 0) for row in internal_page),
+                    "selected_evidence_tokens": sum(
+                        int(row.get("evidence_tokens") or 0) for row in internal_page
+                    ),
                 },
             }
         )
@@ -1671,10 +1827,17 @@ def search_blocks_tool(
                     "intents": intents,
                     "adaptive_top_k": adaptive_top_k,
                     "max_evidence_tokens": max_evidence_tokens,
-                    "selected_evidence_tokens": sum(int(row.get("evidence_tokens") or 0) for row in internal_page),
+                    "selected_evidence_tokens": sum(
+                        int(row.get("evidence_tokens") or 0) for row in internal_page
+                    ),
                     "route_index_path": route_index_path,
-                    "route_block_ids": [_short_block_id(row["block_id"], id_prefix) for row in route_rows],
-                    "route_sources": [row.get("route_source", "lexical") for row in route_rows],
+                    "route_block_ids": [
+                        _short_block_id(row["block_id"], id_prefix)
+                        for row in route_rows
+                    ],
+                    "route_sources": [
+                        row.get("route_source", "lexical") for row in route_rows
+                    ],
                     "route_count": len(route_rows),
                 },
                 "snippet_policy": {
@@ -1695,12 +1858,20 @@ def search_blocks_tool(
         offset=offset,
         search_body=search_body,
         term_count=len(precision_terms),
-        top_matched_terms=internal_page[0]["query_matched_terms_count"] if internal_page else 0,
-        top_doc_region=(internal_page[0].get("selection") or {}).get("doc_region", "body") if internal_page else "body",
+        top_matched_terms=internal_page[0]["query_matched_terms_count"]
+        if internal_page
+        else 0,
+        top_doc_region=(internal_page[0].get("selection") or {}).get(
+            "doc_region", "body"
+        )
+        if internal_page
+        else "body",
     )
     if hints:
         payload["hints"] = hints
-    recommended = search_ranking.recommended_next_action(ir_path, internal_page, term_count=len(precision_terms))
+    recommended = search_ranking.recommended_next_action(
+        ir_path, internal_page, term_count=len(precision_terms)
+    )
     if recommended is not None:
         for action in recommended.get("actions") or []:
             arguments = action.get("arguments") or {}
@@ -1708,13 +1879,24 @@ def search_blocks_tool(
                 if key in arguments:
                     arguments[key] = _short_block_id(arguments[key], id_prefix)
         payload["recommended_next"] = recommended
-    auto_budget = max_response_tokens is None and token_counting.get_token_counter() is not None
-    effective_response_budget = _AUTO_RESPONSE_TOKEN_BUDGET if auto_budget else max_response_tokens
+    auto_budget = (
+        max_response_tokens is None and token_counting.get_token_counter() is not None
+    )
+    effective_response_budget = (
+        _AUTO_RESPONSE_TOKEN_BUDGET if auto_budget else max_response_tokens
+    )
     if effective_response_budget is not None and effective_response_budget <= 0:
         # Explicit 0 opts out of both the caller ceiling and the auto budget.
         effective_response_budget = None
     if effective_response_budget is not None:
-        payload, budget_error = _apply_response_token_budget(payload, effective_response_budget)
+        paging = (
+            (fingerprint, offset, payload["has_more"])
+            if fingerprint is not None
+            else None
+        )
+        payload, budget_error = _apply_response_token_budget(
+            payload, effective_response_budget, page=paging
+        )
         if budget_error is not None:
             return budget_error
         if auto_budget and not (payload.get("budget") or {}).get("dropped_results"):
@@ -1924,33 +2106,92 @@ def _load_document_or_error(ir_path: str) -> DocumentIR | ToolPayload:
     try:
         document = load_document(ir_path)
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
-        return {"status": "error", "code": "IR_LOAD_FAILED", "message": str(exc), "ir_path": str(ir_path)}
+        return {
+            "status": "error",
+            "code": "IR_LOAD_FAILED",
+            "message": str(exc),
+            "ir_path": str(ir_path),
+        }
     _ensure_document_blocks(document)
     return document
 
 
-def cite_block_tool(ir_path: str, block_id: str, style: str = "page-bbox") -> ToolPayload:
-    document = _load_document_or_error(ir_path)
+def _load_citation_document(
+    ir_path: str,
+    include_receipt: bool,
+) -> tuple[DocumentIR | ToolPayload, DocumentEvidence | None]:
+    if not include_receipt:
+        return _load_document_or_error(ir_path), None
+    try:
+        document, evidence = _load_document_with_receipt(ir_path, True)
+    except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
+        return {
+            "status": "error",
+            "code": "IR_LOAD_FAILED",
+            "message": str(exc),
+            "ir_path": str(ir_path),
+        }, None
+    _ensure_document_blocks(document)
+    return document, evidence
+
+
+def cite_block_tool(
+    ir_path: str,
+    block_id: str,
+    style: str = CITE_BLOCK.default("style"),
+    include_evidence_receipt: bool = False,
+) -> ToolPayload:
+    document, evidence = _load_citation_document(ir_path, include_evidence_receipt)
     if isinstance(document, dict):
         return document
-    return citation.cite_block(document, block_id, style)
+    payload = citation.cite_block(document, block_id, style)
+    if evidence:
+        payload["evidence_receipt"] = evidence.receipt(
+            *citation.evidence_details(document, block_id, chunk=False)
+        )
+    return payload
 
 
-def cite_chunk_tool(ir_path: str, chunk_id: str, style: str = "page-bbox") -> ToolPayload:
-    document = _load_document_or_error(ir_path)
+def cite_chunk_tool(
+    ir_path: str,
+    chunk_id: str,
+    style: str = CITE_CHUNK.default("style"),
+    include_evidence_receipt: bool = False,
+) -> ToolPayload:
+    document, evidence = _load_citation_document(ir_path, include_evidence_receipt)
     if isinstance(document, dict):
         return document
-    return citation.cite_chunk(document, chunk_id, style)
+    payload = citation.cite_chunk(document, chunk_id, style)
+    if evidence:
+        payload["evidence_receipt"] = evidence.receipt(
+            *citation.evidence_details(document, chunk_id, chunk=True)
+        )
+    return payload
 
 
-def render_citation_tool(ir_path: str, ref_id: str, style: str = "page-bbox") -> ToolPayload:
-    document = _load_document_or_error(ir_path)
+def render_citation_tool(
+    ir_path: str,
+    ref_id: str,
+    style: str = RENDER_CITATION.default("style"),
+    include_evidence_receipt: bool = False,
+) -> ToolPayload:
+    document, evidence = _load_citation_document(ir_path, include_evidence_receipt)
     if isinstance(document, dict):
         return document
-    return citation.render_citation(document, ref_id, style)
+    payload = citation.render_citation(document, ref_id, style)
+    if evidence:
+        payload["evidence_receipt"] = evidence.receipt(
+            *citation.evidence_details(document, ref_id, chunk=None)
+        )
+    return payload
 
 
-def source_window_tool(ir_path: str, block_id: str, before: int = 1, after: int = 1) -> ToolPayload:
+def source_window_tool(
+    ir_path: str,
+    block_id: str,
+    before: int = SOURCE_WINDOW.default("before"),
+    after: int = SOURCE_WINDOW.default("after"),
+) -> ToolPayload:
     document = _load_document_or_error(ir_path)
     if isinstance(document, dict):
         return document
@@ -1964,6 +2205,13 @@ def verify_citations_tool(ir_path: str, block_ids: list[str] | str) -> ToolPaylo
     if isinstance(document, dict):
         return document
     return citation.verify_citations(document, block_ids)
+
+
+def verify_evidence_tool(items: list[dict[str, Any]]) -> ToolPayload:
+    """Revalidate evidence references and receipts across several claims."""
+    from documa.interfaces.evidence_verification import verify_evidence
+
+    return verify_evidence(items)
 
 
 def ingest_document_tool(
@@ -2022,7 +2270,17 @@ def search_collection_tool(
     document_ids: list[str] | None = None,
     group_by_document: bool = False,
     max_response_tokens: int | None = None,
+    filters: dict[str, Any] | None = None,
+    cursor: str | None = None,
+    retriever: str | None = None,
 ) -> ToolPayload:
+    collection_profile = response_profile.casefold()
+    if collection_profile not in {"nav", "evidence"}:
+        return {
+            "status": "error",
+            "code": "INVALID_RESPONSE_PROFILE",
+            "message": f"Unknown response_profile: {response_profile}",
+        }
     payload = collection_index.search_collection(
         store_dir=store_dir,
         query=query,
@@ -2032,18 +2290,29 @@ def search_collection_tool(
         per_document_limit=per_document_limit,
         document_ids=document_ids,
         group_by_document=group_by_document,
+        filters=filters,
+        cursor=cursor,
+        retriever=retriever,
+        include_paging_state=filters is not None,
     )
-    collection_profile = response_profile.casefold()
-    if collection_profile not in {"nav", "evidence"}:
-        return {"status": "error", "code": "INVALID_RESPONSE_PROFILE", "message": f"Unknown response_profile: {response_profile}"}
+    fingerprint = payload.pop("paging_fingerprint", None)
+    paging = (
+        (fingerprint, payload["offset"], payload["has_more"])
+        if fingerprint is not None
+        else None
+    )
     payload["response_profile"] = collection_profile
     if payload.get("status") != "ok":
         return payload
     results = payload.get("results", [])
     if payload.get("match_mode") is None:
-        payload["hints"] = ["Empty query; provide search terms (quote adjacent words for phrases)."]
+        payload["hints"] = [
+            "Empty query; provide search terms (quote adjacent words for phrases)."
+        ]
         if max_response_tokens is not None and max_response_tokens > 0:
-            payload, budget_error = _apply_response_token_budget(payload, max_response_tokens)
+            payload, budget_error = _apply_response_token_budget(
+                payload, max_response_tokens
+            )
             if budget_error is not None:
                 return budget_error
         return payload
@@ -2063,7 +2332,9 @@ def search_collection_tool(
     if hints:
         payload["hints"] = hints
     # Build read actions from the full rows before any nav slimming.
-    recommended = search_ranking.collection_recommended_next_action(results, grouped=group_by_document)
+    recommended = search_ranking.collection_recommended_next_action(
+        results, grouped=group_by_document
+    )
     if collection_profile == "nav":
         if group_by_document:
             payload["results"] = [
@@ -2098,12 +2369,18 @@ def search_collection_tool(
             ]
     if recommended is not None:
         payload["recommended_next"] = recommended
-    auto_budget = max_response_tokens is None and token_counting.get_token_counter() is not None
-    effective_response_budget = _AUTO_RESPONSE_TOKEN_BUDGET if auto_budget else max_response_tokens
+    auto_budget = (
+        max_response_tokens is None and token_counting.get_token_counter() is not None
+    )
+    effective_response_budget = (
+        _AUTO_RESPONSE_TOKEN_BUDGET if auto_budget else max_response_tokens
+    )
     if effective_response_budget is not None and effective_response_budget <= 0:
         effective_response_budget = None
     if effective_response_budget is not None:
-        payload, budget_error = _apply_response_token_budget(payload, effective_response_budget)
+        payload, budget_error = _apply_response_token_budget(
+            payload, effective_response_budget, page=paging
+        )
         if budget_error is not None:
             return budget_error
         if auto_budget and not (payload.get("budget") or {}).get("dropped_results"):
@@ -2510,6 +2787,7 @@ def read_code_evidence_tool(
     total_max_tokens: int | None = None,
     total_max_bytes: int | None = None,
     store_dir: str = ".documa",
+    include_evidence_receipt: bool = False,
 ) -> ToolPayload:
     from documa.codegraph import CodeGraphError, read_code_evidence
 
@@ -2524,12 +2802,22 @@ def read_code_evidence_tool(
                 total_max_bytes=total_max_bytes,
                 token_counter=token_counting.get_token_counter(),
                 store_dir=store_dir,
+                include_evidence_receipt=include_evidence_receipt,
             ),
         }
     except CodeGraphError as exc:
-        return {"status": "error", "code": exc.code, "message": str(exc)}
+        payload = {"status": "error", "code": exc.code, "message": str(exc)}
+        if exc.receipt is not None:
+            return _error_with_evidence_receipt(
+                payload, exc.receipt, max_tokens=total_max_tokens, max_bytes=total_max_bytes,
+            )
+        return payload
     except (OSError, UnicodeDecodeError) as exc:
-        return {"status": "error", "code": "CODE_GRAPH_READ_FAILED", "message": str(exc)}
+        return {
+            "status": "error",
+            "code": "CODE_GRAPH_READ_FAILED",
+            "message": str(exc),
+        }
 
 
 def code_context_tool(
@@ -2581,50 +2869,6 @@ def list_documa_tools(profile: str = "admin") -> list[dict[str, Any]]:
     return documa_tool_schemas(profile=profile)
 
 
-def _tool_registry() -> dict[str, Callable[..., ToolPayload]]:
-    return {
-        "documa_parse": parse_document_tool,
-        "documa_process": process_document_tool,
-        "documa_ingest_mailbox": ingest_mailbox_tool,
-        "documa_export": export_document_tool,
-        "documa_inspect": inspect_document_tool,
-        "documa_summarize": summarize_document_tool,
-        "documa_view": view_document_tool,
-        "documa_list_blocks": list_blocks_tool,
-        "documa_inspect_block": inspect_block_tool,
-        "documa_read_block": read_block_tool,
-        "documa_search_blocks": search_blocks_tool,
-        "documa_read_blocks": read_blocks_tool,
-        "documa_block_tree": block_tree_tool,
-        "documa_block_xref": block_xref_tool,
-        "documa_benchmark": benchmark_tool,
-        "documa_doctor": doctor_tool,
-        "documa_cite_block": cite_block_tool,
-        "documa_cite_chunk": cite_chunk_tool,
-        "documa_render_citation": render_citation_tool,
-        "documa_source_window": source_window_tool,
-        "documa_verify_citations": verify_citations_tool,
-        "documa_validate_ir": validate_ir_tool,
-        "documa_ingest": ingest_document_tool,
-        "documa_index_collection": index_collection_tool,
-        "documa_search_collection": search_collection_tool,
-        "documa_list_documents": list_documents_tool,
-        "documa_inspect_store": inspect_store_tool,
-        "documa_build_context": build_context_tool,
-        "documa_context_search": context_search_tool,
-        "documa_context_read_blocks": context_read_blocks_tool,
-        "documa_sync_code_graph": sync_code_graph_tool,
-        "documa_query_code_graph": query_code_graph_tool,
-        "documa_read_code_evidence": read_code_evidence_tool,
-        "documa_code_context": code_context_tool,
-        "documa_load_skill": load_skill_tool,
-        "documa_read_skill_resource": read_skill_resource_tool,
-        "documa_sync_skills": sync_skills_tool,
-        "documa_skill_status": skill_status_tool,
-        "documa_inspect_skill_graph": inspect_skill_graph_tool,
-    }
-
-
 def call_documa_tool(
     name: str,
     arguments: dict[str, Any] | None = None,
@@ -2634,13 +2878,13 @@ def call_documa_tool(
     """Call a tool with MCP-compatible JSON fallback or an opt-in summary."""
 
     arguments = arguments or {}
-    registry = _tool_registry()
-    if name not in registry:
+    spec = TOOL_BY_NAME.get(name)
+    if spec is None:
         payload = {"status": "error", "message": f"Unknown Documa tool: {name}"}
         return _tool_result(payload, is_error=True, text_mode=text_mode)
 
     try:
-        payload = registry[name](**arguments)
+        payload = spec.handler()(**arguments)
     except TypeError as exc:
         payload = {"status": "error", "message": str(exc)}
         return _tool_result(payload, is_error=True, text_mode=text_mode)
