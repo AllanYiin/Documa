@@ -40,20 +40,20 @@ jobs:
           CIBW_ENVIRONMENT_LINUX: >-
             PATH=$HOME/.cargo/bin:$PATH
             DOCUMA_TOKEN_COUNTER=tiktoken:o200k_base
+            DOCUMA_WHEEL_EVIDENCE="/host${{ github.workspace }}/wheelhouse"
           # This release smoke checks all native imports, bundled LingXi,
           # and MCP process/summary/source references from the installed wheel.
           CIBW_TEST_COMMAND: >-
-            python -I "{project}/scripts/smoke_installed_release.py" --output "{project}/wheel-smoke.json" &&
-            python -m pip check > "{project}/wheel-pip-check.txt" &&
-            python -m pip list --format=freeze --exclude documa --exclude pip --exclude setuptools --exclude wheel > "{project}/wheel-constraints.txt" &&
-            documa doctor --project-root "{project}" > "{project}/wheel-doctor.json"
+            mkdir -p "$DOCUMA_WHEEL_EVIDENCE" &&
+            python -I "{project}/scripts/smoke_installed_release.py" --output "$DOCUMA_WHEEL_EVIDENCE/smoke.json" &&
+            python -m pip check > "$DOCUMA_WHEEL_EVIDENCE/pip-check.txt" &&
+            python -m pip list --format=freeze --exclude documa --exclude pip --exclude setuptools --exclude wheel > "$DOCUMA_WHEEL_EVIDENCE/constraints.txt" &&
+            documa doctor --project-root "{project}" > "$DOCUMA_WHEEL_EVIDENCE/doctor.json"
 
       - name: Record tested wheel evidence
         run: |
-          mv wheel-smoke.json wheelhouse/smoke.json
-          mv wheel-pip-check.txt wheelhouse/pip-check.txt
-          mv wheel-doctor.json wheelhouse/doctor.json
-          mv wheel-constraints.txt wheelhouse/constraints.txt
+          test -s wheelhouse/smoke.json && test -s wheelhouse/pip-check.txt
+          test -s wheelhouse/doctor.json && test -s wheelhouse/constraints.txt
           git rev-parse HEAD > wheelhouse/commit.txt
           (cd wheelhouse && sha256sum documa-*.whl > SHA256SUMS.txt)
 
