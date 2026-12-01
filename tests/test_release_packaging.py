@@ -61,13 +61,14 @@ def test_release_candidate_rejects_smoke_from_the_wrong_python_abi(tmp_path, mon
         verify_candidate(tmp_path, "a" * 40)
 
 
-def test_candidate_receipt_checks_revision_digest_and_required_reports(tmp_path):
+@pytest.mark.parametrize("marker", [" ", "*"])
+def test_candidate_receipt_checks_revision_digest_and_required_reports(tmp_path, marker):
     artifact = tmp_path / "documa-0.9.0-cp310-cp310-win_amd64.whl"
     artifact.write_bytes(b"candidate-wheel")
     revision = "a" * 40
     (tmp_path / "commit.txt").write_text(revision, encoding="utf-8")
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    (tmp_path / "SHA256SUMS.txt").write_text(f"{digest}  {artifact.name}\n", encoding="utf-8")
+    (tmp_path / "SHA256SUMS.txt").write_text(f"{digest} {marker}{artifact.name}\n", encoding="utf-8")
     (tmp_path / "pip-check.txt").write_text("No broken requirements found.\n", encoding="utf-8")
     (tmp_path / "doctor.json").write_text(json.dumps({"status": "ok", "summary": {"failed": 0}}), encoding="utf-8")
     (tmp_path / "constraints.txt").write_text("PyMuPDF==1.28.2\n", encoding="utf-8")
