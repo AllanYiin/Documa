@@ -103,7 +103,8 @@ def test_bytes_stream_and_lazy_serialization():
 
 def test_word_revisions_entities_and_styles():
     data = docx('<w:p><w:r><w:t>A &amp; B</w:t></w:r><w:del><w:r><w:delText>old</w:delText></w:r></w:del><w:ins><w:r><w:t>new</w:t></w:r></w:ins><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>plain</w:t></w:r></w:p>')
-    text = lambda mode: units(events(data, "docx", revision_mode=mode))[0]["blocks"][0]
+    def text(mode):
+        return units(events(data, "docx", revision_mode=mode))[0]["blocks"][0]
     assert text("final")["text"] == "A & Bnewplain"
     assert text("original")["text"] == "A & Boldplain"
     assert text("all")["text"] == "A & Boldnewplain"
@@ -157,7 +158,8 @@ def test_pptx_relationship_order_hidden_and_notes():
     data = rewrite_pptx(change)
     visible = units(events(data, "pptx"))
     expanded = units(events(data, "pptx", include_hidden=True))
-    texts = lambda u: [b["text"] for b in u["blocks"] if b["kind"] == "heading"]
+    def texts(unit):
+        return [block["text"] for block in unit["blocks"] if block["kind"] == "heading"]
     assert len(visible) == 2 and len(expanded) == 3
     assert texts(expanded[0]) == texts(original[-1])
     assert expanded[-1]["hidden"] is True
@@ -291,6 +293,120 @@ def test_cli_batch_and_exports(tmp_path):
     assert manifest and hashlib.sha256((assets / manifest[0]["file"]).read_bytes()).hexdigest() == manifest[0]["sha256"]
 
 
+def test_cli_rejects_source_aliases_before_export(tmp_path):
+    source = tmp_path / "Owned.pptx"
+    source.write_bytes((FIXTURES / "pptx-image-link.pptx").read_bytes())
+    original = hashlib.sha256(source.read_bytes()).digest()
+    hardlink = tmp_path / "hardlink.jsonl"
+    os.link(source, hardlink)
+    aliases = [source, Path("Owned.pptx"), hardlink]
+    if (tmp_path / "owned.pptx").exists():
+        aliases.append(tmp_path / "owned.pptx")
+    if os.name != "nt":
+        symlink = tmp_path / "symlink.jsonl"
+        symlink.symlink_to(source)
+        aliases.append(symlink)
+    for alias in aliases:
+        assets = tmp_path / "assets"
+        result = subprocess.run(
+            [cli(), "parse", str(source), "--output", str(alias), "--assets-dir", str(assets)],
+            cwd=tmp_path, capture_output=True,
+        )
+        assert result.returncode == 2
+        assert json.loads(result.stderr)["code"] == "OFFICE_OUTPUT_CONFLICT"
+        assert hashlib.sha256(source.read_bytes()).digest() == original
+        assert not assets.exists()
+
+
+@pytest.mark.parametrize("fmt,first", [("jsonl", '{"'), ("markdown", "# "), ("csv", "unit,table,")])
+def test_cli_replaces_previous_output_and_preserves_stdout(tmp_path, fmt, first):
+    source = FIXTURES / "smoke.xlsx"
+    output = tmp_path / "output.txt"
+    output.write_bytes(b"previous")
+    args = [cli(), "parse", str(source), "--format", fmt]
+    subprocess.run([*args, "--output", str(output)], capture_output=True, check=True)
+    contents = output.read_bytes()
+    assert contents.startswith(first.encode())
+    stream = subprocess.run(args, capture_output=True, check=True)
+    assert stream.stdout == contents
+    assert not list(tmp_path.glob(".office-*"))
+
+
+def test_cli_batch_protects_all_inputs_and_report(tmp_path):
+    source = tmp_path / "inputs"
+    source.mkdir()
+    output = tmp_path / "out"
+    output.mkdir()
+    original = (FIXTURES / "smoke.xlsx").read_bytes()
+    for name in ("first.xlsx", "second.xlsx"):
+        (source / name).write_bytes(original)
+    other_input = source / "second.xlsx"
+    report_path = output / "batch-report.json"
+    os.link(other_input, report_path)
+    args = [cli(), "batch", str(source), "--output-dir", str(output)]
+    result = subprocess.run(args, capture_output=True)
+    assert json.loads(result.stderr)["code"] == "OFFICE_OUTPUT_CONFLICT"
+    assert sorted(p.name for p in output.iterdir()) == [report_path.name]
+    assert report_path.read_bytes() == original
+
+    report_path.unlink()
+    linked = output / "first.xlsx.jsonl"
+    os.link(other_input, linked)
+    result = subprocess.run(args, capture_output=True)
+    assert json.loads(result.stderr)["code"] == "BATCH_INCOMPLETE"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["succeeded"] == report["failed"] == 1
+    assert report["failures"][0]["error"]["code"] == "OFFICE_OUTPUT_CONFLICT"
+    assert (output / "second.xlsx.jsonl").is_file()
+    assert linked.read_bytes() == other_input.read_bytes() == original
+
+
+def test_cli_asset_manifest_cannot_alias_source(tmp_path):
+    source = tmp_path / "local.pptx"
+    original = (FIXTURES / "pptx-image-link.pptx").read_bytes()
+    source.write_bytes(original)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    manifest = assets / "manifest.json"
+    os.link(source, manifest)
+    result = subprocess.run([cli(), "parse", str(source), "--assets-dir", str(assets)], capture_output=True)
+    assert result.returncode == 2
+    assert json.loads(result.stderr)["code"] == "OFFICE_OUTPUT_CONFLICT"
+    assert manifest.read_bytes() == source.read_bytes() == original
+    assert list(assets.iterdir()) == [manifest]
+
+
+if os.name == "nt":
+    def test_cli_keeps_previous_output_on_windows_sharing_violation(tmp_path):
+        from ctypes import WinDLL, wintypes
+
+        kernel = WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        target = tmp_path / "locked.jsonl"
+        target.write_bytes(b"previous complete output")
+        read_access, share_read_write, open_existing = 0x80000000, 0x3, 3
+        handle = create(str(target), read_access, share_read_write, None, open_existing, 0, None)
+        assert handle not in (None, wintypes.HANDLE(-1).value)
+        command = [cli(), "parse", str(FIXTURES / "smoke.xlsx"), "--output", str(target)]
+        try:
+            result = subprocess.run(command, capture_output=True)
+            assert result.returncode == 2
+            assert json.loads(result.stderr)["code"] == "OFFICE_IO_FAILED"
+            assert target.read_bytes() == b"previous complete output"
+            assert not list(tmp_path.glob(".office-*"))
+        finally:
+            close(handle)
+        subprocess.run(command, capture_output=True, check=True)
+        assert json.loads(target.read_bytes().splitlines()[0])["event"] == "document_start"
+
+
 @pytest.mark.parametrize("malformed", [b"", b"<worksheet>", b"<wrong/>", b"<worksheet/><worksheet/>"])
 def test_malformed_worksheet_rejected(malformed):
     data = xlsx('', {"xl/worksheets/custom.xml": malformed})
@@ -343,6 +459,61 @@ def test_xls_number_formats_and_visibility(tmp_path):
     assert set(cells(list(rust_office.open(path, include_hidden=True)))) == {"A1", "B1", "A2"}
 
 
+@pytest.mark.parametrize("extension", ["xls", "xlsx"])
+@pytest.mark.parametrize("date1904", [False, True])
+def test_sheet_preserves_numeric_values_with_literal_formats(tmp_path, extension, date1904):
+    from datetime import datetime
+
+    cases = [
+        (42, '0" days"'), (42, r"0\d"), (-7, "000"), (7, "000"), (0, "000"),
+        (12000, "0,"), (42, "[>=100]0;0"), (datetime(2026, 1, 2), "yyyy-mm-dd"),
+        (0.125, "0.00%"), (True, "General"), ("literal text", "General"),
+    ]
+    path = tmp_path / f"formats.{extension}"
+    if extension == "xls":
+        import xlwt
+
+        book = xlwt.Workbook()
+        book.set_dates_1904(date1904)
+        sheet = book.add_sheet("Data")
+        for row, (value, number_format) in enumerate(cases):
+            sheet.write(row, 0, value, xlwt.easyxf(num_format_str=number_format))
+        book.save(str(path))
+    else:
+        import openpyxl
+        from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900
+
+        book = openpyxl.Workbook()
+        book.epoch = CALENDAR_MAC_1904 if date1904 else CALENDAR_WINDOWS_1900
+        for row, (value, number_format) in enumerate(cases, 1):
+            cell = book.active.cell(row, 1, value)
+            cell.number_format = number_format
+        book.save(path)
+
+    payload = list(rust_office.open(path))
+    records = cells(payload)
+    for row, expected in enumerate(["42 days", "42d", "-007", "007", "000"], 1):
+        record = records[f"A{row}"]
+        assert record["display_text"] == expected
+        assert record["display_exact"] is True
+        assert record["data_type"] in {"integer", "float"}
+        assert record["raw_value"] == cases[row - 1][0]
+        assert record["date_iso"] is None
+    for address, raw in [("A6", 12000), ("A7", 42)]:
+        record = records[address]
+        assert record["raw_value"] == raw and record["display_text"] == str(raw)
+        assert record["display_exact"] is False and record["date_iso"] is None
+    warning = next(w for w in payload[0]["warnings"] if w["code"] == "DISPLAY_FORMAT_APPROXIMATED")
+    assert set(warning["context"]["addresses"]) == {"A6", "A7"}
+    date = records["A8"]
+    assert date["data_type"] == "datetime" and date["display_text"] == "2026-01-02"
+    assert date["date_iso"].startswith("2026-01-02T")
+    assert date["date_system"] == ("1904" if date1904 else "1900")
+    assert records["A9"]["display_text"] == "12.50%"
+    assert records["A10"]["raw_value"] is True
+    assert records["A11"]["display_text"] == "literal text"
+
+
 def test_pptx_table_span_and_shape_asset():
     with zipfile.ZipFile(FIXTURES / "pptx-table-notes.pptx") as z:
         parts = {n: z.read(n) for n in z.namelist() if n != "[Content_Types].xml"}
@@ -361,6 +532,47 @@ def test_pptx_table_span_and_shape_asset():
     ids = {e["asset"]["id"] for e in payload if e["event"] == "asset"}
     assert set(image["metadata"]["asset_ids"]) <= ids
     assert image["metadata"]["asset_ids"]
+
+
+@pytest.mark.parametrize("failure", [None, "zero", "rotation", "flip", "missing"])
+def test_pptx_composes_group_geometry_or_reports_inference(failure):
+    def point(tag, names, values):
+        fields = " ".join(f'{key}="{value * 12700}"' for key, value in zip(names, values))
+        return f"<a:{tag} {fields}/>"
+
+    def group(body, *, offset, extent, child_offset, child_extent, flags=""):
+        parts = (
+            point("off", ("x", "y"), offset)
+            + point("ext", ("cx", "cy"), extent)
+            + point("chOff", ("x", "y"), child_offset)
+            + (point("chExt", ("cx", "cy"), child_extent) if child_extent else "")
+        )
+        return f"<p:grpSp><p:grpSpPr><a:xfrm {flags}>{parts}</a:xfrm></p:grpSpPr>{body}</p:grpSp>"
+
+    transform = point("off", ("x", "y"), (54, 27)) + point("ext", ("cx", "cy"), (36, 18))
+    shape = f"<p:sp><p:spPr><a:xfrm>{transform}</a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Group text</a:t></a:r></a:p></p:txBody></p:sp>"
+    inner = group(shape, offset=(144, 216), extent=(72, 36), child_offset=(36, 18), child_extent=(72, 36))
+    extent = {"missing": None, "zero": (0, 72)}.get(failure, (144, 72))
+    flags = {"rotation": 'rot="5400000"', "flip": 'flipH="1"'}.get(failure, "")
+    body = group(
+        inner, offset=(360, 72), extent=(288, 72), child_offset=(144, 216),
+        child_extent=extent, flags=flags,
+    )
+    presentation = '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>'
+    payload = events(package({
+        "ppt/presentation.xml": presentation,
+        "ppt/_rels/presentation.xml.rels": rels([("rId1", "slide", "slides/s.xml", "")]),
+        "ppt/slides/s.xml": f'<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>{body}</p:spTree></p:cSld></p:sld>',
+    }), "pptx")
+    block = units(payload)[0]["blocks"][0]
+    assert block["text"] == "Group text"
+    if failure is None:
+        assert block["bbox"] == pytest.approx([396, 81, 468, 99], abs=0.1)
+        assert not payload[0]["warnings"]
+    else:
+        assert block["bbox"] is None and block["confidence"] != "high"
+        warning = next(w for w in payload[0]["warnings"] if w["code"] == "INFERRED_GEOMETRY")
+        assert warning["context"]["source_ref"] == block["source_refs"][0]
 
 
 def test_unknown_word_content_warns():

@@ -428,6 +428,7 @@ fn parse_slide(
                             block
                                 .metadata
                                 .insert("table_rows".into(), json!(table_rows));
+                            block.metadata.insert("z_order".into(), json!(shape_count));
                             unit.blocks.push(block);
                             unit.tables.push(Table {
                                 id: format!("table_{block_id}"),
@@ -484,7 +485,11 @@ fn parse_slide(
         buffer.clear();
     }
 
-    unit.blocks.sort_by(|left, right| {
+    Ok(unit)
+}
+
+fn sort_blocks(blocks: &mut [Block]) {
+    blocks.sort_by(|left, right| {
         let left_title = left.kind == "heading";
         let right_title = right.kind == "heading";
         right_title
@@ -503,10 +508,9 @@ fn parse_slide(
             })
             .then_with(|| left.id.cmp(&right.id))
     });
-    for (index, block) in unit.blocks.iter_mut().enumerate() {
+    for (index, block) in blocks.iter_mut().enumerate() {
         block.order_index = index + 1;
     }
-    Ok(unit)
 }
 
 fn slide_placeholders(
