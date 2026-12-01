@@ -69,10 +69,14 @@ XLS 在 calamine 開啟前檢查 BIFF cell count 與 dense dimensions；因此�
 
 - `metadata.cell_records`：`address`、`row`、`column`、`data_type`、`raw_value`、`value`、`display_text`、`display_exact`、`number_format`、`date_system`、`date_iso`、`formula`、`cache_status`、`source_ref`。
 - `raw_value` 保留數字／布林／字串／null；`value` 是相容的字串／null；`display_exact=false` 表示不支援該 Excel 格式，不能當成畫面完全相同的文字。
+- XLS 與 XLSX 將引號及逸出文字視為顯示常值。`0" days"` 會把數值 `42` 顯示為 `42 days` 並維持數字型別。`000` 會把 `-7` 顯示為 `-007`。無可靠顯示時保留可查核的原值和 `DISPLAY_FORMAT_APPROXIMATED`。
 - `cache_status` 為 `not_applicable`、`missing`、`present_unverified`。無快取發出 `FORMULA_CACHE_MISSING`，有快取也不保證新鮮。
 - DOCX/PPTX `metadata.cells` 具一基底 `row`／`column`、`rowspan`／`colspan`、`text`、`source_ref`；合併覆蓋格為 null。DOCX 還有 `paragraphs` 與 `nested_table_ids`。
 - XLSX `unit.metadata.tables` 為 Excel Tables；document `defined_names` 保留名稱及來源公式，並不執行動態 named formula。
 - 圖片使用 `asset_ids` 或 worksheet `images[].asset_id` 連結，XLSX images 包含 anchor，Word／PPTX 保留可得的 alt text。
+- Documa 使用 unit 和 shape 關聯建立圖片引用。相同媒體可在多頁或同一頁出現。`asset_mode="metadata"` 只留下資產描述，`asset_ref=null`，也不會覆寫先前抽取的媒體。Inline 模式會核對內容雜湊，再安全發布圖片檔。
+- PPTX 群組的平移及縮放會合成到投影片 points。遇到無法確定的位置時，`bbox=null` 且透過 `INFERRED_GEOMETRY` 回報，Documa 仍能使用頁面與 shape 來源。
+- 在 Documa，sparse 工作表的 `TableIR.rows` 維持空陣列。Markdown 從 `cell_records` 輸出絕對格位，`cite_chunk` 在有格級來源時加上 `office_cell_refs`。每項包含 `worksheet`、`address` 與 `source_ref`。
 - `annotation_refs` 連到 Word annotation block 的 `annotation_key`。註解作者與日期保留 metadata。
 - `graphics` 保留圖表標題、series、分類、儲存數值與來源公式，以及 SmartArt 文字；不渲染、不執行嵌入 workbook、不補算缺失 cache。
 
@@ -105,7 +109,8 @@ CSV 採 `unit,table,row,column,value` 長表，保留工作表儲存格的絕對
 `--assets-dir` 需要 inline assets，輸出 SHA-256 命名檔與 manifest，避免 Office 內的檔名成為任意寫入路徑。
 
 `batch DIRECTORY --output-dir DIR [--recursive] [--export-assets]` 依排序逐檔執行、保留相對目錄、不跟隨符號連結；成功與失敗列於 `batch-report.json`。
-單檔失敗不產生該檔解析輸出；輸出過程的 IO 失敗仍可能留下未完成檔案。
+輸出與任何盤點來源為同一檔案、目的檔為既有符號連結，或發布前位置改變時，回報 `OFFICE_OUTPUT_CONFLICT`。一般寫入或替換失敗回報 `OFFICE_IO_FAILED`。解析結果、資產和報告分別在同目錄暫存後發布。失敗時保留同一路徑上先前完整的檔案，已發布的其他成果仍可用。
+批次個別衝突會保留逐檔錯誤並繼續其他安全項目。報告位置本身衝突時，整批在輸出開始前停止。
 
 ## 相容性與維護
 

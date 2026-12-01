@@ -11,8 +11,10 @@
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo +1.88.0 check --workspace --locked
 cargo build -p office-cli --locked
-python -m pytest -q tests
+maturin build --release --locked --out dist
+python -m pytest -q -o pythonpath= tests
 cargo check --manifest-path fuzz/Cargo.toml --bins
 python scripts/benchmark_scaling.py --out reports/scaling-local.json
 ```
@@ -20,6 +22,16 @@ python scripts/benchmark_scaling.py --out reports/scaling-local.json
 公開測試使用專案產生的合成 fixtures。沒有設定私人語料時，真實文件參數化測試應明確 skip；不能把 skip 視為真實文件驗證通過。
 大型測試以 10000 列、16384 欄範圍、20000 populated cells 驗證稀疏抽取，報告記錄時間與 peak RSS，並不宣稱常數記憶體串流。
 `reports/` 是本地執行輸出並已列入 ignore。
+
+執行 pytest 前，把本次 wheel 安裝在隔離環境或解開到獨立目錄，並將該目錄置於 `PYTHONPATH` 開頭。`-o pythonpath=` 防止 Documa 根目錄的 pytest 設定優先載入開發目錄的舊 binding。可用 `python -c "import rust_office._core as c; print(c.__file__)"` 核對來源。若 CLI 放在自訂 target 目錄，設定 `OFFICE_CLI` 指向本次建置的執行檔。
+
+Documa 整合測試從 monorepo 根目錄執行。先將新 Office wheel 放在 `PYTHONPATH` 開頭，再附加根目錄的 `src` 與 `native/office`，並安裝根目錄所列的執行依賴。
+
+```text
+python -m pytest -q -o pythonpath= tests/test_native_binding.py tests/test_rust_office_adapter.py tests/test_pipeline_stage3.py tests/test_pipeline_stage5.py tests/test_citation_tools.py
+```
+
+請保留所用 Python 版本及原生執行檔雜湊。Windows 需覆蓋鎖定目的檔後的保留與重試。Unix 額外覆蓋符號連結。各平台皆需測試硬連結、一般替換與失敗後保留原輸出。若測試環境禁止建立連結，請移到允許該操作的測試目錄及執行環境重跑。
 
 ## Step 2：選用本機私人語料
 
@@ -45,6 +57,7 @@ python scripts/verify_real_world.py --require-real-world --out reports/real-worl
 ## CI 與發布條件
 
 Documa 根目錄的 `.github/workflows/office-parser.yml` 執行三平台與 Python 3.9／3.13 的 Office 檢查，保存一般程式碼測試與合成 benchmark artifacts。
+Python 3.13 的各平台工作也會用剛建置的 wheel 驗證 Documa adapter、表格、切分及引用，保存 `documa-integration.xml`。
 CI 不下載私人文件；預設空白 corpus 不冒稱通過真實文件品質 gate。
 手動設定 `require_release_ready=true` 會要求真實語料 gate，未提供資料時應保持阻擋。
 Linux sanitizer fuzz 需由其實際執行結果判定，不能使用 Windows compile check 代替。
@@ -55,5 +68,6 @@ Linux sanitizer fuzz 需由其實際執行結果判定，不能使用 Windows co
 - Windows sandbox 的暫存 atomic replace 若遭拒，使用工作區內、Git repo 外的測試暫存目錄；並行寫入仍受阻時應明示驗證限制。
 - Golden mismatch 先查來源語意，不要直接重寫 baseline。
 - 回滾 parser 與索引時依 [migration guide](migration-0.2.md) 操作。
+- 已收錄的受影響 Office 文件需從原始文件重新解析並重建索引，才會更新圖片位置、數值及儲存格引用。若回退，請用回退版本的 wheel、CLI 及 Documa adapter 一併重建這些資料。
 
 維護者更新工具參數時應同步更新本頁、CI 與測試；API 欄位見 [reference](api-reference.md)。
