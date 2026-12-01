@@ -2,7 +2,7 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-01T07:26+08:00
+最後更新：2026-12-01T10:41+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
@@ -17,9 +17,13 @@ Linux 3.10／3.11／3.12 各 865 PASS、14 SKIP、71 subtests。最低與最高�
 
 Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 reference audit 各 100/100；13 個文件及閘門測試通過，並在重建後的已安裝 runtime 核對版本、doctor、解析、搜尋、讀取與引用。正式放行須有乾淨候選 SHA 的遠端必要檢查與分支規則證據，目前未放行。
 
+可靠性改版已提交並推送至 origin/main（2c7ddab）。本機 0.9.0 封裝候選保留在 E:\Documa-stage8-26d11837b2744a4cb50d199d17847143\candidate.Xtb6tl。
+
+GitHub CI 46559974425 已在 2c7ddab 通過。Documa main 已追蹤兩套 Rust parser 發行來源，候選 sdist 已核對收錄。兩個本機獨立 parser 目錄尚無 Git metadata。現有本機 v0.9.0 指向 12e4614，GitHub 尚無同名 tag。
+
 ### 下一步
 
-本機工作已完成。正式發布的外部步驟維持待授權；同意後才可提交候選、核對 GitHub 的同 SHA 必要檢查及分支保護，並按發布流程執行。
+先確認 0.9.0 的正式發行 SHA 及本機舊 tag 用途，再依選定 SHA 驗證遠端候選、補齊 OpenClaw 0.9.0 與平台 bundle。獨立 Rust 專案的備份或發布另依授權處理。
 
 ### DECISIONS
 
@@ -41,7 +45,7 @@ Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 referen
 
 ### LANDMINES
 
-- 歷史 Actions 和現在工作樹測試依賴不同。最新品質 benchmark 仍 exit 1。工作樹尚未提交，因此本機 wheel 不承諾乾淨 commit 的來源身分。
+- 歷史 Actions 和現在工作樹測試依賴不同。最新品質 benchmark 仍 exit 1。本機 wheel 建於提交之前，依原始碼封包摘要辨識。
 - Rust PDF 完整跨樣本品質仍不能由真人小樣本或 readiness 成績替代。保留既有 PyMuPDF 替代路徑。Code Graph pytest 暫存避免 build/ 等被排除目錄。
 - 安裝測試使用隔離環境，避免系統 Python 與 build/lib 原生模組遮蔽。Windows venv 轉接程序 PID 與執行端可能不同；pytest registry locking 曾偶發 PermissionError；關掉 plugin autoload 時顯式載入 snapshot fixtures。
 - 共用 Python 的強制 pip 重裝可能改變其他依賴。先用來源環境或隔離安裝檔，保留已知模型與原生模組雜湊。支援平台的歷史輪檔不涵蓋此次 HEAD。
@@ -50,6 +54,7 @@ Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 referen
 - Linux 覆蓋 Documa、Office、PDF 三個 pytest 測試目錄。Office 使用原本的 native/office Python 搜尋路徑；把 Linux snapshot 放在 pytest 路徑最前方，以免讀入 Windows 原生模組。
 - 目前遠端驗收使用本機 HTTP 和 Drive 假服務；未對實際第三方帳號作存取或發布。舊 Windows 原始碼環境沒有原生 binding 的略過項目，最終原生 overlay 使用與 Stage 1 候選雜湊相同的三個模組驗證。
 - E 槽專用候選目錄是本機工作檔，Windows／x86 實裝沿用隔離環境的既有相依；ARM64 以既有固定 wheelhouse 斷網實裝。完整本機 matrix 不代表 GitHub 已取得乾淨 SHA 或已套用分支保護。
+- 現有 wheel 以 CPython 次版本分開。PDF binding 尚未設定 abi3，Office／LingXi 的 Cargo 特性不足以令整個 wheel 跨次版本。若要精簡，需另外驗證三個原生模組與安裝矩陣。
 
 ### 證據索引
 
@@ -133,6 +138,10 @@ Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 referen
 - tests/test_current_documentation.py
 - build/reliability/stage-9/final-docs-junit.xml
 - build/reliability/stage-9/cite.json
+- build/reliability/stage-8/candidate-Windows-directory.txt
+- git commit 2c7ddab0d7f0cf195167410dceb2fbeff161d7d5
+- https://github.com/AllanYiin/Documa/actions/runs/46559974425
+- setup.py、native/README.md、MANIFEST.in、scripts/package_release.py
 
 ### VALIDATION
 
@@ -147,7 +156,9 @@ Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 referen
 - Stage 7 混合檢索、相容性與集合規模 — PASS：120 個 lexical 排序／分頁案例、Windows 86 PASS、Linux 858 PASS／14 SKIP／71 subtests。三規模各 150 次搜尋；1k／10k／100k 的 p95 為 1.407／4.776／35.451 ms。公開契約增量重播已通過。
 - Stage 8 整合、品質及候選矩陣 — PASS：三個 Python 版本各 865 PASS、89.09% changed lines、90.83% core branches、29 個 stable 指標三次一致、6 個相依環境、7 個已安裝 wheel、1 個獨立重建 sdist、8 個 SBOM。
 - Stage 9 文件、安裝與可追溯交付 — PASS：目前介面、wheel 和相對連結一致性；錯工具／wheel／壞連結負例；13 個文件與閘門測試；已安裝 CLI 範例與 doctor；README 和 reference audit 100/100。
-- 正式遠端放行 — NOT_RUN：同 SHA GitHub required check 與分支規則仍未套用／實證，未發布。
+- 正式遠端放行 — NOT_RUN：CI 46559974425 在 2c7ddab 通過。正式候選與分支規則證據仍待核對；GitHub 無 0.9 遠端 tag。
+- 封裝檔案位置與推送紀錄 — PASS：實際列出 E 槽七組 wheel、sdist 與獨立重建 wheel。HEAD 和 origin/main 的本機追蹤 ref 均為 2c7ddab；推送當時另經 ls-remote 確認。
+- Rust PDF／Office 發行原始碼 — PASS：GitHub Git Trees API 確認 main 2c7ddab 直接追蹤 native/pdf 與 native/office。候選 sdist 的 101 個 PDF Rust／Cargo 檔及 28 個 Office Rust／Cargo 檔經換行正規化後與該 SHA 一致。
 
 # 📜 HISTORY
 
@@ -664,3 +675,17 @@ Linux 最終三版本各 758 PASS；核心分支 93.15%，CI 啟用強制驗證�
 <!-- devnote-review:afb4730121ef9601d428a479 -->
 
 交付現況架構、介面／平台清單、逐項驗收與安裝指引。文件 gate、反例、13 個測試及實裝範例通過。Stage 0–9 本機完成。正式放行保留遠端同 SHA 與分支規則兩項未驗證狀態。
+
+
+## [2026-12-01T10:23+08:00] 核對候選封裝位置與推送紀錄
+
+<!-- devnote-review:b69bdd972d1cf86d387f3648 -->
+
+確認 E 槽候選目錄仍有 Windows wheel、六組 Linux wheel、sdist 與獨立重建 wheel。可靠性改版已推送至 origin/main。
+
+
+## [2026-12-01T10:41+08:00] 0.9.0 發行候選與 Rust 來源核對
+
+<!-- devnote-review:42d06cef01c798fc41997be1 -->
+
+核對 GitHub main 2c7ddab、同 SHA CI 與候選 sdist 內含的 Rust 原始碼。確認本機 tag v0.9.0 指向較早的 12e4614，遠端尚無 0.9 tag。現有 runtime 候選測試已通過，正式放行與獨立 parser 儲存庫仍待決策。
