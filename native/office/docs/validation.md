@@ -56,7 +56,7 @@ python scripts/verify_real_world.py --require-real-world --out reports/real-worl
 
 ## CI 與發布條件
 
-Documa 根目錄的 `.github/workflows/office-parser.yml` 執行三平台與 Python 3.9／3.13 的 Office 檢查，保存一般程式碼測試與合成 benchmark artifacts。
+Documa 根目錄的 `.github/workflows/office-parser.yml` 執行三平台與 Python 3.9／3.13 的 Office 檢查，保存一般程式碼測試與合成 benchmark artifacts。Linux 的 Office 矩陣使用 Ubuntu 24.04，該映像提供 Python 3.9 的 runner 安裝套件。
 Python 3.13 的各平台工作也會用剛建置的 wheel 驗證 Documa adapter、表格、切分及引用，保存 `documa-integration.xml`。
 CI 不下載私人文件；預設空白 corpus 不冒稱通過真實文件品質 gate。
 手動設定 `require_release_ready=true` 會要求真實語料 gate，未提供資料時應保持阻擋。
