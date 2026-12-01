@@ -281,15 +281,15 @@ def test_cli_batch_and_exports(tmp_path):
     output = tmp_path / "batch"
     result = subprocess.run([cli(), "batch", str(source), "--output-dir", str(output), "--format", "csv"], capture_output=True)
     assert result.returncode == 2
-    report = json.loads((output / "batch-report.json").read_text())
+    report = json.loads((output / "batch-report.json").read_text(encoding="utf-8"))
     assert report["succeeded"] == 1 and report["failed"] == 1
-    assert (output / "sample.xlsx.csv").read_text().startswith("unit,table,row,column,value")
+    assert (output / "sample.xlsx.csv").read_text(encoding="utf-8").startswith("unit,table,row,column,value")
     path = tmp_path / "result.md"
     subprocess.run([cli(), "parse", str(FIXTURES / "smoke.docx"), "--format", "markdown", "--output", str(path)], check=True)
     assert "繁體中文" in path.read_text(encoding="utf-8")
     assets = tmp_path / "assets"
     subprocess.run([cli(), "parse", str(FIXTURES / "pptx-image-link.pptx"), "--assets-dir", str(assets), "--output", str(tmp_path / "out.jsonl")], check=True)
-    manifest = json.loads((assets / "manifest.json").read_text())
+    manifest = json.loads((assets / "manifest.json").read_text(encoding="utf-8"))
     assert manifest and hashlib.sha256((assets / manifest[0]["file"]).read_bytes()).hexdigest() == manifest[0]["sha256"]
 
 
@@ -582,13 +582,13 @@ def test_unknown_word_content_warns():
 
 def test_corpus_gate_is_explicit(tmp_path):
     env = {**os.environ, "DOCUMA_OFFICE_CORPUS_DIR": str(tmp_path / "empty-corpus")}
-    result = subprocess.run([os.sys.executable, str(ROOT / "scripts" / "corpus.py"), "check", "--require-real-world"], capture_output=True, text=True, env=env)
+    result = subprocess.run([os.sys.executable, str(ROOT / "scripts" / "corpus.py"), "check", "--require-real-world"], capture_output=True, encoding="utf-8", env=env)
     assert result.returncode == 1 and "No authorized real-world" in result.stdout
 
 
 @pytest.mark.parametrize("value", ["[]", '{"limits":[]}', '{"limits":{"max_cells":0}}'])
 def test_cli_strict_json_options(value):
-    result = subprocess.run([cli(), "parse", str(FIXTURES / "smoke.docx"), "--options-json", value], capture_output=True, text=True)
+    result = subprocess.run([cli(), "parse", str(FIXTURES / "smoke.docx"), "--options-json", value], capture_output=True, encoding="utf-8")
     assert result.returncode == 2 and "INVALID_OPTIONS" in result.stderr
     assert result.stdout == ""
 
@@ -641,6 +641,6 @@ def test_no_private_corpus_reports_skipped_in_public_ci(tmp_path):
     report = tmp_path / "report.json"
     command = [os.sys.executable, str(ROOT / "scripts" / "verify_real_world.py"), "--out", str(report)]
     subprocess.run(command, env=env, check=True, capture_output=True)
-    assert json.loads(report.read_text())["status"] == "SKIPPED"
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "SKIPPED"
     required = subprocess.run(command + ["--require-real-world"], env=env, capture_output=True)
     assert required.returncode == 1
