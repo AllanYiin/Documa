@@ -24,7 +24,10 @@ def artifact_receipt(path: Path, commit: str) -> dict:
     assert observed_sha == commit, f"Candidate SHA mismatch for {path.name}: {observed_sha}"
     digest = sha256(path)
     expected = (directory / "SHA256SUMS.txt").read_text(encoding="utf-8-sig").strip().split(maxsplit=1)
-    assert expected == [digest, path.name], f"Candidate artifact digest mismatch for {path.name}"
+    # GNU sha256sum prefixes binary-mode filenames with an asterisk.
+    assert expected in ([digest, path.name], [digest, "*" + path.name]), (
+        f"Candidate artifact digest mismatch for {path.name}"
+    )
     check = (directory / "pip-check.txt").read_text(encoding="utf-8-sig")
     assert "No broken requirements found" in check, f"pip check evidence missing for {path.name}"
     doctor = json.loads((directory / "doctor.json").read_text(encoding="utf-8-sig"))
