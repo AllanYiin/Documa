@@ -11,10 +11,14 @@ from pathlib import Path
 
 try:
     from .package_plugins import ZIPPED_PLUGINS, build_zip_bytes
-    from .verify_release_artifacts import REQUIRED_WHEEL_TAGS, release_version, require_assertions, verify
+    from .verify_release_artifacts import (
+        REQUIRED_WHEEL_TAGS, WHEEL_BUNDLE_PLATFORMS, release_version, require_assertions, verify,
+    )
 except ImportError:  # Direct script execution.
     from package_plugins import ZIPPED_PLUGINS, build_zip_bytes
-    from verify_release_artifacts import REQUIRED_WHEEL_TAGS, release_version, require_assertions, verify
+    from verify_release_artifacts import (
+        REQUIRED_WHEEL_TAGS, WHEEL_BUNDLE_PLATFORMS, release_version, require_assertions, verify,
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"codex-documa": "codex", "claude-code-documa": "claude-code", "hermes-documa": "hermes"}
@@ -107,7 +111,7 @@ def package(artifacts: Path, evidence: Path, output: Path) -> Path:
     copy(sdist, f"source/{sdist.name}")
     platforms = {}
     for wheel in wheels:
-        platform = "linux-arm64" if "aarch64" in wheel.name else "linux-x86_64" if "x86_64" in wheel.name else "windows-x86_64"
+        platform = WHEEL_BUNDLE_PLATFORMS[wheel.stem.rsplit("-", 1)[-1]]
         target = copy(wheel, f"runtime/{platform}/{wheel.name}")
         platforms.setdefault(platform, []).append(target)
     copy(ROOT / f"docs/documa/install-{version}.md", "INSTALL.md")

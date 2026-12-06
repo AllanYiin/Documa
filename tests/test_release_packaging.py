@@ -9,7 +9,7 @@ import pytest
 
 from scripts import verify_release_candidate as candidate_verification
 from scripts.package_release import bundle_zip, installed_evidence
-from scripts.verify_release_artifacts import REQUIRED_WHEEL_TAGS
+from scripts.verify_release_artifacts import REQUIRED_WHEEL_TAGS, verify_windows_binary
 from scripts.verify_release_candidate import artifact_receipt, make_sbom, verify_candidate
 
 
@@ -47,6 +47,43 @@ def test_bundle_has_only_selected_platform_and_verifiable_relative_paths(tmp_pat
 def test_release_candidate_rejects_an_incomplete_platform_matrix(tmp_path):
     (tmp_path / "documa-0.9.0-cp310-cp310-win_amd64.whl").touch()
     with pytest.raises(AssertionError, match="Incomplete wheel matrix"):
+        verify_candidate(tmp_path, "a" * 40)
+
+
+@pytest.mark.parametrize(("platform", "machine"), [("win_arm64", 0xAA64), ("win_amd64", 0x8664)])
+def test_windows_wheel_requires_the_matching_pe_machine(platform, machine):
+    native = bytearray(70)
+    native[:2] = b"MZ"
+    native[60:64] = (64).to_bytes(4, "little")
+    native[64:68] = b"PE\x00\x00"
+    native[68:70] = machine.to_bytes(2, "little")
+    data = bytes(native)
+    verify_windows_binary(data, platform, "_native.pyd")
+    other_platform = "win_amd64" if platform == "win_arm64" else "win_arm64"
+    with pytest.raises(AssertionError, match="Wrong PE machine"):
+        verify_windows_binary(data, other_platform, "_native.pyd")
+
+
+def test_release_candidate_accepts_windows_arm64_smoke_and_rejects_x64(tmp_path, monkeypatch):
+    for tag in REQUIRED_WHEEL_TAGS:
+        (tmp_path / f"documa-0.9.0-{tag}.whl").touch()
+    (tmp_path / "documa-0.9.0.tar.gz").touch()
+    windows_arm_machine = "ARM64"
+
+    def receipt(path, _commit):
+        installed = {"documa": "0.9.0"}
+        if path.suffix == ".whl":
+            _, _, abi, _, platform = path.stem.split("-")
+            machine = {"win_arm64": windows_arm_machine, "manylinux_2_28_aarch64": "aarch64"}.get(platform, "AMD64")
+            installed.update(python=f"3.{abi[3:]}.0", machine=machine)
+        return {"installed": installed}
+
+    monkeypatch.setattr(candidate_verification, "artifact_receipt", receipt)
+    monkeypatch.setattr(candidate_verification, "installed_evidence", lambda *_: None)
+    monkeypatch.setattr(candidate_verification, "verify", lambda *_: {"checks": []})
+    assert verify_candidate(tmp_path, "a" * 40)["status"] == "PASS"
+    windows_arm_machine = "AMD64"
+    with pytest.raises(AssertionError, match=r"Wrong architecture.*win_arm64"):
         verify_candidate(tmp_path, "a" * 40)
 
 

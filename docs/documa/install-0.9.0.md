@@ -2,18 +2,19 @@
 
 先選 runtime 的作業系統／CPU／Python ABI，再選宿主插件。插件不內嵌 Python runtime；四份 wrapper 都使用同一個 Documa 0.9.0。
 
-本頁說明 0.9.0 的環境與 bundle 選擇。可靠性改版的候選檔已完成本機實裝，正式放行待乾淨候選提交的必要檢查及分支規則證據。 [現況架構與介面](architecture-current.md) · [實作與驗收對照](../spec/reliability-p0-p2/implementation-evidence.md)
+GitHub 的 0.9.0 發行檔涵蓋 Windows x64、Linux x86_64 與 Linux ARM64。Windows ARM64 列在新增的候選矩陣，待原生安裝驗證。 [GitHub 發行頁](https://github.com/AllanYiin/Documa/releases/tag/v0.9.0) · [現況架構與介面](architecture-current.md) · [實作與驗收對照](../spec/reliability-p0-p2/implementation-evidence.md)
 
 ## Runtime
 
 | 目錄／bundle | 目標 |
 | --- | --- |
 | `runtime/windows-x86_64` | Windows x64，CPython 3.10 |
+| `runtime/windows-arm64` | Windows ARM64，原生 CPython 3.10／3.11／3.12，候選建置 |
 | `runtime/linux-x86_64` | Linux x86_64，CPython 3.10／3.11／3.12，glibc 2.28+ |
 | `runtime/linux-arm64` | Linux ARM64 / aarch64，CPython 3.10／3.11／3.12，glibc 2.28+ |
 | `source/documa-0.9.0.tar.gz` | 其他環境自行編譯；需要 Rust 1.88+、Python headers 與平台 linker，未等同預建驗證 |
 
-同架構目錄中的三個 Linux wheels 對應不同 Python ABI，由 pip 選取；不要安裝其他架構或重新命名 wheel。ARM64 安裝測試透過 QEMU 執行，並未宣稱實體 ARM 裝置驗證。Alpine/musl、macOS 與 Windows ARM64 沒有本次預建 wheel。
+同平台目錄若有多個 wheel，pip 依目前 Python 的 ABI 選取。既有 Linux ARM64 本機安裝證據來自 QEMU。Windows ARM64 候選的原生安裝證據由 `windows-11-arm` runner 產生。
 
 以 Linux ARM64 為例，在 bundle 解壓縮根目錄執行：
 
@@ -27,7 +28,15 @@ python -m documa.cli --version
 
 安裝後會看到 Documa 的版本與相依檢查結果。若有同版 repo checkout，可再執行 `python -m documa.cli doctor --project-root /path/to/Documa --no-benchmark`，讓 doctor 依該 checkout 核對專案文件和 fixture manifest。
 
-Windows 請選 `runtime/windows-x86_64`，以 CPython 3.10 執行 pip。需要套件索引下載一般 Python 相依套件；三個 Rust 模組與 LingXi 模型已內建，不需另裝 LingXi。OCR 是選用功能，未納入本次非 OCR 驗證。
+Windows x64 請使用 CPython 3.10 和 `runtime/windows-x86_64`。Windows ARM64 請使用原生 ARM64 Python 和 `runtime/windows-arm64`，可執行 `python -c "import platform; print(platform.machine())"` 確認架構。三個 Rust 模組與 LingXi 模型已內建。相依套件由套件索引解析。若索引缺少適用的 `tiktoken` 或 `PyYAML` wheel，pip 會嘗試從原始碼建置，其中 `tiktoken` 需要 Rust 與 MSVC。OCR 是選用功能。
+
+取得 Windows ARM64 候選 bundle 後，在解壓縮根目錄執行：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --find-links .\runtime\windows-arm64 "documa==0.9.0"
+.\.venv\Scripts\python.exe -m pip check
+```
 
 既有 Documa 的升級必須使用 guarded installer，先處理 MCP lifecycle。以下以 ARM64 CPython 3.10 為例；其他版本請指定實際交付的相符 wheel 檔名：
 

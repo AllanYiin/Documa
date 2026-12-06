@@ -18,7 +18,7 @@ ContextIR 將各領域資料投影成可組合的檢索與讀取介面。`documa
 
 ## 版本與支援
 
-Linux x86_64 與 ARM64 預建 wheel 對應 CPython 3.10、3.11、3.12 及 glibc 2.28 以上。Windows x64 預建 wheel 對應 CPython 3.10。Python 專案宣告和逐平台 wheel ABI 另列於下方。自行編譯所需的 Rust 與編譯環境見安裝文件。 [安裝與 wheel 選擇](install-0.9.0.md)
+Linux x86_64 與 ARM64 預建 wheel 對應 CPython 3.10、3.11、3.12 及 glibc 2.28 以上。Windows x64 預建 wheel 對應 CPython 3.10。Windows ARM64 的候選建置涵蓋 CPython 3.10、3.11、3.12，交付以原生 runner 的安裝結果為準。 [安裝與 wheel 選擇](install-0.9.0.md)
 
 ### 格式與 provider
 
@@ -66,10 +66,13 @@ python -m documa.cli tools --profile advanced
 - `cp310-cp310-manylinux_2_28_aarch64`
 - `cp310-cp310-manylinux_2_28_x86_64`
 - `cp310-cp310-win_amd64`
+- `cp310-cp310-win_arm64`
 - `cp311-cp311-manylinux_2_28_aarch64`
 - `cp311-cp311-manylinux_2_28_x86_64`
+- `cp311-cp311-win_arm64`
 - `cp312-cp312-manylinux_2_28_aarch64`
 - `cp312-cp312-manylinux_2_28_x86_64`
+- `cp312-cp312-win_arm64`
 
 ### CLI 指令
 

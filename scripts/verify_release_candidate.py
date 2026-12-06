@@ -24,7 +24,10 @@ def artifact_receipt(path: Path, commit: str) -> dict:
     assert observed_sha == commit, f"Candidate SHA mismatch for {path.name}: {observed_sha}"
     digest = sha256(path)
     expected = (directory / "SHA256SUMS.txt").read_text(encoding="utf-8-sig").strip().split(maxsplit=1)
-    assert expected == [digest, path.name], f"Candidate artifact digest mismatch for {path.name}"
+    # GNU sha256sum prefixes binary-mode filenames with an asterisk.
+    assert expected in ([digest, path.name], [digest, "*" + path.name]), (
+        f"Candidate artifact digest mismatch for {path.name}"
+    )
     check = (directory / "pip-check.txt").read_text(encoding="utf-8-sig")
     assert "No broken requirements found" in check, f"pip check evidence missing for {path.name}"
     doctor = json.loads((directory / "doctor.json").read_text(encoding="utf-8-sig"))
@@ -82,7 +85,7 @@ def verify_candidate(artifacts: Path, commit: str) -> dict:
         expected_python = f"{abi[2]}.{abi[3:]}."
         assert installed["python"].startswith(expected_python), f"Wrong Python ABI in smoke for {wheel.name}"
         machine = installed["machine"].lower()
-        expected_machine = {"aarch64", "arm64"} if platform.endswith("aarch64") else {"x86_64", "amd64"}
+        expected_machine = {"aarch64", "arm64"} if platform.endswith(("aarch64", "arm64")) else {"x86_64", "amd64"}
         assert machine in expected_machine, f"Wrong architecture in smoke for {wheel.name}"
         installed_evidence(wheel, installed)
         verified.append({**receipt, "archive_checks": verify(wheel, sdist)["checks"]})
