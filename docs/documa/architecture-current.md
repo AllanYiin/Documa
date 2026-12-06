@@ -33,6 +33,7 @@ Linux x86_64 與 ARM64 預建 wheel 對應 CPython 3.10、3.11、3.12 及 glibc 
 ## 參數、回應與錯誤
 
 - `filters` 可用於單文件和集合搜尋。條件套用在順位與分頁之前。續讀時帶回 `next_cursor`，並保留原查詢和條件。 [Metadata 與篩選](metadata-and-filtering.md)
+- 集合搜尋支援 `query_groups` 和命中欄位。 [查詢與引用片段](collection-retrievers.md)
 - `include_evidence_receipt` 可在文件讀取、引用與程式碼證據讀取取得來源、原文與索引摘要。回條使用 `fresh`、`stale`、`unknown`、`missing` 表示查核狀態。`documa_verify_evidence` 在 advanced／admin profile 逐筆驗證並彙整 claim。 [引用回條與重驗](code-graph.md)
 - `retriever` 選用宿主已核准的候選檢索器。未指定時使用 lexical 路徑。選用檢索器回退時，`retrieval` 會提供原因。 [檢索器設定](collection-retrievers.md)
 

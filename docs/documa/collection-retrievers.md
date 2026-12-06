@@ -15,6 +15,20 @@ documa read-blocks <document-id> --store-dir research/documa --id <block-id> --c
 
 每筆讀取各有自己的區塊 ID 與頁面資訊。比對原文後，才用它支持對應的結論。
 
+## 詞組查詢
+
+`query_groups` 接受巢狀陣列。各組內的字詞或相鄰詞組擇一命中，各組之間全部必須命中。同時傳入 `query` 時，其中的所有查詢單位也必須命中。回應的 `match_mode` 為 `all_groups`，每筆命中的 `matched_groups` 按輸入順序列出各組命中的變體及 FTS 欄位（`title`、`heading_path`、`preview`、`body`、`keywords`）。此模式使用既有集合索引，停用任一詞回退，並要求省略 `retriever`。
+
+以下 MCP 參數查詢 `("through via" OR "through hole vias") AND PCB`。CLI 將同一巢狀陣列傳給 `search-collection --query-groups-json`。
+
+```json
+{
+  "query_groups": [["through via", "through hole vias"], ["PCB"]],
+  "store_dir": "research/documa",
+  "limit": 3
+}
+```
+
 ## 登記候選檢索器
 
 已嵌入 Documa 的宿主可呼叫 `documa.search.retrievers.register_retriever(name, provider, external=..., allow_external_data=...)`。外部檢索器只有在宿主明確同意提供查詢及文件範圍時才可啟用，可用 `unregister_retriever(name)` 停用程序內的登記。

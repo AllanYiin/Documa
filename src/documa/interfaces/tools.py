@@ -2340,7 +2340,7 @@ def index_collection_tool(
 
 
 def search_collection_tool(
-    query: str,
+    query: str = "",
     store_dir: str = registry_store.DEFAULT_STORE_DIR,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
     limit: int = 20,
@@ -2354,6 +2354,7 @@ def search_collection_tool(
     cursor: str | None = None,
     retriever: str | None = None,
     allow_any_term: bool = True,
+    query_groups: Any = None,
 ) -> ToolPayload:
     collection_profile = response_profile.casefold()
     if collection_profile not in {"nav", "evidence"}:
@@ -2376,6 +2377,7 @@ def search_collection_tool(
         retriever=retriever,
         include_paging_state=filters is not None,
         allow_any_term=allow_any_term,
+        query_groups=query_groups,
     )
     fingerprint = payload.pop("paging_fingerprint", None)
     paging = (
@@ -2428,7 +2430,11 @@ def search_collection_tool(
                     "best_score": row["best_score"],
                     "best_snippet": row["top_snippet"],
                     "top_refs": [
-                        {"block_id": top["block_id"], "score": top["score"]}
+                        {
+                            "block_id": top["block_id"],
+                            "score": top["score"],
+                            **({"matched_groups": top["matched_groups"]} if "matched_groups" in top else {}),
+                        }
                         for top in row.get("top_blocks", [])
                     ],
                 }
@@ -2445,6 +2451,7 @@ def search_collection_tool(
                         "page_refs": row.get("page_refs"),
                         "score": row["score"],
                         "snippet": row.get("snippet"),
+                        "matched_groups": row.get("matched_groups"),
                     }
                 )
                 for row in results

@@ -401,6 +401,61 @@ class CollectionIndexTests(unittest.TestCase):
             self.assertEqual(phrase["result_count"], 1)
             self.assertEqual(phrase["results"][0]["registry_document_id"], "doc-phrase")
 
+    def test_required_query_groups_explain_fts_matches_and_bind_cursor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / ".documa"
+            _write_document(
+                store, "doc-exact", "ir-exact", "exact.md", "",
+                blocks=[
+                    {"id": "via", "title": "Through hole vias in PCB", "body": "The 貫通孔 is plated.", "keywords": ["through via"]},
+                    {"id": "other", "body": "PCB layers contain a through hole vias example."},
+                    {"id": "partial", "body": "The through hole vias are plated."},
+                    {"id": "nonadjacent", "body": "PCB holes go through the board and form vias."},
+                ],
+            )
+            registry_store.rebuild_index(store)
+            build_collection_index(store)
+            groups = [["through via", "through hole vias", "貫通孔"], ["PCB"]]
+            payload = search_collection(store, query_groups=groups)
+            self.assertEqual(payload["match_mode"], "all_groups")
+            hits = {row["block_id"]: row["matched_groups"] for row in payload["results"]}
+            self.assertEqual(hits, {
+                "via": [
+                    [
+                        {"variant": "through via", "fields": ["keywords"]},
+                        {"variant": "through hole vias", "fields": ["title", "heading_path"]},
+                        {"variant": "貫通孔", "fields": ["preview", "body"]},
+                    ],
+                    [{"variant": "PCB", "fields": ["title", "heading_path"]}],
+                ],
+                "other": [
+                    [{"variant": "through hole vias", "fields": ["preview", "body"]}],
+                    [{"variant": "PCB", "fields": ["preview", "body"]}],
+                ],
+            })
+            filters = {"block_type": ["paragraph"]}
+            first = search_collection(store, query_groups=groups, filters=filters, limit=1)
+            resumed = search_collection(
+                store, query_groups=groups, filters=filters, limit=1, cursor=first["next_cursor"]
+            )
+            self.assertNotEqual(first["results"][0]["block_id"], resumed["results"][0]["block_id"])
+            changed = search_collection(
+                store, query_groups=[["PCB"]], filters=filters, cursor=first["next_cursor"],
+            )
+            self.assertEqual(changed["code"], "SEARCH_CURSOR_INVALID")
+            self.assertEqual(search_collection(store, query_groups=[[]])["code"], "QUERY_GROUPS_INVALID")
+            self.assertEqual(search_collection(store, query_groups=[["PCB"], ["absent"]])["results"], [])
+            nav = call_documa_tool("documa_search_collection", {
+                "store_dir": str(store), "query_groups": groups, "group_by_document": True,
+            })["structuredContent"]
+            self.assertEqual(
+                {row["block_id"]: row["matched_groups"] for row in nav["results"][0]["top_refs"]}, hits
+            )
+            with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                code = main(["search-collection", "--store-dir", str(store), "--query-groups-json", json.dumps(groups)])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(stdout.getvalue())["result_count"], 2)
+
     def test_cjk_subphrase_queries_match_indexed_blocks(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / ".documa"

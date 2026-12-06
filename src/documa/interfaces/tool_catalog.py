@@ -1919,6 +1919,14 @@ INDEX_COLLECTION = ToolSpec(
 )
 
 
+_QUERY_GROUPS = {
+    "type": ["array", "null"], "minItems": 1, "maxItems": 8,
+    "description": "Literal phrase alternatives are OR-ed inside each group. All groups and any query terms must match.",
+    "items": {
+        "type": "array", "minItems": 1, "maxItems": 8,
+        "items": {"type": "string", "minLength": 1, "maxLength": 160},
+    },
+}
 SEARCH_COLLECTION = ToolSpec(
     name="documa_search_collection",
     title="Search local document collection",
@@ -1931,8 +1939,10 @@ SEARCH_COLLECTION = ToolSpec(
             "retriever": {"type": ["string", "null"], "description": "Opt in to a host-approved candidate retriever."},
             "query": {
                 "type": "string",
+                "default": "",
                 "description": "Terms are AND-ed; wrap adjacent words in double quotes for phrase matching.",
             },
+            "query_groups": _QUERY_GROUPS,
             "allow_any_term": {
                 "type": "boolean",
                 "default": True,
@@ -1966,7 +1976,6 @@ SEARCH_COLLECTION = ToolSpec(
                 "description": "Hard ceiling on the complete compact-serialized structured response. Default: an automatic 2000-token ceiling when a token counter is configured; pass 0 to disable.",
             },
         },
-        "required": ["query"],
     },
     output_schema={
         "type": "object",
@@ -2007,9 +2016,10 @@ SEARCH_COLLECTION = ToolSpec(
         "cursor",
         "retriever",
         "allow_any_term",
+        "query_groups",
     ),
     mcp_order=14,
-    typed_schema_fields=("filters", "allow_any_term"),
+    typed_schema_fields=("filters", "allow_any_term", "query_groups"),
     mcp_description="Search active registry documents through the local collection index.",
     cli_mapping=CliMapping(
         command="search-collection",
@@ -2020,6 +2030,11 @@ SEARCH_COLLECTION = ToolSpec(
                 "collection_id", ("--collection-id",), "Collection identifier."
             ),
             CliArgument("query", ("--query",), "Lexical query."),
+            CliArgument(
+                "query_groups", ("--query-groups-json",),
+                "JSON array of required groups of literal phrase alternatives.",
+                decode_json=True,
+            ),
             CliArgument(
                 "allow_any_term",
                 ("--no-any-term-fallback",),

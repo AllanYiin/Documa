@@ -447,6 +447,73 @@ def _fts_query_variants(query: str) -> tuple[str, str]:
     return " AND ".join(fts_units), " OR ".join(fts_units)
 
 
+def _parse_query_groups(groups: Any) -> list[dict[str, str]]:
+    """Compile literal phrase alternatives without accepting FTS operators."""
+    if not isinstance(groups, list) or not 1 <= len(groups) <= 8:
+        raise ValueError("Provide 1 to 8 query groups.")
+    parsed = []
+    for group in groups:
+        if not isinstance(group, list) or not 1 <= len(group) <= 8:
+            raise ValueError("Provide 1 to 8 phrase alternatives per query group.")
+        phrases = {}
+        for variant in group:
+            if not isinstance(variant, str) or len(variant) > 160:
+                raise ValueError("Query alternatives must be strings of at most 160 characters.")
+            phrase = _fts_phrase(variant)
+            if phrase is None:
+                raise ValueError("Each query alternative must contain searchable text.")
+            phrases.setdefault(phrase, variant)
+        parsed.append(phrases)
+    return parsed
+
+
+_MATCH_FIELDS = ("title", "heading_path", "preview", "body", "keywords")
+_MATCH_COLUMNS = ", ".join(
+    f"highlight(blocks_fts, {index}, '[', ']') <> {field}"
+    for index, field in enumerate(_MATCH_FIELDS, start=3)
+)
+
+
+def _explain_query_groups(
+    conn: sqlite3.Connection,
+    groups: list[dict[str, str]],
+    rows: list[sqlite3.Row],
+    results: list[dict[str, Any]],
+    *,
+    grouped: bool,
+) -> None:
+    """Use the same tokenizer and snapshot as the search to explain returned hits."""
+    row_ids = {(row["registry_document_id"], row["block_id"]): row["rowid"] for row in rows}
+    hits = {
+        row_ids[result["registry_document_id"], hit["block_id"]]: hit
+        for result in results
+        for hit in (result["top_blocks"] if grouped else [result])
+    }
+    if not hits:
+        return
+    placeholders = ", ".join("?" for _ in hits)
+    sql = (
+        f"SELECT rowid, {_MATCH_COLUMNS} FROM blocks_fts "
+        f"WHERE blocks_fts MATCH ? AND rowid IN ({placeholders})"
+    )
+    by_phrase = {
+        phrase: {
+            row[0]: [field for field, matched in zip(_MATCH_FIELDS, row[1:]) if matched]
+            for row in conn.execute(sql, (phrase, *hits))
+        }
+        for phrase in dict.fromkeys(phrase for group in groups for phrase in group)
+    }
+    for row_id, hit in hits.items():
+        hit["matched_groups"] = [
+            [
+                {"variant": variant, "fields": by_phrase[phrase][row_id]}
+                for phrase, variant in group.items()
+                if row_id in by_phrase[phrase]
+            ]
+            for group in groups
+        ]
+
+
 def _snippet(row: sqlite3.Row, units: list[str]) -> str:
     """Query-centered snippet: the first field containing a query unit wins.
 
@@ -887,6 +954,7 @@ def search_collection(
     *,
     include_paging_state: bool = False,
     allow_any_term: bool = True,
+    query_groups: list[list[str]] | None = None,
 ) -> ToolPayload:
     """Search the local collection index and return citation-ready block hits.
 
@@ -931,6 +999,17 @@ def search_collection(
             }
     units = _query_units(query)
     and_query, or_query = _fts_query_variants(query)
+    groups: list[dict[str, str]] = []
+    if query_groups is not None:
+        try:
+            groups = _parse_query_groups(query_groups)
+            if retriever is not None:
+                raise ValueError("A candidate retriever cannot be combined with required query groups.")
+        except ValueError as exc:
+            return {"status": "error", "code": "QUERY_GROUPS_INVALID", "message": str(exc)}
+        units.extend(variant for group in groups for variant in group.values())
+        required = ["(" + " OR ".join(group) + ")" for group in groups]
+        and_query = " AND ".join(filter(None, (and_query, *required)))
     if not and_query:
         return {
             "status": "ok",
@@ -979,9 +1058,10 @@ def search_collection(
         with _connect(store) as conn:
             _init_schema(conn)
             indexed = None
-            if predicate is not None or retriever is not None:
+            if predicate is not None or retriever is not None or groups:
                 if not conn.in_transaction:
                     conn.execute("BEGIN")
+            if predicate is not None or retriever is not None:
                 indexed = _collection_row(conn, collection_id)
             if predicate is not None:
                 if indexed is None:
@@ -1035,6 +1115,7 @@ def search_collection(
                         "group_by_document": group_by_document,
                         "per_document_limit": per_document_limit,
                         **({"allow_any_term": False} if not allow_any_term else {}),
+                        **({"query_groups": query_groups} if groups else {}),
                         **(
                             {
                                 "retriever": retriever,
@@ -1064,7 +1145,7 @@ def search_collection(
             # All query units are required first; fall back to any-unit matching
             # only when the strict query finds nothing, and say so in match_mode
             # so callers know precision was degraded.
-            match_mode = "all_terms"
+            match_mode = "all_groups" if groups else "all_terms"
             base_params = (
                 collection_id,
                 *scoped_ids,
@@ -1073,7 +1154,7 @@ def search_collection(
                 fetch_limit,
             )
             rows = conn.execute(match_sql, (and_query, *base_params)).fetchall()
-            if allow_any_term and not rows and or_query != and_query:
+            if not groups and allow_any_term and not rows and or_query != and_query:
                 match_mode = "any_term"
                 rows = conn.execute(match_sql, (or_query, *base_params)).fetchall()
             if (
@@ -1083,6 +1164,18 @@ def search_collection(
                     "The collection registry changed during the search. Restart without a cursor.",
                     code="SEARCH_CURSOR_INVALID",
                 )
+            payload = _collection_results(
+                rows, active_entries, units, collection_id=collection_id, limit=limit,
+                offset=offset, fetch_budget=fetch_budget, per_document_limit=per_document_limit,
+                group_by_document=group_by_document, fingerprint=fingerprint,
+                include_paging_state=include_paging_state, match_mode=match_mode,
+                external=external, diagnostics=diagnostics,
+            )
+            if groups:
+                _explain_query_groups(
+                    conn, groups, rows, payload["results"], grouped=group_by_document
+                )
+            return payload
     except SearchFilterError as exc:
         return {"status": "error", "code": exc.code, "message": str(exc)}
     except sqlite3.OperationalError as exc:
@@ -1101,6 +1194,23 @@ def search_collection(
             "message": str(exc),
         }
 
+def _collection_results(
+    rows: list[sqlite3.Row],
+    active_entries: dict[str, dict[str, Any]],
+    units: list[str],
+    *,
+    collection_id: str,
+    limit: int,
+    offset: int,
+    fetch_budget: int,
+    per_document_limit: int | None,
+    group_by_document: bool,
+    fingerprint: str | None,
+    include_paging_state: bool,
+    match_mode: str,
+    external: list[sqlite3.Row],
+    diagnostics: dict[str, Any] | None,
+) -> ToolPayload:
     if external:
         lexical = [
             row
