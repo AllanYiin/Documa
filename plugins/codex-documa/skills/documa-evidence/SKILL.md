@@ -64,7 +64,7 @@ Step 2: Route the query before reading bodies
 
 Step 3: Read and converge on evidence
 - Input: Candidate block ids, search response metadata, and the narrow evidence need.
-- Action: Execute each schema-valid `{tool, arguments}` entry in `recommended_next.actions[]` first. A leaf hit always recommends reading the core block before adjacent context.
+- Action: Start with the core blocks in `recommended_next.actions[]`. Group already selected blocks from the same document in one read when it avoids duplicate calls.
 - Neighbor rule: `needs_next=true` is a conditional follow-up signal, not permission to prefetch. Read the core block first; call `documa_source_window` only if the content is truncated or semantically unfinished afterward.
 - Batch rule: Use `documa_read_blocks` only for the smallest candidates that already passed the precision gate (usually 1-3), under one shared `total_max_tokens` budget.
 - Token controls: use the `continuation.start` cursor returned by `documa_read_block`; set `max_evidence_tokens` on search and `total_max_tokens` on batch read. Search responses are auto-capped (~2000 tokens) when a token counter is configured; override with `max_response_tokens` (0 disables). Request `response_profile=evidence` only when selection diagnostics are needed.
@@ -74,7 +74,7 @@ Step 3: Read and converge on evidence
 
 Step 4: Answer with evidence boundaries
 - Input: Read evidence blocks, user question, and any explicit constraints.
-- Action: Distinguish observed evidence from inference. Build final citations with `documa_cite_block` or `documa_render_citation`, and run `documa_verify_citations` before claiming citations were verified. State uncertainty or evidence gaps instead of overclaiming.
+- Action: Distinguish observed evidence from inference. Cite the source and page from the read result, or render a citation from its IR file. Run `documa_verify_citations` before claiming citation locations were verified. State uncertainty or evidence gaps instead of overclaiming.
 - Output: Concise document-grounded answer with citations and evidence/inference separation.
 - Validation: Do not invent block ids, page locators, or unsupported claims. Do not depend on parser-native objects.
 
@@ -121,6 +121,14 @@ User: "store 裡有十幾份合約，哪幾份提到違約金？把最相關兩�
 Output:
 Breadth first: `documa_search_collection` with `query="違約金"`, `group_by_document=true` — read the rollups' exact `hit_count` to name the documents. Then narrow: `documa_search_collection` with `document_ids=[top two doc- ids]`, `per_document_limit=2`. Read each hit via `documa_read_block` with `ir_path=document_id` + `block_id`, and cite with block ids plus page metadata. Do not loop `documa_search_blocks` per document.
 </examples>
+
+## Multi-question evidence delivery
+
+- When available, use `documa_search_collection_batch` for independent collection queries. Give each question its original ID, inspect its outcome independently, and use `read_refs` to combine reads from the same document. Use `query_groups` to search required concepts with alternative phrases. Check `matched_groups` for matches in the body.
+- When available, use `documa_verify_citation_fragments` to locate the raw quote inside a source block, check an exact table cell, or check whether a numbered formula has complete extraction. Preserve the table role (such as reference answer or model output). With `structure_uncertain` or `incomplete`, consult the page before citing a cell or equation.
+- Keep each question or subclaim independent. Start with one small search per question using terms for the entity and the requested relationship. Set `allow_any_term=false` for collection queries where that relationship is essential. After the first read, follow only real evidence gaps, beginning with `document_ids` when a relevant paper is already known.
+- Read the strongest candidates as soon as they arrive. Reuse verified text keyed by store, document and block id within the answer, and batch selected blocks from the same document. Pass the search's `store_dir` when reading or verifying registry ids. For missing local context, `documa_read_blocks` with `context_mode=related` follows caption links and adjacent siblings within a small token budget.
+- When a question or subclaim has a supporting passage, immediately send its numbered answer, short quote and source/page to the user if the host can show interim messages. Report ready questions in completion order. Assemble the final answer in the original order and mark remaining unsupported parts as unknown. For comparisons, require evidence that supports the actual relationship between the requested entities. Relevance and citation verification alone cannot establish that relationship.
 
 ## Hard Rules
 

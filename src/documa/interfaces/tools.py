@@ -9,6 +9,7 @@ import os
 import re
 from collections import OrderedDict
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from documa.adapters.base import ParseOptions
@@ -20,7 +21,14 @@ from documa.core import snippet_windows
 from documa.core.errors import DocumaError
 from documa.core.evidence import EvidenceReceipt
 from documa.core.block_scope import descendant_ids, is_ancestor, top_branch_id
-from documa.core.ir import DocumentBlockIR, DocumentBlockType, DocumentIR, to_plain_data
+from documa.core.ir import (
+    DocumentBlockIR,
+    DocumentBlockType,
+    DocumentIR,
+    RelationState,
+    RelationType,
+    to_plain_data,
+)
 from documa.core.reading import bounded_window, complete_unit_for_kind
 from documa.core.query import parse_query
 from documa.core.search_filters import (
@@ -39,7 +47,7 @@ from documa.pipeline import (
     ProvenanceLinkingStage,
     run_default_pipeline,
 )
-from documa.pipeline.block_tree import document_block_text
+from documa.pipeline.block_tree import block_text_by_id, document_block_text
 from documa.pipeline.document_processing import document_error_payload, parse_document, process_document
 from documa.pipeline.evidence import DocumentEvidence, observe_document_evidence
 from documa.pipeline.page_refs import document_page_ref_kind, ensure_page_citation_map, page_citation_metadata
@@ -101,20 +109,22 @@ def clear_document_cache() -> None:
     _DOCUMENT_CACHE.clear()
 
 
-def _resolve_document_path(path: str | Path) -> Path:
+def _resolve_document_path(
+    path: str | Path, store_dir: str | Path = registry_store.DEFAULT_STORE_DIR
+) -> Path:
     """Resolve a file path or ``doc-`` registry reference to an IR file path.
 
     Resolution rule: an existing file path always wins; otherwise a ``doc-``
-    prefixed reference is looked up in the local registry (``./.documa``).
+    prefixed reference is looked up in the requested local registry.
     """
     resolved = Path(path)
     if not resolved.exists():
         ref = str(path)
         if ref.startswith(registry_store.DOCUMENT_ID_PREFIX):
-            registry_path = registry_store.resolve_ir_path(registry_store.DEFAULT_STORE_DIR, ref)
+            registry_path = registry_store.resolve_ir_path(store_dir, ref)
             if registry_path is None or not registry_path.exists():
                 raise FileNotFoundError(
-                    f"DOCUMENT_ID_NOT_FOUND: no file at {ref!r} and no registry entry in ./{registry_store.DEFAULT_STORE_DIR}"
+                    f"DOCUMENT_ID_NOT_FOUND: no file at {ref!r} and no registry entry in {str(store_dir)!r}"
                 )
             resolved = registry_path
     return resolved
@@ -132,25 +142,29 @@ def _load_document_uncached(path: str | Path) -> DocumentIR:
 
 
 def _load_document_with_receipt(
-    ir_path: str, include_receipt: bool,
+    ir_path: str,
+    include_receipt: bool,
+    store_dir: str | Path = registry_store.DEFAULT_STORE_DIR,
 ) -> tuple[DocumentIR, DocumentEvidence | None]:
     if not include_receipt:
-        return load_document(ir_path), None
+        return load_document(ir_path, store_dir=store_dir), None
     supplied = Path(ir_path)
     entry = None
     reference = str(ir_path)
     if not supplied.exists() and reference.startswith(registry_store.DOCUMENT_ID_PREFIX):
-        entry = registry_store.get_entry(registry_store.DEFAULT_STORE_DIR, reference)
-    path = _resolve_document_path(ir_path)
-    if entry and path.resolve() != (Path(registry_store.DEFAULT_STORE_DIR) / entry["ir_path"]).resolve():
+        entry = registry_store.get_entry(store_dir, reference)
+    path = _resolve_document_path(ir_path, store_dir)
+    if entry and path.resolve() != (Path(store_dir) / entry["ir_path"]).resolve():
         entry = None
     document = _load_document_uncached(path)
     return document, observe_document_evidence(document, path, registry_entry=entry)
 
 
-def load_document(path: str | Path) -> DocumentIR:
+def load_document(
+    path: str | Path, *, store_dir: str | Path = registry_store.DEFAULT_STORE_DIR
+) -> DocumentIR:
     """Load an IR document from a file path or a registry document_id."""
-    resolved = _resolve_document_path(path)
+    resolved = _resolve_document_path(path, store_dir)
     stat = resolved.stat()
     cache_key = (str(resolved.resolve()), stat.st_mtime_ns, stat.st_size)
     cached = _DOCUMENT_CACHE.get(cache_key)
@@ -982,9 +996,11 @@ def list_blocks_tool(
     }
 
 
-def inspect_block_tool(ir_path: str, block_id: str) -> ToolPayload:
+def inspect_block_tool(
+    ir_path: str, block_id: str, store_dir: str = registry_store.DEFAULT_STORE_DIR
+) -> ToolPayload:
     try:
-        document = load_document(ir_path)
+        document = load_document(ir_path, store_dir=store_dir)
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
     _ensure_document_blocks(document)
@@ -1029,10 +1045,11 @@ def read_block_tool(
     max_tokens: int | None = None,
     start: int = 0,
     include_evidence_receipt: bool = False,
+    store_dir: str = registry_store.DEFAULT_STORE_DIR,
 ) -> ToolPayload:
     try:
         document, evidence = _load_document_with_receipt(
-            ir_path, include_evidence_receipt
+            ir_path, include_evidence_receipt, store_dir
         )
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
@@ -1057,6 +1074,7 @@ def _read_document_block(
     *,
     evidence: DocumentEvidence | None = None,
     count_full_response: bool = True,
+    text_by_id: dict[str, str] | None = None,
 ) -> ToolPayload:
     _ensure_document_blocks(document)
     page_citations = ensure_page_citation_map(document)
@@ -1082,11 +1100,12 @@ def _read_document_block(
     counter = token_counting.get_token_counter()
     if max_tokens is not None and counter is None:
         return _token_counter_unavailable_payload()
-    text = "\n\n".join(
-        document_block_text(document, item)
-        for item in selected
-        if document_block_text(document, item)
-    ).strip()
+    if text_by_id is None:
+        text_by_id = block_text_by_id(document)
+    contents = (
+        document_block_text(document, item, text_by_id=text_by_id) for item in selected
+    )
+    text = "\n\n".join(filter(None, contents)).strip()
     source_type = str(block.metadata.get("source_block_type") or "").casefold()
     kind = "table" if block.type == DocumentBlockType.TABLE else "paragraph"
     if source_type in {"code", "code_block"}:
@@ -1154,6 +1173,40 @@ def _read_document_block(
             }
 
 
+_RELATED_BLOCK_TYPES = {
+    DocumentBlockType.PARAGRAPH,
+    DocumentBlockType.TABLE,
+    DocumentBlockType.IMAGE,
+}
+
+
+def _caption_links(document: DocumentIR) -> dict[str, list[str]]:
+    """Project existing caption relations onto independently readable IR blocks."""
+    owners: dict[str, str] = {}
+    for block in document.document_blocks:
+        if block.type not in _RELATED_BLOCK_TYPES:
+            continue
+        for source_id in block.source_block_ids:
+            owners.setdefault(source_id, block.id)
+        image_ids = block.metadata.get("figure_image_ids")
+        if isinstance(image_ids, list):
+            for image_id in image_ids:
+                if isinstance(image_id, str):
+                    owners.setdefault(image_id, block.id)
+    links: dict[str, list[str]] = {}
+    for relation in document.relations:
+        if relation.type not in {RelationType.CAPTION_TO_TABLE, RelationType.CAPTION_TO_IMAGE}:
+            continue
+        if relation.state not in {RelationState.CONFIRMED, RelationState.INFERRED}:
+            continue
+        source = owners.get(relation.from_id)
+        target = owners.get(relation.to_id) if relation.to_id is not None else None
+        if source and target and source != target:
+            links.setdefault(source, []).append(target)
+            links.setdefault(target, []).append(source)
+    return links
+
+
 def read_blocks_tool(
     ir_path: str,
     block_ids: list[str] | str,
@@ -1161,6 +1214,7 @@ def read_blocks_tool(
     per_block_max_tokens: int | None = None,
     context_mode: str = "none",
     include_evidence_receipt: bool = False,
+    store_dir: str = registry_store.DEFAULT_STORE_DIR,
 ) -> ToolPayload:
     """Read several evidence blocks under one exact shared token budget."""
     if isinstance(block_ids, str):
@@ -1173,7 +1227,7 @@ def read_blocks_tool(
             "message": "Provide at least one block id.",
         }
     mode = context_mode.casefold()
-    if mode not in {"none", "auto", "neighbors", "children"}:
+    if mode not in {"none", "auto", "neighbors", "children", "related"}:
         return {
             "status": "error",
             "code": "INVALID_CONTEXT_MODE",
@@ -1184,19 +1238,25 @@ def read_blocks_tool(
         return _token_counter_unavailable_payload()
     try:
         document, evidence = _load_document_with_receipt(
-            ir_path, include_evidence_receipt
+            ir_path, include_evidence_receipt, store_dir
         )
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
     _ensure_document_blocks(document)
     by_id = _block_index(document)
     prefix = _block_id_prefix(document)
-    ordered, positions = _ordered_block_positions(document)
-    expanded: list[str] = []
+    ordered, positions = (
+        _ordered_block_positions(document)
+        if mode in {"auto", "neighbors", "related"}
+        else ([], {})
+    )
+    caption_links = _caption_links(document) if mode == "related" else {}
+    expanded: dict[str, None] = {}
+    context_ids: dict[str, None] = {}
 
     def add(candidate_id: str) -> None:
-        if candidate_id in by_id and candidate_id not in expanded:
-            expanded.append(candidate_id)
+        if candidate_id in by_id:
+            expanded.setdefault(candidate_id, None)
 
     for block_id in block_ids:
         block = by_id.get(_canonical_block_id(block_id, prefix, by_id))
@@ -1212,6 +1272,20 @@ def read_blocks_tool(
                 )
             return payload
         add(block.id)
+        if mode == "related":
+            neighbors = _block_neighbor_metadata(block, ordered, positions)
+            candidates = list(caption_links.get(block.id, []))
+            for neighbor_id in (neighbors["prev"], neighbors["next"]):
+                neighbor = by_id.get(neighbor_id)
+                if (
+                    neighbor is not None
+                    and block.parent_id is not None
+                    and neighbor.parent_id == block.parent_id
+                    and neighbor.type in _RELATED_BLOCK_TYPES
+                ):
+                    candidates.append(neighbor.id)
+            for candidate_id in list(dict.fromkeys(candidates))[:2]:
+                context_ids.setdefault(candidate_id, None)
         use_children = mode == "children" or (
             mode == "auto" and block.type == DocumentBlockType.SECTION
         )
@@ -1221,8 +1295,12 @@ def read_blocks_tool(
         )
         if use_children:
             pending = list(block.child_ids)
+            visited = {block.id}
             while pending:
                 child_id = pending.pop(0)
+                if child_id in visited:
+                    continue
+                visited.add(child_id)
                 add(child_id)
                 child = by_id.get(child_id)
                 if child is not None:
@@ -1234,6 +1312,8 @@ def read_blocks_tool(
             if neighbors["next"]:
                 add(neighbors["next"])
 
+    expanded.update(context_ids)
+    text_by_id = block_text_by_id(document)
     budget = max(1, int(total_max_tokens))
     remaining = budget
     items: list[dict[str, Any]] = []
@@ -1243,16 +1323,13 @@ def read_blocks_tool(
         block_limit = remaining
         if per_block_max_tokens is not None:
             block_limit = min(block_limit, max(1, int(per_block_max_tokens)))
-        item = (
-            _read_document_block(
-                document,
-                block_id,
-                max_tokens=block_limit,
-                evidence=evidence,
-                count_full_response=False,
-            )
-            if evidence
-            else read_block_tool(ir_path, block_id, max_tokens=block_limit)
+        item = _read_document_block(
+            document,
+            block_id,
+            max_tokens=block_limit,
+            evidence=evidence,
+            count_full_response=False,
+            text_by_id=text_by_id,
         )
         if item.get("status") != "ok":
             return item
@@ -2102,9 +2179,11 @@ def doctor_tool(
     return payload
 
 
-def _load_document_or_error(ir_path: str) -> DocumentIR | ToolPayload:
+def _load_document_or_error(
+    ir_path: str, store_dir: str | Path = registry_store.DEFAULT_STORE_DIR
+) -> DocumentIR | ToolPayload:
     try:
-        document = load_document(ir_path)
+        document = load_document(ir_path, store_dir=store_dir)
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {
             "status": "error",
@@ -2198,13 +2277,27 @@ def source_window_tool(
     return citation.source_window(document, block_id, before=before, after=after)
 
 
-def verify_citations_tool(ir_path: str, block_ids: list[str] | str) -> ToolPayload:
+def verify_citations_tool(
+    ir_path: str, block_ids: list[str] | str, store_dir: str = registry_store.DEFAULT_STORE_DIR
+) -> ToolPayload:
     if isinstance(block_ids, str):
         block_ids = [part.strip() for part in block_ids.split(",") if part.strip()]
-    document = _load_document_or_error(ir_path)
+    document = _load_document_or_error(ir_path, store_dir)
     if isinstance(document, dict):
         return document
     return citation.verify_citations(document, block_ids)
+
+
+def verify_citation_fragments_tool(
+    ir_path: str, checks: Any, store_dir: str = registry_store.DEFAULT_STORE_DIR
+) -> ToolPayload:
+    """Check several exact excerpts, table cells, or formula locators in one IR."""
+    from documa.interfaces.citation_fragments import check_fragments
+
+    document = _load_document_or_error(ir_path, store_dir)
+    if isinstance(document, dict):
+        return document
+    return check_fragments(document, checks)
 
 
 def verify_evidence_tool(items: list[dict[str, Any]]) -> ToolPayload:
@@ -2260,7 +2353,7 @@ def index_collection_tool(
 
 
 def search_collection_tool(
-    query: str,
+    query: str = "",
     store_dir: str = registry_store.DEFAULT_STORE_DIR,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
     limit: int = 20,
@@ -2273,6 +2366,8 @@ def search_collection_tool(
     filters: dict[str, Any] | None = None,
     cursor: str | None = None,
     retriever: str | None = None,
+    allow_any_term: bool = True,
+    query_groups: Any = None,
 ) -> ToolPayload:
     collection_profile = response_profile.casefold()
     if collection_profile not in {"nav", "evidence"}:
@@ -2294,6 +2389,8 @@ def search_collection_tool(
         cursor=cursor,
         retriever=retriever,
         include_paging_state=filters is not None,
+        allow_any_term=allow_any_term,
+        query_groups=query_groups,
     )
     fingerprint = payload.pop("paging_fingerprint", None)
     paging = (
@@ -2346,7 +2443,11 @@ def search_collection_tool(
                     "best_score": row["best_score"],
                     "best_snippet": row["top_snippet"],
                     "top_refs": [
-                        {"block_id": top["block_id"], "score": top["score"]}
+                        {
+                            "block_id": top["block_id"],
+                            "score": top["score"],
+                            **({"matched_groups": top["matched_groups"]} if "matched_groups" in top else {}),
+                        }
                         for top in row.get("top_blocks", [])
                     ],
                 }
@@ -2363,11 +2464,15 @@ def search_collection_tool(
                         "page_refs": row.get("page_refs"),
                         "score": row["score"],
                         "snippet": row.get("snippet"),
+                        "matched_groups": row.get("matched_groups"),
                     }
                 )
                 for row in results
             ]
     if recommended is not None:
+        if store_dir != registry_store.DEFAULT_STORE_DIR:
+            for action in recommended["actions"]:
+                action["arguments"]["store_dir"] = store_dir
         payload["recommended_next"] = recommended
     auto_budget = (
         max_response_tokens is None and token_counting.get_token_counter() is not None
@@ -2389,6 +2494,77 @@ def search_collection_tool(
         if group_by_document:
             payload["document_count"] = payload["result_count"]
     return payload
+
+
+def search_collection_batch_tool(
+    questions: Any,
+    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
+    limit: int = 3,
+    document_ids: list[str] | None = None,
+) -> ToolPayload:
+    """Run bounded, independently identified lexical searches with shared read refs."""
+    if not isinstance(questions, list) or not 1 <= len(questions) <= 20:
+        return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Provide 1 to 20 questions."}
+    if type(limit) is not int or not 1 <= limit <= 5:
+        return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Limit must be between 1 and 5 per question."}
+    seen: set[str] = set()
+    for question in questions:
+        if (
+            not isinstance(question, dict)
+            or question.keys() - {"question_id", "query", "query_groups"}
+            or not isinstance(question.get("question_id"), str)
+            or not 0 < len(question["question_id"].strip()) <= 80
+            or not isinstance(question.get("query", ""), str)
+            or len(question.get("query", "")) > 512
+            or question["question_id"].strip() in seen
+        ):
+            return {
+                "status": "error", "code": "BATCH_QUESTIONS_INVALID",
+                "message": "Provide distinct question_id values and query strings of at most 512 characters.",
+            }
+        seen.add(question["question_id"].strip())
+
+    started = perf_counter()
+    items = []
+    read_refs: dict[str, dict[str, None]] = {}
+    for question in questions:
+        query = question.get("query", "")
+        groups = question.get("query_groups")
+        began = perf_counter()
+        if not query.strip() and groups is None:
+            result = {"status": "error", "code": "QUESTION_QUERY_REQUIRED", "message": "Provide query or query_groups."}
+        else:
+            result = search_collection_tool(
+                query, store_dir=store_dir, collection_id=collection_id, limit=limit,
+                document_ids=document_ids, allow_any_term=False, query_groups=groups,
+                max_response_tokens=0,
+            )
+        finished = perf_counter()
+        candidates = result.get("results", [])
+        item = {
+            "question_id": question["question_id"],
+            "status": ("hits" if candidates else "no_hits") if result["status"] == "ok" else "error",
+            "search_ms": round((finished - began) * 1000, 3),
+            "completed_ms": round((finished - started) * 1000, 3),
+            "candidates": candidates,
+        }
+        for key in ("match_mode", "has_more", "code", "message"):
+            if key in result:
+                item[key] = result[key]
+        items.append(item)
+        for row in candidates:
+            read_refs.setdefault(row["document_id"], {})[row["block_id"]] = None
+
+    return {
+        "status": "ok",
+        "items": items,
+        "read_refs": [
+            {"ir_path": document_id, "block_ids": list(blocks), "store_dir": store_dir}
+            for document_id, blocks in read_refs.items()
+        ],
+        "elapsed_ms": round((perf_counter() - started) * 1000, 3),
+    }
 
 
 def list_documents_tool(store_dir: str = registry_store.DEFAULT_STORE_DIR) -> ToolPayload:

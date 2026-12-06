@@ -17,12 +17,16 @@ from documa.interfaces import token_counting
 from documa.interfaces.tools import (
     cite_block_tool,
     cite_chunk_tool,
+    index_collection_tool,
     ingest_document_tool,
     list_blocks_tool,
     process_document_tool,
     read_block_tool,
     read_blocks_tool,
     render_citation_tool,
+    search_collection_tool,
+    verify_citations_tool,
+    verify_evidence_tool,
 )
 
 
@@ -357,3 +361,36 @@ def test_registered_document_receipt_uses_the_registered_source_and_id(
     assert receipt["source_id"] == document_id
     assert receipt["verification_state"] == "fresh"
     assert receipt["source_digest"] == sha256_digest(source.read_bytes())
+
+
+def test_collection_read_and_verify_keep_the_explicit_registry(tmp_path, capsys):
+    counter = token_counting.get_token_counter()
+    if counter is None:
+        pytest.skip("real token counter unavailable")
+    source = tmp_path / "registered.md"
+    source.write_text("# Registered\n\nEvidence from the registered source.\n", encoding="utf-8")
+    store = str(tmp_path / "custom-store")
+    ingest = ingest_document_tool(str(source), store_dir=store, keyword_provider="ngram")
+    document_id = ingest["document_id"]
+    assert index_collection_tool(store)["status"] == "ok"
+    search = search_collection_tool('"registered source"', store_dir=store)
+    action = search["recommended_next"]["actions"][0]
+    arguments = action["arguments"]
+    assert arguments["store_dir"] == store
+    assert arguments["ir_path"] == document_id
+
+    result = call_documa_tool(action["tool"], {
+        **arguments, "include_evidence_receipt": True,
+    })["structuredContent"]
+    assert result["content"] == "Evidence from the registered source."
+    receipt = result["evidence_receipt"]
+    assert receipt["source_id"] == document_id
+    assert receipt["verification_state"] == "fresh"
+    block_ids = [arguments["block_id"]]
+    assert verify_citations_tool(document_id, block_ids, store_dir=store)["overall_valid"]
+    assert verify_evidence_tool([
+        {"claim_id": "registered", "refs": [{"receipt": receipt, "store_dir": store}]},
+    ])["items"][0]["evidence_state"] == "valid"
+
+    assert main(["read-blocks", document_id, "--store-dir", store, "--id", block_ids[0]]) == 0
+    assert json.loads(capsys.readouterr().out)["results"][0]["content"] == result["content"]

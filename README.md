@@ -92,7 +92,7 @@ python -m pip check
 python -m documa.cli --version
 ```
 
-既有交付包含 Windows x64 cp310、Linux x86_64／ARM64 cp310–cp312；平台限制、套件校驗與目錄配置見 [0.9.0 安裝文件](docs/documa/install-0.9.0.md)。一般 Python 依賴仍由 pip 安裝，完全離線時須另備 dependency wheelhouse。本文不假設指定版本已發布至 PyPI。
+既有交付包含 Windows x64 cp310、Linux x86_64／ARM64 cp310–cp312。Windows ARM64 cp310–cp312 已加入候選建置矩陣。一般 Python 相依套件由 pip 安裝，離線安裝需使用相符平台的 wheelhouse。 [0.9.0 安裝文件](docs/documa/install-0.9.0.md)
 
 ### 升級已有環境
 

@@ -85,7 +85,7 @@ def verify_candidate(artifacts: Path, commit: str) -> dict:
         expected_python = f"{abi[2]}.{abi[3:]}."
         assert installed["python"].startswith(expected_python), f"Wrong Python ABI in smoke for {wheel.name}"
         machine = installed["machine"].lower()
-        expected_machine = {"aarch64", "arm64"} if platform.endswith("aarch64") else {"x86_64", "amd64"}
+        expected_machine = {"aarch64", "arm64"} if platform.endswith(("aarch64", "arm64")) else {"x86_64", "amd64"}
         assert machine in expected_machine, f"Wrong architecture in smoke for {wheel.name}"
         installed_evidence(wheel, installed)
         verified.append({**receipt, "archive_checks": verify(wheel, sdist)["checks"]})

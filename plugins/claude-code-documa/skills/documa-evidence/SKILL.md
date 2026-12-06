@@ -34,7 +34,7 @@ Single documents enter via `documa_process` (produces IR + blocks). Document set
 
 ## Converge on evidence
 
-1. Execute `recommended_next.actions[]` first — each item is a schema-valid `{tool, arguments}` call with the required ids already filled in.
+1. Start with the core blocks in `recommended_next.actions[]`. Group already selected blocks from the same document in one read when it avoids duplicate calls.
 2. Read the core hit before any neighbor even when `needs_next=true`; that flag is a conditional follow-up signal. Only if the core content is truncated or semantically unfinished, use `documa_source_window`, then `documa_block_xref` or section browsing.
 3. Batch-read only the smallest candidates that passed the precision gate (usually 1-3) under one shared budget. For independent themes, allow one bounded initial search each; do not rerun the same theme without a read unless it returned zero or low precision.
 4. Interpret response signals instead of guessing: `match_mode: "any_term"` means precision degraded — tighten terms or quote phrases; `total_matches`/`has_more` mean page with `offset`, never widen `limit` blindly; a hint suggesting `group_by_document` means the flat list is the wrong shape.
@@ -52,6 +52,14 @@ Single documents enter via `documa_process` (produces IR + blocks). Document set
 - Looping `documa_search_blocks` per document when `documa_search_collection` answers the breadth question in one call.
 - Treating search snippets or section sketches as final evidence — they are navigation only.
 
+## Multi-question evidence delivery
+
+- When available, use `documa_search_collection_batch` for independent collection queries. Give each question its original ID, inspect its outcome independently, and use `read_refs` to combine reads from the same document. Use `query_groups` to search required concepts with alternative phrases. Check `matched_groups` for matches in the body.
+- When available, use `documa_verify_citation_fragments` to locate the raw quote inside a source block, check an exact table cell, or check whether a numbered formula has complete extraction. Preserve the table role (such as reference answer or model output). With `structure_uncertain` or `incomplete`, consult the page before citing a cell or equation.
+- Keep each question or subclaim independent. Start with one small search per question using terms for the entity and the requested relationship. Set `allow_any_term=false` for collection queries where that relationship is essential. After the first read, follow only real evidence gaps, beginning with `document_ids` when a relevant paper is already known.
+- Read the strongest candidates as soon as they arrive. Reuse verified text keyed by store, document and block id within the answer, and batch selected blocks from the same document. Pass the search's `store_dir` when reading or verifying registry ids. For missing local context, `documa_read_blocks` with `context_mode=related` follows caption links and adjacent siblings within a small token budget.
+- When a question or subclaim has a supporting passage, immediately send its numbered answer, short quote and source/page to the user if the host can show interim messages. Report ready questions in completion order. Assemble the final answer in the original order and mark remaining unsupported parts as unknown. For comparisons, require evidence that supports the actual relationship between the requested entities. Relevance and citation verification alone cannot establish that relationship.
+
 ## Close out with evidence boundaries
 
-Distinguish observed evidence from inference. Build citations with `documa_cite_block`/`documa_render_citation`, and run `documa_verify_citations` before claiming citations were verified. Never invent block ids, page locators, or source metadata. Do not silently replace original text with normalized text. Do not depend on parser-native objects.
+Distinguish observed evidence from inference. Cite the source and page from the read result, or render a citation from its IR file. Run `documa_verify_citations` before claiming citation locations were verified. Never invent block ids, page locators, or source metadata. Preserve original text and use the parser-neutral IR.

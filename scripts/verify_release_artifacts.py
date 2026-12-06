@@ -13,7 +13,16 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+WHEEL_BUNDLE_PLATFORMS = {
+    "manylinux_2_28_aarch64": "linux-arm64",
+    "manylinux_2_28_x86_64": "linux-x86_64",
+    "win_amd64": "windows-x86_64",
+    "win_arm64": "windows-arm64",
+}
+WINDOWS_PE_MACHINES = {"win_amd64": 0x8664, "win_arm64": 0xAA64}
 REQUIRED_WHEEL_TAGS = {"cp310-cp310-win_amd64"} | {
+    f"{abi}-{abi}-win_arm64" for abi in ("cp310", "cp311", "cp312")
+} | {
     f"{abi}-{abi}-manylinux_2_28_{arch}"
     for abi in ("cp310", "cp311", "cp312")
     for arch in ("x86_64", "aarch64")
@@ -30,9 +39,18 @@ def release_version() -> str:
     return re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]
 
 
+def verify_windows_binary(data: bytes, platform: str, member: str) -> None:
+    pe_offset = int.from_bytes(data[60:64], "little")
+    assert data[:2] == b"MZ" and 64 <= pe_offset <= len(data) - 6, member
+    assert data[pe_offset:pe_offset + 4] == b"PE\x00\x00", member
+    machine = int.from_bytes(data[pe_offset + 4:pe_offset + 6], "little")
+    assert machine == WINDOWS_PE_MACHINES[platform], f"Wrong PE machine {machine:#06x} for {member} ({platform})"
+
+
 def verify(wheel: Path, sdist: Path) -> dict:
     require_assertions()
     version = release_version()
+    platform = wheel.stem.rsplit("-", 1)[-1]
     vendor = json.loads((ROOT / "native/lingxi/VENDOR.json").read_text(encoding="utf-8"))
     checks = []
     with zipfile.ZipFile(wheel) as archive:
@@ -43,18 +61,23 @@ def verify(wheel: Path, sdist: Path) -> dict:
         assert not any("lingxi" in item.lower() for item in metadata.get_all("Requires-Dist", []))
         assert not any(name.startswith("lingxi/") for name in names)
         checks.append("private_namespace_without_public_lingxi_dependency")
+        if platform in WINDOWS_PE_MACHINES:
+            wheel_metadata_path = metadata_path.removesuffix("METADATA") + "WHEEL"
+            wheel_metadata = BytesParser().parsebytes(archive.read(wheel_metadata_path))
+            tag = wheel.stem.removeprefix(f"documa-{version}-")
+            assert wheel_metadata.get_all("Tag") == [tag], f"Windows wheel metadata tag mismatch: {wheel.name}"
+            checks.append("windows_wheel_metadata_matches_filename")
         for prefix in ("documa/_vendor/lingxi/_core", "rust_pdf/_native", "rust_office/_core"):
             native, = [name for name in names if name.startswith(prefix) and name.endswith((".pyd", ".so"))]
             data = archive.read(native)
-            if "aarch64" in wheel.name or "x86_64" in wheel.name:
+            if platform in {"manylinux_2_28_aarch64", "manylinux_2_28_x86_64"}:
                 assert data[:5] == b"\x7fELF\x02", native
                 assert data[5] == 1, "Only little-endian ELF is supported"
                 machine = int.from_bytes(data[18:20], "little")
-                assert machine == (183 if "aarch64" in wheel.name else 62), native
-            elif "win_amd64" in wheel.name:
-                assert data[:2] == b"MZ", native
-                pe = int.from_bytes(data[60:64], "little")
-                assert data[pe:pe + 6] == b"PE\x00\x00\x64\x86", native
+                assert machine == (183 if platform.endswith("aarch64") else 62), native
+            elif platform in WINDOWS_PE_MACHINES:
+                assert native.endswith(".pyd"), native
+                verify_windows_binary(data, platform, native)
             else:
                 raise AssertionError(f"Unvalidated release architecture: {wheel.name}")
         checks.append("three_native_extensions")

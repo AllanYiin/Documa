@@ -253,6 +253,7 @@ VERIFY_CITATIONS = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "block_ids": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["ir_path", "block_ids"],
@@ -269,8 +270,85 @@ VERIFY_CITATIONS = ToolSpec(
     annotations={"readOnlyHint": True},
     handler_name="verify_citations_tool",
     profiles=_EVIDENCE_PROFILES,
-    mcp_description="Verify that cited block ids exist and their excerpts match source text.",
+    mcp_description="Check that cited block ids exist and carry a page reference.",
     mcp_order=20,
+)
+
+
+_FRAGMENT_COMMON = {
+    "block_id": {"type": "string", "minLength": 1, "maxLength": 300},
+    "source_block_id": {"type": ["string", "null"], "minLength": 1, "maxLength": 300},
+    "quote": {"type": ["string", "null"], "minLength": 1, "maxLength": 600},
+}
+_FRAGMENT_SELECTORS = {
+    "text": (
+        {
+            "quote": {**_FRAGMENT_COMMON["quote"], "type": "string"},
+            "start_char": {"type": ["integer", "null"], "minimum": 0},
+            "end_char": {"type": ["integer", "null"], "minimum": 1},
+        },
+        ["quote"],
+    ),
+    "table_cell": (
+        {axis: {"type": "integer", "minimum": 1} for axis in ("row", "column")},
+        ["row", "column"],
+    ),
+    "formula": (
+        {"formula_number": {"type": "string", "minLength": 1, "maxLength": 24}},
+        ["formula_number"],
+    ),
+}
+VERIFY_CITATION_FRAGMENTS = ToolSpec(
+    name="documa_verify_citation_fragments",
+    title="Verify exact citation fragments",
+    description=(
+        "Locate raw text in a source block, verify a quoted table cell using 1-based row and column, "
+        "or check the extraction status of a numbered formula. Offsets are zero-based Unicode "
+        "code points with an exclusive end. Each result reports its state and available location."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
+            "checks": {
+                "type": "array", "minItems": 1, "maxItems": 30,
+                "items": {
+                    "anyOf": [
+                        {
+                            "type": "object", "additionalProperties": False,
+                            "properties": {"kind": {"const": kind}, **_FRAGMENT_COMMON, **properties},
+                            "required": ["kind", "block_id", *required],
+                        }
+                        for kind, (properties, required) in _FRAGMENT_SELECTORS.items()
+                    ],
+                },
+            },
+        },
+        "required": ["ir_path", "checks"],
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"}, "items": {"type": "array"}, "elapsed_ms": {"type": "number"},
+        },
+        "required": ["status"],
+    },
+    annotations={"readOnlyHint": True},
+    handler_name="verify_citation_fragments_tool",
+    profiles=_EVIDENCE_PROFILES,
+    mcp_order=37,
+    typed_schema_fields=("checks",),
+    cli_mapping=CliMapping(
+        command="verify-citation-fragments",
+        help="Check exact text fragments, table cells, and formula locators.",
+        arguments=(
+            CliArgument("ir_path", help="IR JSON path or registry document id."),
+            CliArgument("checks", ("--checks-json",), "JSON array of fragment checks.", decode_json=True),
+            CliArgument("store_dir", ("--store-dir",)),
+        ),
+        order=13,
+    ),
 )
 
 
@@ -1047,8 +1125,9 @@ LIST_BLOCKS = ToolSpec(
 
 
 _BLOCK_REFERENCE_ARGUMENTS = (
-    CliArgument("ir_path", help="Path to documa.ir.json."),
+    CliArgument("ir_path", help="Path to documa.ir.json or a registry document id."),
     CliArgument("block_id", ("--id",), "Document block id."),
+    CliArgument("store_dir", ("--store-dir",), "Registry directory for document ids."),
 )
 
 
@@ -1058,7 +1137,11 @@ INSPECT_BLOCK = ToolSpec(
     description="Return metadata for a single document block without expanding all body text.",
     input_schema={
         "type": "object",
-        "properties": {"ir_path": {"type": "string"}, "block_id": {"type": "string"}},
+        "properties": {
+            "ir_path": {"type": "string"},
+            "block_id": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
+        },
         "required": ["ir_path", "block_id"],
     },
     output_schema={"type": "object", "properties": {"status": {"type": "string"}}},
@@ -1085,6 +1168,7 @@ READ_BLOCK = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_id": {"type": "string"},
             "include_children": {"type": "boolean", "default": False},
@@ -1157,14 +1241,16 @@ READ_BLOCKS = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
             "total_max_tokens": {"type": "integer", "minimum": 1, "default": 800},
             "per_block_max_tokens": {"type": ["integer", "null"], "minimum": 1},
             "context_mode": {
                 "type": "string",
-                "enum": ["none", "auto", "neighbors", "children"],
+                "enum": ["none", "auto", "neighbors", "children", "related"],
                 "default": "none",
+                "description": "related reads requested blocks first, then up to two caption-linked blocks or adjacent siblings per requested block.",
             },
         },
         "required": ["ir_path", "block_ids"],
@@ -1183,13 +1269,15 @@ READ_BLOCKS = ToolSpec(
     handler_name="read_blocks_tool",
     profiles=frozenset({"agent", "advanced", "admin"}),
     mcp_annotations=(("block_ids", list[str]),),
+    typed_schema_fields=("context_mode",),
     mcp_order=10,
     mcp_description="Batch-read evidence blocks under one exact shared token budget.",
     cli_mapping=CliMapping(
         command="read-blocks",
         help="Batch-read evidence blocks under one token budget.",
         arguments=(
-            CliArgument("ir_path", help="Path to documa.ir.json."),
+            CliArgument("ir_path", help="Path to documa.ir.json or a registry document id."),
+            CliArgument("store_dir", ("--store-dir",), "Registry directory for document ids."),
             CliArgument(
                 "block_ids",
                 ("--id",),
@@ -1908,6 +1996,14 @@ INDEX_COLLECTION = ToolSpec(
 )
 
 
+_QUERY_GROUPS = {
+    "type": ["array", "null"], "minItems": 1, "maxItems": 8,
+    "description": "Literal phrase alternatives are OR-ed inside each group. All groups and any query terms must match.",
+    "items": {
+        "type": "array", "minItems": 1, "maxItems": 8,
+        "items": {"type": "string", "minLength": 1, "maxLength": 160},
+    },
+}
 SEARCH_COLLECTION = ToolSpec(
     name="documa_search_collection",
     title="Search local document collection",
@@ -1920,7 +2016,14 @@ SEARCH_COLLECTION = ToolSpec(
             "retriever": {"type": ["string", "null"], "description": "Opt in to a host-approved candidate retriever."},
             "query": {
                 "type": "string",
-                "description": "Terms are AND-ed; wrap adjacent words in double quotes for phrase matching. Falls back to any-term matching (match_mode=any_term) when nothing matches all terms.",
+                "default": "",
+                "description": "Terms are AND-ed; wrap adjacent words in double quotes for phrase matching.",
+            },
+            "query_groups": _QUERY_GROUPS,
+            "allow_any_term": {
+                "type": "boolean",
+                "default": True,
+                "description": "Allow the lexical any-term fallback (match_mode=any_term) when nothing matches all terms. An explicitly selected retriever still supplies its own candidates.",
             },
             "store_dir": {"type": "string", "default": ".documa"},
             "collection_id": {"type": "string", "default": "default"},
@@ -1950,7 +2053,6 @@ SEARCH_COLLECTION = ToolSpec(
                 "description": "Hard ceiling on the complete compact-serialized structured response. Default: an automatic 2000-token ceiling when a token counter is configured; pass 0 to disable.",
             },
         },
-        "required": ["query"],
     },
     output_schema={
         "type": "object",
@@ -1990,9 +2092,11 @@ SEARCH_COLLECTION = ToolSpec(
         "filters",
         "cursor",
         "retriever",
+        "allow_any_term",
+        "query_groups",
     ),
     mcp_order=14,
-    typed_schema_fields=("filters",),
+    typed_schema_fields=("filters", "allow_any_term", "query_groups"),
     mcp_description="Search active registry documents through the local collection index.",
     cli_mapping=CliMapping(
         command="search-collection",
@@ -2003,6 +2107,17 @@ SEARCH_COLLECTION = ToolSpec(
                 "collection_id", ("--collection-id",), "Collection identifier."
             ),
             CliArgument("query", ("--query",), "Lexical query."),
+            CliArgument(
+                "query_groups", ("--query-groups-json",),
+                "JSON array of required groups of literal phrase alternatives.",
+                decode_json=True,
+            ),
+            CliArgument(
+                "allow_any_term",
+                ("--no-any-term-fallback",),
+                "Skip the lexical any-term fallback.",
+                options={"action": "store_false"},
+            ),
             CliArgument("limit", ("--limit",), "Maximum result count."),
             CliArgument("offset", ("--offset",), "Skip this many results (paging)."),
             CliArgument(
@@ -2034,6 +2149,63 @@ SEARCH_COLLECTION = ToolSpec(
         ),
         before="block-demo",
         order=12,
+    ),
+)
+
+
+SEARCH_COLLECTION_BATCH = ToolSpec(
+    name="documa_search_collection_batch",
+    title="Search a collection for multiple questions",
+    description=(
+        "Search 1–20 questions in input order with strict lexical matching. Returns "
+        "per-question outcomes and timing, plus deduplicated read_blocks arguments."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array", "minItems": 1, "maxItems": 20,
+                "items": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {
+                        "question_id": {"type": "string", "minLength": 1, "maxLength": 80},
+                        "query": {"type": "string", "maxLength": 512},
+                        "query_groups": _QUERY_GROUPS,
+                    },
+                    "required": ["question_id"],
+                },
+            },
+            "store_dir": {"type": "string", "default": ".documa"},
+            "collection_id": {"type": "string", "default": "default"},
+            "limit": {"type": "integer", "default": 3, "minimum": 1, "maximum": 5},
+            "document_ids": SEARCH_COLLECTION.input_schema["properties"]["document_ids"],
+        },
+        "required": ["questions"],
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"}, "items": {"type": "array"},
+            "read_refs": {"type": "array"}, "elapsed_ms": {"type": "number"},
+        },
+        "required": ["status"],
+    },
+    annotations={"readOnlyHint": True},
+    handler_name="search_collection_batch_tool",
+    profiles=_EVIDENCE_PROFILES,
+    mcp_order=38,
+    typed_schema_fields=("questions",),
+    cli_mapping=CliMapping(
+        command="search-collection-batch",
+        help="Search several questions against a local collection.",
+        arguments=(
+            CliArgument("questions", ("--questions-json",), "JSON array of questions.", decode_json=True),
+            CliArgument("store_dir", ("--store-dir",)),
+            CliArgument("collection_id", ("--collection-id",)),
+            CliArgument("limit", ("--limit",)),
+            CliArgument("document_ids", ("--document-id",), options={"action": "append"}),
+        ),
+        order=14,
     ),
 )
 
@@ -2814,12 +2986,14 @@ TOOL_SPECS = (
     RENDER_CITATION,
     SOURCE_WINDOW,
     VERIFY_CITATIONS,
+    VERIFY_CITATION_FRAGMENTS,
     VERIFY_EVIDENCE,
     INGEST,
     LIST_DOCUMENTS,
     INSPECT_STORE,
     INDEX_COLLECTION,
     SEARCH_COLLECTION,
+    SEARCH_COLLECTION_BATCH,
     VALIDATE_IR,
     LOAD_SKILL,
     READ_SKILL_RESOURCE,

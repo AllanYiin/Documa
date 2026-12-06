@@ -5,6 +5,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from documa.cli import main
 from documa.core.ir import (
@@ -14,12 +15,16 @@ from documa.core.ir import (
     DocumentBlockType,
     DocumentIR,
     PageIR,
+    RelationIR,
+    RelationState,
+    RelationType,
     TableIR,
     TextContent,
     to_plain_data,
 )
 from documa.exporters import BlockJsonExporter
 from documa.interfaces import call_documa_tool
+from documa.interfaces import token_counting, tools
 from documa.pipeline import BlockKeywordExtractionStage, BlockTreeBuildingStage, ChunkingStage, PipelineContext
 
 
@@ -273,6 +278,52 @@ class Stage10BlockReadingTests(unittest.TestCase):
             self.assertEqual(listed["structuredContent"]["blocks"][-1]["page_refs"], [12])
             self.assertEqual(read["structuredContent"]["page"], "PDF p.12 (printed p.6)")
             self.assertEqual(read["structuredContent"]["page_ref_kind"], "physical_page_number_1_based")
+
+    def test_related_batch_reads_seeds_first_and_only_follows_direct_context(self):
+        if token_counting.get_token_counter() is None:
+            self.skipTest("real token counter unavailable")
+        specs = [
+            ("outside", "other", "Unrelated paragraph"),
+            ("caption", "page", "Table 1. Measured impedance"),
+            ("sibling", "page", "Adjacent explanation"),
+            ("other-seed", "other", "Independent evidence"),
+            ("table", "page", "Measured value 40 ohms"),
+            ("rejected", "other", "Unrelated table"),
+        ]
+        sources = []
+        blocks = []
+        for order, (identity, parent, text) in enumerate(specs):
+            sources.append(block(f"raw-{identity}", text, order_index=order))
+            blocks.append(DocumentBlockIR(
+                id=identity,
+                type=DocumentBlockType.TABLE if identity in {"table", "rejected"} else DocumentBlockType.PARAGRAPH,
+                parent_id=parent, order_index=order, page_refs=[1],
+                source_block_ids=[f"raw-{identity}"],
+            ))
+        document = DocumentIR(
+            id="related-doc", source_name="related.pdf",
+            pages=[PageIR(id="p1", page_number=1, width=400, height=500, blocks=sources)],
+            document_blocks=blocks,
+            relations=[
+                RelationIR("link", RelationType.CAPTION_TO_TABLE, "raw-caption", "raw-table"),
+                RelationIR("rejected", RelationType.CAPTION_TO_TABLE, "raw-caption",
+                           "raw-rejected", state=RelationState.REJECTED),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            ir = Path(tmp) / "documa.ir.json"
+            ir.write_text(json.dumps(to_plain_data(document)), encoding="utf-8")
+            with mock.patch.object(tools, "block_text_by_id", wraps=tools.block_text_by_id) as index:
+                result = tools.read_blocks_tool(
+                    str(ir), ["caption", "other-seed", "caption"], context_mode="related",
+                )
+                index.assert_called_once()
+            self.assertEqual(
+                [item["block_id"] for item in result["results"]],
+                ["caption", "other-seed", "table", "sibling"],
+            )
+            self.assertEqual(result["results"][2]["content"], "Measured value 40 ohms")
+            self.assertEqual(result["results"][2]["page_refs"], [1])
 
     def test_search_blocks_uses_body_snippets_without_returning_full_body(self):
         doc = DocumentIR(

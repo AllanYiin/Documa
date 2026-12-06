@@ -4,7 +4,7 @@ This directory vendors the Rust sources that are compiled into the
 `documa` Python distribution:
 
 - `pdf/`: `rust-pdf-parser` 0.2.0 core and Python binding.
-- `office/`: `rust-office-parser` 0.1.0 core, format crates, Python binding,
+- `office/`: `rust-office-parser` 0.2.0 core, format crates, Python binding,
   CLI, deterministic fixtures, and the `office-layout-v1` contract.
 - `lingxi/`: rust-Lingxi 0.4.5 core and Python binding, built privately as
   `documa._vendor.lingxi._core`. The three approved model binaries live in
@@ -15,7 +15,12 @@ This directory vendors the Rust sources that are compiled into the
   model hash before producing metadata or artifacts. Optional sentiment data,
   external corpora, and training artifacts are not included.
 
-They remain separate Cargo workspaces because their release versions, PyO3 ABI
+[`src/rust_pdf`](../src/rust_pdf) and [`src/rust_office`](../src/rust_office)
+contain the Python APIs shipped by Documa. Documa compiles `rust_pdf._native`
+from [`pdf/bindings/python`](pdf/bindings/python) and `rust_office._core` from
+[`office/crates/office-py`](office/crates/office-py).
+
+The parsers remain separate Cargo workspaces because their release versions, PyO3 ABI
 choices, and format semantics differ. Documa unifies them at
 `documa.adapters.native_binding`, which validates identity, required calls,
 capabilities, and the JSON native-error envelope before either format adapter
