@@ -2287,6 +2287,18 @@ def verify_citations_tool(
     return citation.verify_citations(document, block_ids)
 
 
+def verify_citation_fragments_tool(
+    ir_path: str, checks: Any, store_dir: str = registry_store.DEFAULT_STORE_DIR
+) -> ToolPayload:
+    """Check several exact excerpts, table cells, or formula locators in one IR."""
+    from documa.interfaces.citation_fragments import check_fragments
+
+    document = _load_document_or_error(ir_path, store_dir)
+    if isinstance(document, dict):
+        return document
+    return check_fragments(document, checks)
+
+
 def verify_evidence_tool(items: list[dict[str, Any]]) -> ToolPayload:
     """Revalidate evidence references and receipts across several claims."""
     from documa.interfaces.evidence_verification import verify_evidence

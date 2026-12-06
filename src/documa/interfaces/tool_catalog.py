@@ -270,8 +270,85 @@ VERIFY_CITATIONS = ToolSpec(
     annotations={"readOnlyHint": True},
     handler_name="verify_citations_tool",
     profiles=_EVIDENCE_PROFILES,
-    mcp_description="Verify that cited block ids exist and their excerpts match source text.",
+    mcp_description="Check that cited block ids exist and carry a page reference.",
     mcp_order=20,
+)
+
+
+_FRAGMENT_COMMON = {
+    "block_id": {"type": "string", "minLength": 1, "maxLength": 300},
+    "source_block_id": {"type": ["string", "null"], "minLength": 1, "maxLength": 300},
+    "quote": {"type": ["string", "null"], "minLength": 1, "maxLength": 600},
+}
+_FRAGMENT_SELECTORS = {
+    "text": (
+        {
+            "quote": {**_FRAGMENT_COMMON["quote"], "type": "string"},
+            "start_char": {"type": ["integer", "null"], "minimum": 0},
+            "end_char": {"type": ["integer", "null"], "minimum": 1},
+        },
+        ["quote"],
+    ),
+    "table_cell": (
+        {axis: {"type": "integer", "minimum": 1} for axis in ("row", "column")},
+        ["row", "column"],
+    ),
+    "formula": (
+        {"formula_number": {"type": "string", "minLength": 1, "maxLength": 24}},
+        ["formula_number"],
+    ),
+}
+VERIFY_CITATION_FRAGMENTS = ToolSpec(
+    name="documa_verify_citation_fragments",
+    title="Verify exact citation fragments",
+    description=(
+        "Locate raw text in a source block, verify a quoted table cell using 1-based row and column, "
+        "or check the extraction status of a numbered formula. Offsets are zero-based Unicode "
+        "code points with an exclusive end. Each result reports its state and available location."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
+            "checks": {
+                "type": "array", "minItems": 1, "maxItems": 30,
+                "items": {
+                    "anyOf": [
+                        {
+                            "type": "object", "additionalProperties": False,
+                            "properties": {"kind": {"const": kind}, **_FRAGMENT_COMMON, **properties},
+                            "required": ["kind", "block_id", *required],
+                        }
+                        for kind, (properties, required) in _FRAGMENT_SELECTORS.items()
+                    ],
+                },
+            },
+        },
+        "required": ["ir_path", "checks"],
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"}, "items": {"type": "array"}, "elapsed_ms": {"type": "number"},
+        },
+        "required": ["status"],
+    },
+    annotations={"readOnlyHint": True},
+    handler_name="verify_citation_fragments_tool",
+    profiles=_EVIDENCE_PROFILES,
+    mcp_order=37,
+    typed_schema_fields=("checks",),
+    cli_mapping=CliMapping(
+        command="verify-citation-fragments",
+        help="Check exact text fragments, table cells, and formula locators.",
+        arguments=(
+            CliArgument("ir_path", help="IR JSON path or registry document id."),
+            CliArgument("checks", ("--checks-json",), "JSON array of fragment checks.", decode_json=True),
+            CliArgument("store_dir", ("--store-dir",)),
+        ),
+        order=13,
+    ),
 )
 
 
@@ -2852,6 +2929,7 @@ TOOL_SPECS = (
     RENDER_CITATION,
     SOURCE_WINDOW,
     VERIFY_CITATIONS,
+    VERIFY_CITATION_FRAGMENTS,
     VERIFY_EVIDENCE,
     INGEST,
     LIST_DOCUMENTS,

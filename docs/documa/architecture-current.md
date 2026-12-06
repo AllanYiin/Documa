@@ -33,7 +33,7 @@ Linux x86_64 與 ARM64 預建 wheel 對應 CPython 3.10、3.11、3.12 及 glibc 
 ## 參數、回應與錯誤
 
 - `filters` 可用於單文件和集合搜尋。條件套用在順位與分頁之前。續讀時帶回 `next_cursor`，並保留原查詢和條件。 [Metadata 與篩選](metadata-and-filtering.md)
-- 集合搜尋支援 `query_groups` 和命中欄位。 [查詢與引用片段](collection-retrievers.md)
+- 集合搜尋支援 `query_groups` 和命中欄位。引文、儲存格及公式定位可用 `documa_verify_citation_fragments` 核對。 [查詢與引用片段](collection-retrievers.md)
 - `include_evidence_receipt` 可在文件讀取、引用與程式碼證據讀取取得來源、原文與索引摘要。回條使用 `fresh`、`stale`、`unknown`、`missing` 表示查核狀態。`documa_verify_evidence` 在 advanced／admin profile 逐筆驗證並彙整 claim。 [引用回條與重驗](code-graph.md)
 - `retriever` 選用宿主已核准的候選檢索器。未指定時使用 lexical 路徑。選用檢索器回退時，`retrieval` 會提供原因。 [檢索器設定](collection-retrievers.md)
 
@@ -77,7 +77,7 @@ python -m documa.cli tools --profile advanced
 
 ### CLI 指令
 
-`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `parse`, `process`, `read-blocks`, `search-blocks`, `search-collection`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `source-window`, `summarize`, `tools`, `validate-ir`, `view`
+`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `parse`, `process`, `read-blocks`, `search-blocks`, `search-collection`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `source-window`, `summarize`, `tools`, `validate-ir`, `verify-citation-fragments`, `view`
 
 ### 工具與 profile
 
@@ -104,6 +104,7 @@ python -m documa.cli tools --profile advanced
 | `documa_render_citation` | `render_citation_tool` | — | 發布 | agent, advanced, admin |
 | `documa_source_window` | `source_window_tool` | `source-window` | 發布 | agent, advanced, admin |
 | `documa_verify_citations` | `verify_citations_tool` | — | 發布 | agent, advanced, admin |
+| `documa_verify_citation_fragments` | `verify_citation_fragments_tool` | `verify-citation-fragments` | 發布 | agent, advanced, admin |
 | `documa_verify_evidence` | `verify_evidence_tool` | — | 發布 | advanced, admin |
 | `documa_ingest` | `ingest_document_tool` | `ingest` | 發布 | agent, advanced, admin |
 | `documa_list_documents` | `list_documents_tool` | `list-documents` | 發布 | agent, advanced, admin |

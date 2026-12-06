@@ -29,6 +29,16 @@ documa read-blocks <document-id> --store-dir research/documa --id <block-id> --c
 }
 ```
 
+## 核對引用片段
+
+`documa_verify_citation_fragments` 可在一次讀取同一份 IR 後檢查多個短引文。CLI 對應 `verify-citation-fragments <ir-or-document-id> --checks-json`。每項檢查回傳獨立狀態、可取得的實體區塊與頁面資訊。
+
+- `text` 使用 `block_id` 與原樣的 `quote`。`locator` 的區塊內偏移按零起算的 Unicode code point 計算，結尾為開區間。可提供 `source_block_id` 縮小含多個實體來源的文件區塊，再以 `start_char`、`end_char` 指定位置。
+- `table_cell` 使用 `row` 和 `column` 指定從 1 起算的抽取座標。加入 `quote` 以精確核對該儲存格。只有座標時，回傳 `located`、最多 600 字元的 `cell_preview` 及 `truncated`。若可用的 PyMuPDF 背景文字與儲存格有落差，回傳 `structure_uncertain`，並指出短引文是否出現在背景文字。
+- `formula` 使用不帶括號的 `formula_number`。若只定位到號碼，回傳 `incomplete`。有結構化公式標記時，工具可核對標記為完整的單一來源區塊，並在指定 `quote` 時查核其原文。保留同一來源頁面供人工核對公式。
+
+`verified` 表示指定字串與該定位的 IR 文字吻合。用它支持主張前，仍須人工或由宿主核對上下文、表格欄位的角色及公式條件。
+
 ## 登記候選檢索器
 
 已嵌入 Documa 的宿主可呼叫 `documa.search.retrievers.register_retriever(name, provider, external=..., allow_external_data=...)`。外部檢索器只有在宿主明確同意提供查詢及文件範圍時才可啟用，可用 `unregister_retriever(name)` 停用程序內的登記。
