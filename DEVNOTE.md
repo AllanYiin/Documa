@@ -2,163 +2,72 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-01T10:41+08:00
+最後更新：2026-12-07T03:14+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
 
-依 Codex /prompts:devloop 依序完成 Documa P0／P1／P2 Stage 0–9 的本機實作和驗收。基底 9d6e411；推送、分支規則套用及發布各自需要授權。
+依 PCB 研究回放改進 Documa 的集合詞組查詢、引文定位和多題批次。Windows ARM64 候選工作沿用原授權範圍。
 
 ### 目前進度
 
-Stage 0–9 的本機實作、規格與驗收已完成。40 個 Python／function-calling 工具採 ToolSpec，MCP 按既有 transport 差異與 profile 發布。已交付引用回條與批次重驗、metadata 篩選、adapter 登錄、授權分區快取、Code Graph v2 及混合檢索。Collection 實跑 1k／10k／100k，p95 1.407／4.776／35.451 ms，增量抽樣與全量結果一致。
+Documa 工作樹已加入 P0 詞組查詢與引文片段查核，以及 P1 帶題號的批次查詢。Python、MCP、CLI、文件及四宿主技能同步。
 
-Linux 3.10／3.11／3.12 各 865 PASS、14 SKIP、71 subtests。最低與最高相依組各三個，變更行 89.09%、核心分支 90.83%。29 個穩定品質指標連續三次一致；自動 provider 觀察組 12 PASS、5 FAIL、1 SKIP。七組候選實裝、獨立 sdist 離線編譯與實裝、八份 SBOM 均通過。
+GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條。官方資產包含 Windows x64 cp310、Linux x86_64／ARM64 cp310–cp312、sdist 與宿主插件。
 
-Stage 9 現況架構、逐項證據與安裝指引已交付。README 與 reference audit 各 100/100；13 個文件及閘門測試通過，並在重建後的已安裝 runtime 核對版本、doctor、解析、搜尋、讀取與引用。正式放行須有乾淨候選 SHA 的遠端必要檢查與分支規則證據，目前未放行。
+本機從官方 sdist（SHA-256 b7213049cca3ae6b5e706b3d520489456b62e18922b94549e4caad49e20c1e67）交叉建出三個 win_arm64 wheel，涵蓋 CPython 3.10／3.11／3.12，位於 dist/windows-arm64。已比對原生 PE、wheel metadata、Python/Rust 來源、模型與雜湊。離線 wheelhouse 內含缺少的原生與純 Python 相依。候選工作流程新增 windows-11-arm 的三種 Python ABI，整合 wheel 矩陣、回條與 bundle 路徑。
 
-可靠性改版已提交並推送至 origin/main（2c7ddab）。本機 0.9.0 封裝候選保留在 E:\Documa-stage8-26d11837b2744a4cb50d199d17847143\candidate.Xtb6tl。
-
-GitHub CI 46559974425 已在 2c7ddab 通過。Documa main 已追蹤兩套 Rust parser 發行來源，候選 sdist 已核對收錄。兩個本機獨立 parser 目錄尚無 Git metadata。現有本機 v0.9.0 指向 12e4614，GitHub 尚無同名 tag。
+交接 checkpoint 記錄上輪 Windows CLI、Codex、Claude Code、Hermes、HarnessDiff 與 SkillNow 的 0.9.0 更新。另有已驗證的本機 cp313-win_amd64 wheel。上輪依使用者指示停在 OpenClaw 與 RAGCourse 待處理狀態。
 
 ### 下一步
 
-先確認 0.9.0 的正式發行 SHA 及本機舊 tag 用途，再依選定 SHA 驗證遠端候選、補齊 OpenClaw 0.9.0 與平台 bundle。獨立 Rust 專案的備份或發布另依授權處理。
+取得執行更新後 workflow 的授權後，在 Windows ARM64 runner 逐版取得已安裝 wheel smoke、pip check、doctor 和回條，再依放行結果決定 GitHub Release 資產。
 
 ### DECISIONS
 
-- 維持 Documa 文件理解套件定位、既有公開 Python／CLI／MCP／function calling 和文件原文。DocumentIR 維持 parser-neutral，SkillIR、ContextIR 及圖譜各保留授權範圍。來源與可重建衍生索引分離，共用契約按實際需要抽出。
-- 本次規格沿用現有七組預建 wheel。Python 語言版本支援和原生 wheel 平台要分開驗證。公開規則和實際發行另循授權。
-- 公開搜尋回應保留短 ID、來源導航與預算；MCP stdio 是單份 compact JSON，direct tool 呼叫既有 envelope 相容。Collection 讀取鍵為 document_id + block_id。任何新 receipt 計入完整回應預算。
-- PDF 保留 Rust-first auto、明確 pymupdf 回退和既有 OCR、renderer 界線。原生座標保留 layout_unrotated_top_left；Office 結構位置不冒充 PDF 頁碼，auto 回退沿既有能力 allowlist。Office 暴露 auto/rust/python。
-- LingXi 摘要是可重建的逐句來源投影，保留 raw／normalized 和 Unicode code-point offset。Rust LingXi schema v2 byte spans 由 adapter 驗證。keyword_provider=ngram 是相容回退。Provider 或 tokenizer 變更需重建衍生索引。
-- Dynamic Skill Loader 維持顯式 roots、獨立 SkillIR 與衍生索引、真實 tokenizer 預算。來源指令原文保留，必要 supporting resources 用讀取動作取得。原生掃描重疊只許逐 root opt-in。安裝升級使用 python -m documa.install 的既有守門流程。
-- CI 對 CPython 3.12 強制 85% 變更行／90% 核心分支。release gate 只接受同 SHA 的乾淨 required coverage 與遠端 required-check 證據。本機 working-tree receipts 可檢核相同 sdist，獨立留存。
-- Stage 2 保留各 transport 原有的曝光差異、CLI 旗標與序列化。MCP 各 profile 依 ToolSpec 註冊並保留順序；CLI-only 指令留在 CLI。寫入工具從既有 import 轉接共用原子 UTF-8 writer。
-- 本機讀取的回條雜湊完整原始引用；續讀位置維持既有游標。獨立 IR 按輸出目錄的上層範圍重驗，已登錄 ID 只在登錄與 IR 摘要相符時重驗其已授權來源。遠端讀取不發出網路請求。
-- Stage 4 讀取實體 PDF 頁碼，Office／Markdown 結構位置不算頁碼。只採 IR 已記錄的來源語言、信心和 OCR 來源；原始 enum low、medium、high 規範為 0、0.5、1，未知不比對。Strict schema 的選用子欄位可用 null 表示省略。
-- DOCUMA_SOURCE_ADAPTERS 須由宿主啟用精確 distribution 和 entry point。遠端快取只在有持久輸出、啟用模式和可信範圍時運作；Drive 帳號授權與已實測的版本綁重驗，HTTP 條件只送已核對的同一最終 URL。
-- Code Graph v2 在既有 SQLite 交易同步凍結來源與參照雜湊，v1 可唯讀或在同步時遷移。復原只接受同 workspace 版本及雜湊吻合的備份。批次文件重驗要比對不同解析產物時可指定 current_ir_path；歷史快照未能核對回 unknown。
-- Stage 7 選用 retriever 只取得 query 和已授權的 scope，候選的文字及引用由 Documa 原 IR 提供。規模基準以 256 個固定中英文 IR 模板配置成實際 registry 和 SQLite 文件數，量測 collection 索引與搜尋；模板 sidecar 共享，PDF 原始解析不計入 collection ingest。
-- 穩定品質採固定 PyMuPDF／ngram 政策、鎖定來源和標註 SHA-256，並各驗證 PDF en／zh-Hant、雙語 Markdown、DOCX zh-Hant 的引用與搜尋。完整 auto provider 仍觀察。候選輪檔使用同一 sdist 的 Python 內容與雜湊相同的已驗證原生件；另從 sdist 獨立離線編譯及安裝。
-- README 和歷史架構入口連到現況資料。安裝 bundle 用 pip check 與 CLI version 驗證 runtime；需要 doctor 核對專案時，指定同版 repo checkout。
+- 以 query_groups 表示組內 OR、組間 AND，沿用 FTS5 並在同一查詢快照從索引欄位取得實際命中。
+- 引文查核保留 IR 原文字元位置和抽取表格座標。公式只擷取到編號時回傳 incomplete，保留頁碼可供回看。
+- Windows ARM64 新增 CPython 3.10–3.12，沿用既有 Linux 發行 ABI 範圍與 Documa 0.9.0 套件宣告。
+- 候選 verifier 核對三個 Windows ARM64 DLL 的 PE Machine 0xAA64、wheel tag 與同 ABI／架構的安裝證據；bundle 路徑為 runtime/windows-arm64。
+- 沿用既有 ToolSpec、parser-neutral IR、原始文字保全、Rust-first PDF 與 PyMuPDF 回退。各 runtime ABI 分開驗收。
+- 沿用乾淨同 SHA 的 required CI／品質／分支規則發行守門。Windows ARM64 本機檔來源為已發布的同版 sdist。
 
 ### LANDMINES
 
-- 歷史 Actions 和現在工作樹測試依賴不同。最新品質 benchmark 仍 exit 1。本機 wheel 建於提交之前，依原始碼封包摘要辨識。
-- Rust PDF 完整跨樣本品質仍不能由真人小樣本或 readiness 成績替代。保留既有 PyMuPDF 替代路徑。Code Graph pytest 暫存避免 build/ 等被排除目錄。
-- 安裝測試使用隔離環境，避免系統 Python 與 build/lib 原生模組遮蔽。Windows venv 轉接程序 PID 與執行端可能不同；pytest registry locking 曾偶發 PermissionError；關掉 plugin autoload 時顯式載入 snapshot fixtures。
-- 共用 Python 的強制 pip 重裝可能改變其他依賴。先用來源環境或隔離安裝檔，保留已知模型與原生模組雜湊。支援平台的歷史輪檔不涵蓋此次 HEAD。
-- ARM64 在本機模擬執行，使用任務專用 Docker volume documa-devloop-arm64-native-cache。3.10／3.11／3.12 均已安裝、核對原生模組且通過 smoke。
-- Stage 1 本機七組候選屬於共同 sdist 的工作樹快照；後續正式發布須從放行的同 SHA 重新驗證。
-- Linux 覆蓋 Documa、Office、PDF 三個 pytest 測試目錄。Office 使用原本的 native/office Python 搜尋路徑；把 Linux snapshot 放在 pytest 路徑最前方，以免讀入 Windows 原生模組。
-- 目前遠端驗收使用本機 HTTP 和 Drive 假服務；未對實際第三方帳號作存取或發布。舊 Windows 原始碼環境沒有原生 binding 的略過項目，最終原生 overlay 使用與 Stage 1 候選雜湊相同的三個模組驗證。
-- E 槽專用候選目錄是本機工作檔，Windows／x86 實裝沿用隔離環境的既有相依；ARM64 以既有固定 wheelhouse 斷網實裝。完整本機 matrix 不代表 GitHub 已取得乾淨 SHA 或已套用分支保護。
-- 現有 wheel 以 CPython 次版本分開。PDF binding 尚未設定 abi3，Office／LingXi 的 Cargo 特性不足以令整個 wheel 跨次版本。若要精簡，需另外驗證三個原生模組與安裝矩陣。
+- 批次在所有查詢完成後回傳。PCB 配對重播中整批較快，首筆證據較慢。重播衡量工具層證據取得。
+- 目前主機為 Windows x64。Windows ARM64 的實際匯入、CLI、MCP 與 parser smoke 仍待原生環境執行。
+- 本機 HEAD 8e846be 與 origin/main 139a09f 分岔。候選 workflow 已包含遠端既有的 Linux 回條保存與 Windows 二進位 checksum 相容修正。
+- 依來源安裝可能需要 Rust／MSVC。OpenClaw 在上輪因 WSL 無法建立新程序而保留現有 Gateway，RAGCourse 只找到內嵌 0.8.0 的成品。
 
 ### 證據索引
 
-- docs/spec/reliability-p0-p2/technical-spec.md
-- docs/spec/reliability-p0-p2/nontechnical-spec.md
-- docs/spec/reliability-p0-p2/codex-development-plan.md
-- docs/spec/codegraph-development-plan.md
-- https://github.com/AllanYiin/Documa/actions/runs/45469397653
-- docs/PDF_PRIORITY_INTEGRATION_20261012.md
-- docs/RUST_OFFICE_0_2_SYNC_20261012.md
-- docs/NATIVE_UPSTREAM_SYNC_20261012.md
-- native/pdf/docs/specs/stage-12/human-acceptance-2026-10-12.md
+- docs/documa/collection-retrievers.md
+- build/pcb-query-replay/structured-paired.json
+- tests/test_citation_fragments.py
+- tests/test_collection_index.py
+- https://github.com/AllanYiin/Documa/releases/tag/v0.9.0
+- E:/Documa-Release-0.9.0-2c7ddab/workflow-139a09f/documa-candidate-verification/release-readiness.json
+- dist/windows-arm64/SHA256SUMS.txt
+- dist/documa-0.9.0-windows-arm64-candidate.zip
+- dist/windows-arm64/wheel-verification.json
+- .github/workflows/linux-wheels.yml
+- tests/test_release_packaging.py
 - docs/documa/install-0.9.0.md
-- build/reliability/stage-0/README.md
-- build/reliability/stage-1/README.md
-- build/reliability/stage-1/linux-py3.12-r3/coverage-policy.json
-- build/reliability/stage-1/local-installed-wheel/smoke.json
-- build/reliability/stage-1/minimum-runtime/wheel-smoke.json
-- build/reliability/stage-1/linux-py3.12-r6/coverage-policy.json
-- build/reliability/stage-1/local-installed-candidate-matrix.json
-- build/reliability/stage-1/local-receipt-matrix-incomplete.log
-- build/reliability/stage-1/offline-cp312/smoke.json
-- build/reliability/stage-1/manylinux-aarch64/cp312-smoke.json
-- build/reliability/stage-1/manylinux-aarch64/cp312-install-truncated-index.log
-- build/reliability/stage-1/local-receipt-matrix-report.json
-- build/reliability/stage-1/candidate-sbom-validation.json
-- build/reliability/stage-2/README.md
-- build/reliability/stage-2/citation-family-junit.xml
-- build/reliability/stage-2/final-windows-public.log
-- build/reliability/stage-2/final-windows-junit.xml
-- build/reliability/stage-2/final-linux-replay-status.tsv
-- build/reliability/stage-2/final-linux-documa-junit.xml
-- build/reliability/stage-2/final-linux-office-junit.xml
-- build/reliability/stage-2/final-linux-native-pdf-junit.xml
-- build/reliability/stage-2/final-linux-token.json
-- build/reliability/stage-3/README.md
-- build/reliability/stage-3/final-linux-status.tsv
-- build/reliability/stage-3/final-linux-junit.xml
-- build/reliability/stage-3/final-Windows-junit.xml
-- build/reliability/stage-3/final-Windows-receipt-stdio.json
-- tests/test_evidence_receipts.py
-- build/reliability/stage-4/final-linux-status.tsv
-- build/reliability/stage-4/final-linux-junit.xml
-- build/reliability/stage-4/final-Windows-junit.xml
-- build/reliability/stage-4/final-linux-performance.json
-- build/reliability/stage-4/final-Windows-filters-stdio.json
-- tests/test_search_metadata_filters.py
-- build/reliability/stage-5/final-linux-status.tsv
-- build/reliability/stage-5/final-linux-junit.xml
-- build/reliability/stage-5/final-Windows-native-junit.xml
-- build/reliability/stage-5/final-Windows-native-adapters.json
-- build/reliability/stage-5/windows-native-reused-binaries.json
-- docs/documa/source-adapters.md
-- docs/documa/remote-pdf.md
-- tests/fixtures/codegraph/schema-v1.sql
-- tests/test_code_graph_migrations.py
-- tests/test_verify_evidence.py
-- build/reliability/stage-6/final-linux-status.tsv
-- build/reliability/stage-6/final-linux-junit.xml
-- build/reliability/stage-6/final-Windows-junit.xml
-- build/reliability/stage-6/final-Windows-verify-stdio.json
-- benchmarks/collection_scale/run_collection_scale.py
-- tests/test_collection_hybrid.py
-- build/reliability/stage-7/final-linux-scale.json
-- build/reliability/stage-7/final-linux-lexical.json
-- build/reliability/stage-7/final-linux-junit.xml
-- build/reliability/stage-7/final-linux-schema-replay.exit
-- build/reliability/stage-7/final-Windows-junit.xml
-- .github/scripts/quality_gate.py
-- fixtures/quality/gate-policy.json
-- build/reliability/stage-8/final-stable-quality.json
-- build/reliability/stage-8/automatic-quality-observation.json
-- build/reliability/stage-8/coverage-policy.json
-- build/reliability/stage-8/verified-local-candidate.json
-- build/reliability/stage-8/candidate-sboms/
-- build/reliability/stage-8/required-gate-probes.json
-- build/reliability/stage-8/qa-summary.md
-- docs/documa/architecture-current.md
+- build/documa-local-refresh/release-smoke-cp313.json
 - docs/spec/reliability-p0-p2/implementation-evidence.md
-- scripts/verify_current_documentation.py
-- tests/test_current_documentation.py
-- build/reliability/stage-9/final-docs-junit.xml
-- build/reliability/stage-9/cite.json
-- build/reliability/stage-8/candidate-Windows-directory.txt
-- git commit 2c7ddab0d7f0cf195167410dceb2fbeff161d7d5
-- https://github.com/AllanYiin/Documa/actions/runs/46559974425
-- setup.py、native/README.md、MANIFEST.in、scripts/package_release.py
 
 ### VALIDATION
 
-- Stage 1 本機矩陣 — PASS：local-receipt-matrix-report.json、local-installed-candidate-matrix.json；7 個 wheel、1 個 sdist、8 份 CycloneDX SBOM。
-- Stage 1 CI 與覆蓋率本機驗證 — PASS：linux-py3.12-r7/coverage-policy.json；761 PASS，變更行 100%、核心分支 93.15%。stage 1 CI 同 SHA 遠端仍待驗。
-- Stage 2 公開契約與行為 — PASS：Windows 與 Linux schema replay 及各平台的 16 個 direct／CLI／MCP stdio 案例。僅排除 Stage 0 誤收的兩個私有函式。
-- Stage 2 定向與完整回歸 — PASS：Windows 168 PASS。Linux 654+97+17 PASS、7+5+2 SKIP、70 個 subtests PASS；搜尋 token 基準的 budget_correctness 為 1.0。Ruff 和 git diff --check 通過。
-- Stage 3 引用回條與相容性 — PASS：Linux 784 PASS、14 SKIP、70 subtests；Windows 187 項定向回歸，最後錯誤預算增量另通過 18 項定向測試。兩平台公開契約增量、既有 16 行為及實際 MCP stdio 回條均通過。
-- Stage 4 查詢條件、分頁與效能 — PASS：Windows 104 PASS；Linux 814 PASS、14 SKIP、70 subtests。完整公開投影、16 案例與 MCP 正反例通過。192 區塊固定 fixture 12 組交錯 p95 通過，本機最大增加 4.04 ms。
-- Stage 5 適配器與遠端重用 — PASS：兩平台公開契約與 16 行為案例一致，45 選擇／19 解析與獨立擴充；Windows 原生 114 PASS。Linux 837 PASS、14 SKIP、70 subtests。HTTP 304／Drive 同版本以本機服務證明 0 payload bytes／0 parse。
-- Stage 6 SQLite 遷移與批次重驗 — PASS：真實 schema-v1.sql fixture、SQLite integrity、備份 SHA、Windows 89 PASS、Linux 852 PASS／14 SKIP／71 subtests。實際 stdio 與公開契約增量、既有 16 行為通過。
-- Stage 7 混合檢索、相容性與集合規模 — PASS：120 個 lexical 排序／分頁案例、Windows 86 PASS、Linux 858 PASS／14 SKIP／71 subtests。三規模各 150 次搜尋；1k／10k／100k 的 p95 為 1.407／4.776／35.451 ms。公開契約增量重播已通過。
-- Stage 8 整合、品質及候選矩陣 — PASS：三個 Python 版本各 865 PASS、89.09% changed lines、90.83% core branches、29 個 stable 指標三次一致、6 個相依環境、7 個已安裝 wheel、1 個獨立重建 sdist、8 個 SBOM。
-- Stage 9 文件、安裝與可追溯交付 — PASS：目前介面、wheel 和相對連結一致性；錯工具／wheel／壞連結負例；13 個文件與閘門測試；已安裝 CLI 範例與 doctor；README 和 reference audit 100/100。
-- 正式遠端放行 — NOT_RUN：CI 46559974425 在 2c7ddab 通過。正式候選與分支規則證據仍待核對；GitHub 無 0.9 遠端 tag。
-- 封裝檔案位置與推送紀錄 — PASS：實際列出 E 槽七組 wheel、sdist 與獨立重建 wheel。HEAD 和 origin/main 的本機追蹤 ref 均為 2c7ddab；推送當時另經 ls-remote 確認。
-- Rust PDF／Office 發行原始碼 — PASS：GitHub Git Trees API 確認 main 2c7ddab 直接追蹤 native/pdf 與 native/office。候選 sdist 的 101 個 PDF Rust／Cargo 檔及 28 個 Office Rust／Cargo 檔經換行正規化後與該 SHA 一致。
+- Windows x64 完整 Python 回歸 — PASS：工作樹 Python 原始碼搭配現有 Rust PDF／Office／Lingxi 原生模組，pytest 885 通過、7 略過。
+- PCB MCP 配對回放 — PASS：40 篇、原有 11 題與新 3 題；三次暖機後配對，兩路各取得 8 筆通過的短引文。33→1 次搜尋、9→8 次回讀，整批中位 131.48→55.37 ms，首筆 10.25→31.64 ms。
+- PCB 表格與公式 — PASS：PCB-Bench 第 37 頁參考答案第 3 列與模型預測第 5 列第 2 欄均標記欄位污染。直流壓降研究第 2 頁式 (4) 標記 incomplete。
+- 文件、插件與靜態檢查 — PASS：verify_current_documentation.py、validate_agent_plugins.py、Ruff、git diff --check 均通過。
+- 正式 0.9.0 發行來源 — PASS：GitHub Release API 與 139a09f 放行回條；正式 sdist 的 SHA-256 吻合。
+- Windows ARM64 靜態封裝 — PASS：dist/windows-arm64/wheel-verification.json；三個 Documa 與三個 tiktoken wheel 的原生 PE 架構已核對。
+- Windows ARM64 離線相依解析 — PASS：三個 Windows ARM64 ABI 的 pip install --dry-run --no-index 各成功解析 68／67／67 個套件；未執行目標二進位。
+- 既有發行檔與回歸 — PASS：既有七個 wheel 封包驗證通過，14 個 release/documentation pytest、actionlint、文件一致性檢查通過。
+- Windows ARM64 原生安裝 — NOT_RUN：Windows x64 主機只能做交叉建置與靜態檢查。
+- 上輪 x64 CPython 3.13 wheel — PASS：build/documa-local-refresh/release-smoke-cp313.json；3.13.12 AMD64，search_read_cite PASS。
 
 # 📜 HISTORY
 
@@ -689,3 +598,17 @@ Linux 最終三版本各 758 PASS；核心分支 93.15%，CI 啟用強制驗證�
 <!-- devnote-review:42d06cef01c798fc41997be1 -->
 
 核對 GitHub main 2c7ddab、同 SHA CI 與候選 sdist 內含的 Rust 原始碼。確認本機 tag v0.9.0 指向較早的 12e4614，遠端尚無 0.9 tag。現有 runtime 候選測試已通過，正式放行與獨立 parser 儲存庫仍待決策。
+
+
+## [2026-12-04T17:09+08:00] Windows ARM64 0.9.0 候選 wheel
+
+<!-- devnote-review:927cf8573af1bddb9874c944 -->
+
+核對 v0.9.0 已發布來源與上一輪本機更新記錄。交叉編譯 Windows ARM64 cp310／cp311／cp312，增加候選 CI 與 PE、bundle、回條檢查。三套 wheel 封包與離線相依解析通過，原生安裝尚待跑。
+
+
+## [2026-12-07T03:14+08:00] PCB 集合查詢、片段查核與批次回放
+
+<!-- devnote-review:a03f1b0cddc8a5300d59628a -->
+
+完成組內 OR／組間 AND、命中欄位、原文偏移、表格座標和公式抽取狀態，並加入帶題號的批次查詢與共用讀取引用。40 篇 PCB 索引的 14 題配對回放，整批中位耗時由 131.48 降至 55.37 ms，首筆證據由 10.25 增至 31.64 ms。新版公式在 PCB 式 (4) 只確認標號及頁碼。
