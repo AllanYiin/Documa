@@ -76,8 +76,14 @@ def block_text_by_id(document: DocumentIR) -> dict[str, str]:
     return {block.id: block_text(block) for page in document.pages for block in page.blocks}
 
 
-def document_block_text(document: DocumentIR, document_block: DocumentBlockIR) -> str:
-    text_by_id = block_text_by_id(document)
+def document_block_text(
+    document: DocumentIR,
+    document_block: DocumentBlockIR,
+    *,
+    text_by_id: dict[str, str] | None = None,
+) -> str:
+    if text_by_id is None:
+        text_by_id = block_text_by_id(document)
     if document_block.metadata.get("paragraph_continuation"):
         return join_fragments([text_by_id.get(identity, "") for identity in document_block.source_block_ids])
     return "\n\n".join(

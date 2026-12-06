@@ -240,6 +240,9 @@ def test_tail_cursor_binds_conditions_query_and_collection_generation(filtered_s
         wrong = search(filters={"ocr": True}, cursor=first["next_cursor"])
         assert wrong["code"] == "SEARCH_CURSOR_INVALID"
     indexed_first = indexed(filters=conditions)
+    assert indexed(
+        filters=conditions, cursor=indexed_first["next_cursor"], allow_any_term=False
+    )["code"] == "SEARCH_CURSOR_INVALID"
     assert sqlite_index.build_collection_index(store)["status"] == "ok"
     assert (
         indexed(filters=conditions, cursor=indexed_first["next_cursor"])["code"]

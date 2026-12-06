@@ -253,6 +253,7 @@ VERIFY_CITATIONS = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "block_ids": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["ir_path", "block_ids"],
@@ -1047,8 +1048,9 @@ LIST_BLOCKS = ToolSpec(
 
 
 _BLOCK_REFERENCE_ARGUMENTS = (
-    CliArgument("ir_path", help="Path to documa.ir.json."),
+    CliArgument("ir_path", help="Path to documa.ir.json or a registry document id."),
     CliArgument("block_id", ("--id",), "Document block id."),
+    CliArgument("store_dir", ("--store-dir",), "Registry directory for document ids."),
 )
 
 
@@ -1058,7 +1060,11 @@ INSPECT_BLOCK = ToolSpec(
     description="Return metadata for a single document block without expanding all body text.",
     input_schema={
         "type": "object",
-        "properties": {"ir_path": {"type": "string"}, "block_id": {"type": "string"}},
+        "properties": {
+            "ir_path": {"type": "string"},
+            "block_id": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
+        },
         "required": ["ir_path", "block_id"],
     },
     output_schema={"type": "object", "properties": {"status": {"type": "string"}}},
@@ -1085,6 +1091,7 @@ READ_BLOCK = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_id": {"type": "string"},
             "include_children": {"type": "boolean", "default": False},
@@ -1157,14 +1164,16 @@ READ_BLOCKS = ToolSpec(
         "type": "object",
         "properties": {
             "ir_path": {"type": "string"},
+            "store_dir": {"type": "string", "default": ".documa"},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
             "total_max_tokens": {"type": "integer", "minimum": 1, "default": 800},
             "per_block_max_tokens": {"type": ["integer", "null"], "minimum": 1},
             "context_mode": {
                 "type": "string",
-                "enum": ["none", "auto", "neighbors", "children"],
+                "enum": ["none", "auto", "neighbors", "children", "related"],
                 "default": "none",
+                "description": "related reads requested blocks first, then up to two caption-linked blocks or adjacent siblings per requested block.",
             },
         },
         "required": ["ir_path", "block_ids"],
@@ -1183,13 +1192,15 @@ READ_BLOCKS = ToolSpec(
     handler_name="read_blocks_tool",
     profiles=frozenset({"agent", "advanced", "admin"}),
     mcp_annotations=(("block_ids", list[str]),),
+    typed_schema_fields=("context_mode",),
     mcp_order=10,
     mcp_description="Batch-read evidence blocks under one exact shared token budget.",
     cli_mapping=CliMapping(
         command="read-blocks",
         help="Batch-read evidence blocks under one token budget.",
         arguments=(
-            CliArgument("ir_path", help="Path to documa.ir.json."),
+            CliArgument("ir_path", help="Path to documa.ir.json or a registry document id."),
+            CliArgument("store_dir", ("--store-dir",), "Registry directory for document ids."),
             CliArgument(
                 "block_ids",
                 ("--id",),
@@ -1920,7 +1931,12 @@ SEARCH_COLLECTION = ToolSpec(
             "retriever": {"type": ["string", "null"], "description": "Opt in to a host-approved candidate retriever."},
             "query": {
                 "type": "string",
-                "description": "Terms are AND-ed; wrap adjacent words in double quotes for phrase matching. Falls back to any-term matching (match_mode=any_term) when nothing matches all terms.",
+                "description": "Terms are AND-ed; wrap adjacent words in double quotes for phrase matching.",
+            },
+            "allow_any_term": {
+                "type": "boolean",
+                "default": True,
+                "description": "Allow the lexical any-term fallback (match_mode=any_term) when nothing matches all terms. An explicitly selected retriever still supplies its own candidates.",
             },
             "store_dir": {"type": "string", "default": ".documa"},
             "collection_id": {"type": "string", "default": "default"},
@@ -1990,9 +2006,10 @@ SEARCH_COLLECTION = ToolSpec(
         "filters",
         "cursor",
         "retriever",
+        "allow_any_term",
     ),
     mcp_order=14,
-    typed_schema_fields=("filters",),
+    typed_schema_fields=("filters", "allow_any_term"),
     mcp_description="Search active registry documents through the local collection index.",
     cli_mapping=CliMapping(
         command="search-collection",
@@ -2003,6 +2020,12 @@ SEARCH_COLLECTION = ToolSpec(
                 "collection_id", ("--collection-id",), "Collection identifier."
             ),
             CliArgument("query", ("--query",), "Lexical query."),
+            CliArgument(
+                "allow_any_term",
+                ("--no-any-term-fallback",),
+                "Skip the lexical any-term fallback.",
+                options={"action": "store_false"},
+            ),
             CliArgument("limit", ("--limit",), "Maximum result count."),
             CliArgument("offset", ("--offset",), "Skip this many results (paging)."),
             CliArgument(

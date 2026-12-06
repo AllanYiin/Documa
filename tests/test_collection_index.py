@@ -363,6 +363,9 @@ class CollectionIndexTests(unittest.TestCase):
 
             strict = search_collection(store, query="capital requirement", limit=10)
             fallback = search_collection(store, query="capital nonexistent-term", limit=10)
+            strict_miss = search_collection(
+                store, query="capital nonexistent-term", limit=10, allow_any_term=False
+            )
 
             # Both terms present -> only the document containing both matches.
             self.assertEqual(strict["match_mode"], "all_terms")
@@ -372,6 +375,17 @@ class CollectionIndexTests(unittest.TestCase):
             self.assertEqual(fallback["match_mode"], "any_term")
             self.assertEqual(fallback["result_count"], 1)
             self.assertEqual(fallback["results"][0]["registry_document_id"], "doc-both")
+            self.assertEqual(strict_miss["match_mode"], "all_terms")
+            self.assertEqual(strict_miss["results"], [])
+            self.assertFalse(strict_miss["has_more"])
+
+            with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                exit_code = main(
+                    ["search-collection", "--store-dir", str(store), "--query",
+                     "capital nonexistent-term", "--no-any-term-fallback"]
+                )
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(json.loads(stdout.getvalue())["results"], [])
 
     def test_quoted_phrases_match_adjacent_terms_only(self):
         with tempfile.TemporaryDirectory() as tmp:

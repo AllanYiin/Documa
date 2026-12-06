@@ -59,9 +59,9 @@ def test_batch_preserves_order_and_per_reference_failures(
     calls = []
     read = service._load_document_with_receipt
 
-    def tracked(path, include):
+    def tracked(path, include, store_dir):
         calls.append(path)
-        return read(path, include)
+        return read(path, include, store_dir)
 
     monkeypatch.setattr(service, "_load_document_with_receipt", tracked)
     good = {"ir_path": ir, "block_id": block}

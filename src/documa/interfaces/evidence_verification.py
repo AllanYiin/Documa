@@ -11,6 +11,7 @@ from documa.codegraph import CodeGraphError, read_code_evidence
 from documa.codegraph.query_store import open_code_graph
 from documa.codegraph.repository import _metadata, archived_receipt
 from documa.codegraph.schema.migrations import _version
+from documa.collections.registry import DEFAULT_STORE_DIR
 from documa.core.evidence import normalize_digest
 from documa.interfaces import citation
 from documa.interfaces.tools import (
@@ -171,6 +172,7 @@ def _compare(
 def _document_ref(ref: dict[str, Any]) -> dict[str, Any]:
     previous = ref.get("receipt")
     ir_path = ref.get("ir_path")
+    store_dir = ref.get("store_dir", DEFAULT_STORE_DIR)
     reference_id = (
         (previous or {}).get("evidence_id")
         or ref.get("block_id")
@@ -181,7 +183,7 @@ def _document_ref(ref: dict[str, Any]) -> dict[str, Any]:
     if ir_path is None:
         return _response(ref, "unknown", "document_path_required")
     try:
-        document, evidence = _load_document_with_receipt(ir_path, True)
+        document, evidence = _load_document_with_receipt(ir_path, True, store_dir)
     except FileNotFoundError:
         return _response(ref, "missing", "document_missing")
     except (OSError, ValueError, KeyError, RuntimeError):
@@ -211,7 +213,7 @@ def _document_ref(ref: dict[str, Any]) -> dict[str, Any]:
         return _compare(ref, original, prior_verified=prior_verified)
     try:
         current_document, current_evidence = _load_document_with_receipt(
-            current_path, True
+            current_path, True, store_dir
         )
     except FileNotFoundError:
         return _response(ref, "missing", "document_missing")
