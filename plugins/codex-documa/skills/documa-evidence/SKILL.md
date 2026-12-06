@@ -124,6 +124,7 @@ Breadth first: `documa_search_collection` with `query="違約金"`, `group_by_do
 
 ## Multi-question evidence delivery
 
+- When available, use `documa_search_collection_batch` for independent collection queries. Give each question its original ID, inspect its outcome independently, and use `read_refs` to combine reads from the same document. Use `query_groups` to search required concepts with alternative phrases. Check `matched_groups` for matches in the body.
 - When available, use `documa_verify_citation_fragments` to locate the raw quote inside a source block, check an exact table cell, or check whether a numbered formula has complete extraction. Preserve the table role (such as reference answer or model output). With `structure_uncertain` or `incomplete`, consult the page before citing a cell or equation.
 - Keep each question or subclaim independent. Start with one small search per question using terms for the entity and the requested relationship. Set `allow_any_term=false` for collection queries where that relationship is essential. After the first read, follow only real evidence gaps, beginning with `document_ids` when a relevant paper is already known.
 - Read the strongest candidates as soon as they arrive. Reuse verified text keyed by store, document and block id within the answer, and batch selected blocks from the same document. Pass the search's `store_dir` when reading or verifying registry ids. For missing local context, `documa_read_blocks` with `context_mode=related` follows caption links and adjacent siblings within a small token budget.

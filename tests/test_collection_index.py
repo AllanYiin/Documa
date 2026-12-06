@@ -456,6 +456,36 @@ class CollectionIndexTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(stdout.getvalue())["result_count"], 2)
 
+    def test_collection_batch_keeps_question_order_and_deduplicates_read_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / ".documa"
+            _write_document(store, "doc-target", "ir-target", "target.md", "capital buffer requirement")
+            registry_store.rebuild_index(store)
+            build_collection_index(store)
+            questions = [
+                {"question_id": "A", "query": "capital buffer"},
+                {"question_id": "B", "query": "capital unavailable"},
+                {"question_id": "C", "query_groups": [["capital", "funds"], ["buffer"]]},
+                {"question_id": "D", "query_groups": [[]]},
+            ]
+            with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                code = main([
+                    "search-collection-batch", "--store-dir", str(store),
+                    "--questions-json", json.dumps(questions),
+                ])
+            self.assertEqual(code, 0)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(
+                [(item["question_id"], item["status"]) for item in payload["items"]],
+                [("A", "hits"), ("B", "no_hits"), ("C", "hits"), ("D", "error")],
+            )
+            completed = [item["completed_ms"] for item in payload["items"]]
+            self.assertEqual(completed, sorted(completed))
+            self.assertLessEqual(completed[-1], payload["elapsed_ms"])
+            self.assertEqual(payload["read_refs"], [
+                {"ir_path": "doc-target", "store_dir": str(store), "block_ids": ["target-block"]},
+            ])
+
     def test_cjk_subphrase_queries_match_indexed_blocks(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / ".documa"

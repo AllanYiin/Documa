@@ -15,7 +15,7 @@ documa read-blocks <document-id> --store-dir research/documa --id <block-id> --c
 
 每筆讀取各有自己的區塊 ID 與頁面資訊。比對原文後，才用它支持對應的結論。
 
-## 詞組查詢
+## 詞組查詢與批次候選
 
 `query_groups` 接受巢狀陣列。各組內的字詞或相鄰詞組擇一命中，各組之間全部必須命中。同時傳入 `query` 時，其中的所有查詢單位也必須命中。回應的 `match_mode` 為 `all_groups`，每筆命中的 `matched_groups` 按輸入順序列出各組命中的變體及 FTS 欄位（`title`、`heading_path`、`preview`、`body`、`keywords`）。此模式使用既有集合索引，停用任一詞回退，並要求省略 `retriever`。
 
@@ -28,6 +28,21 @@ documa read-blocks <document-id> --store-dir research/documa --id <block-id> --c
   "limit": 3
 }
 ```
+
+相互獨立的問題可以一次交給 `documa_search_collection_batch`。CLI 對應 `search-collection-batch --questions-json`，接受同樣的 `questions` 陣列，並可另指定 `--store-dir`。每批最多 20 題，每題最多 5 筆候選。A 題的零命中或查詢錯誤會保留在該題的結果，其他題照常回傳。
+
+```json
+{
+  "questions": [
+    {"question_id": "1", "query_groups": [["through via", "through hole vias"], ["PCB"]]},
+    {"question_id": "10", "query": "relative permittivity"}
+  ],
+  "store_dir": "research/documa",
+  "limit": 3
+}
+```
+
+回應保留題序和 `hits`、`no_hits`、`error` 狀態。`read_refs` 是按文件去重的 `documa_read_blocks` 參數，呼叫端可挑出各題需要的區塊。每題的 `search_ms` 是檢索耗時，`completed_ms` 從批次起點計算。批次在所有查詢完成後回傳。首筆可引用證據的耗時從宿主開始查詢計到回讀及核對完成。
 
 ## 核對引用片段
 

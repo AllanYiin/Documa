@@ -9,6 +9,7 @@ import os
 import re
 from collections import OrderedDict
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from documa.adapters.base import ParseOptions
@@ -2493,6 +2494,77 @@ def search_collection_tool(
         if group_by_document:
             payload["document_count"] = payload["result_count"]
     return payload
+
+
+def search_collection_batch_tool(
+    questions: Any,
+    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
+    limit: int = 3,
+    document_ids: list[str] | None = None,
+) -> ToolPayload:
+    """Run bounded, independently identified lexical searches with shared read refs."""
+    if not isinstance(questions, list) or not 1 <= len(questions) <= 20:
+        return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Provide 1 to 20 questions."}
+    if type(limit) is not int or not 1 <= limit <= 5:
+        return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Limit must be between 1 and 5 per question."}
+    seen: set[str] = set()
+    for question in questions:
+        if (
+            not isinstance(question, dict)
+            or question.keys() - {"question_id", "query", "query_groups"}
+            or not isinstance(question.get("question_id"), str)
+            or not 0 < len(question["question_id"].strip()) <= 80
+            or not isinstance(question.get("query", ""), str)
+            or len(question.get("query", "")) > 512
+            or question["question_id"].strip() in seen
+        ):
+            return {
+                "status": "error", "code": "BATCH_QUESTIONS_INVALID",
+                "message": "Provide distinct question_id values and query strings of at most 512 characters.",
+            }
+        seen.add(question["question_id"].strip())
+
+    started = perf_counter()
+    items = []
+    read_refs: dict[str, dict[str, None]] = {}
+    for question in questions:
+        query = question.get("query", "")
+        groups = question.get("query_groups")
+        began = perf_counter()
+        if not query.strip() and groups is None:
+            result = {"status": "error", "code": "QUESTION_QUERY_REQUIRED", "message": "Provide query or query_groups."}
+        else:
+            result = search_collection_tool(
+                query, store_dir=store_dir, collection_id=collection_id, limit=limit,
+                document_ids=document_ids, allow_any_term=False, query_groups=groups,
+                max_response_tokens=0,
+            )
+        finished = perf_counter()
+        candidates = result.get("results", [])
+        item = {
+            "question_id": question["question_id"],
+            "status": ("hits" if candidates else "no_hits") if result["status"] == "ok" else "error",
+            "search_ms": round((finished - began) * 1000, 3),
+            "completed_ms": round((finished - started) * 1000, 3),
+            "candidates": candidates,
+        }
+        for key in ("match_mode", "has_more", "code", "message"):
+            if key in result:
+                item[key] = result[key]
+        items.append(item)
+        for row in candidates:
+            read_refs.setdefault(row["document_id"], {})[row["block_id"]] = None
+
+    return {
+        "status": "ok",
+        "items": items,
+        "read_refs": [
+            {"ir_path": document_id, "block_ids": list(blocks), "store_dir": store_dir}
+            for document_id, blocks in read_refs.items()
+        ],
+        "elapsed_ms": round((perf_counter() - started) * 1000, 3),
+    }
 
 
 def list_documents_tool(store_dir: str = registry_store.DEFAULT_STORE_DIR) -> ToolPayload:

@@ -2153,6 +2153,63 @@ SEARCH_COLLECTION = ToolSpec(
 )
 
 
+SEARCH_COLLECTION_BATCH = ToolSpec(
+    name="documa_search_collection_batch",
+    title="Search a collection for multiple questions",
+    description=(
+        "Search 1–20 questions in input order with strict lexical matching. Returns "
+        "per-question outcomes and timing, plus deduplicated read_blocks arguments."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array", "minItems": 1, "maxItems": 20,
+                "items": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {
+                        "question_id": {"type": "string", "minLength": 1, "maxLength": 80},
+                        "query": {"type": "string", "maxLength": 512},
+                        "query_groups": _QUERY_GROUPS,
+                    },
+                    "required": ["question_id"],
+                },
+            },
+            "store_dir": {"type": "string", "default": ".documa"},
+            "collection_id": {"type": "string", "default": "default"},
+            "limit": {"type": "integer", "default": 3, "minimum": 1, "maximum": 5},
+            "document_ids": SEARCH_COLLECTION.input_schema["properties"]["document_ids"],
+        },
+        "required": ["questions"],
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"}, "items": {"type": "array"},
+            "read_refs": {"type": "array"}, "elapsed_ms": {"type": "number"},
+        },
+        "required": ["status"],
+    },
+    annotations={"readOnlyHint": True},
+    handler_name="search_collection_batch_tool",
+    profiles=_EVIDENCE_PROFILES,
+    mcp_order=38,
+    typed_schema_fields=("questions",),
+    cli_mapping=CliMapping(
+        command="search-collection-batch",
+        help="Search several questions against a local collection.",
+        arguments=(
+            CliArgument("questions", ("--questions-json",), "JSON array of questions.", decode_json=True),
+            CliArgument("store_dir", ("--store-dir",)),
+            CliArgument("collection_id", ("--collection-id",)),
+            CliArgument("limit", ("--limit",)),
+            CliArgument("document_ids", ("--document-id",), options={"action": "append"}),
+        ),
+        order=14,
+    ),
+)
+
+
 VALIDATE_IR = ToolSpec(
     name="documa_validate_ir",
     title="Validate IR against the Documa schema",
@@ -2936,6 +2993,7 @@ TOOL_SPECS = (
     INSPECT_STORE,
     INDEX_COLLECTION,
     SEARCH_COLLECTION,
+    SEARCH_COLLECTION_BATCH,
     VALIDATE_IR,
     LOAD_SKILL,
     READ_SKILL_RESOURCE,
