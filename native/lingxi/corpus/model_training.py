@@ -12,6 +12,7 @@ from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 from corpus.number_settings import read_dictionary_number_settings
 from corpus.process_corpus import SCHEMA_VERSION
+from corpus.rule_projection import RuleProjector, open_rule_projector
 from corpus.retokenize import (
     NAMED_ENTITY_LABELS,
     NOUN_SUFFIX_MORPHEMES,
@@ -257,11 +258,13 @@ def collect_retokenization_policy(
     min_entity_support: int,
     min_entity_confidence: float,
     min_morpheme_support: int,
+    training_only: bool = False,
 ) -> tuple[RetokenizationPolicy, RetokenizationEvidence]:
     evidence = RetokenizationEvidence.empty()
     for shard_number, shard in enumerate(shards, 1):
         for record in iter_jsonl(shard):
-            add_record_evidence(record, evidence)
+            if not training_only or record.get("split", "train") == "train":
+                add_record_evidence(record, evidence)
         if shard_number % 100 == 0 or shard_number == len(shards):
             print(
                 f"[policy] 已讀取 {shard_number:,}/{len(shards):,} shards",
@@ -284,6 +287,7 @@ def consume_record(
     word_pos: Counter[tuple[str, str]],
     word_entity: Counter[tuple[str, str]],
     policy: RetokenizationPolicy,
+    projection: RuleProjector | None = None,
 ) -> None:
     source = str(record.get("source", "unknown"))
     counts.source_records[source] += 1
@@ -291,6 +295,15 @@ def consume_record(
     canonical_tokens, valid_spans, invalid_spans = canonicalize_record(record, policy)
     for reason, count in invalid_spans.items():
         counts.retokenization[f"invalid:{reason}"] += count
+    for token in canonical_tokens:
+        if token.reason == "quantity" and token.canonical and token.label in QUANTITY_ENTITY_LABELS:
+            counts.quantity_patterns[(token.canonical, token.label)] += 1
+    if projection is not None:
+        canonical_tokens = projection.project(
+            str(record["text"]),
+            canonical_tokens,
+            protected=[(span.start, span.end) for span in valid_spans if span.label in NAMED_ENTITY_LABELS],
+        )
     counts.source_original_tokens[source] += original_token_count
     counts.source_tokens[source] += len(canonical_tokens)
     counts.retokenization["original_tokens"] += original_token_count
@@ -304,7 +317,10 @@ def consume_record(
         counts.retokenization[f"token:{token.reason}"] += 1
         word = token.text
         tag = token.pos
-        if isinstance(tag, str) and tag and is_han_word(word):
+        if token.reason == "number-rule":
+            add_sequence(counts, sequence)
+            sequence = []
+        elif isinstance(tag, str) and tag and is_han_word(word):
             if token.dictionary_eligible:
                 word_pos[(word, tag)] += 1
             sequence.append((word, tag))
@@ -320,12 +336,6 @@ def consume_record(
             add_sequence(counts, sequence)
             sequence = []
 
-        if (
-            token.reason == "quantity"
-            and token.canonical
-            and token.label in QUANTITY_ENTITY_LABELS
-        ):
-            counts.quantity_patterns[(token.canonical, token.label)] += 1
     add_sequence(counts, sequence)
 
     for entity in record.get("entities", ()):
@@ -336,7 +346,8 @@ def consume_record(
 
 
 def collect_counts(
-    shards: Sequence[Path], database_path: Path, policy: RetokenizationPolicy
+    shards: Sequence[Path], database_path: Path, policy: RetokenizationPolicy,
+    projection: RuleProjector | None = None,
 ) -> tuple[ModelCounts, sqlite3.Connection]:
     for suffix in ("", "-wal", "-shm"):
         candidate = Path(str(database_path) + suffix)
@@ -349,7 +360,8 @@ def collect_counts(
             word_pos: Counter[tuple[str, str]] = Counter()
             word_entity: Counter[tuple[str, str]] = Counter()
             for record in iter_jsonl(shard):
-                consume_record(record, counts, word_pos, word_entity, policy)
+                if projection is None or record.get("split", "train") == "train":
+                    consume_record(record, counts, word_pos, word_entity, policy, projection)
             with connection:
                 upsert_counter(connection, "word_pos", "pos", word_pos)
                 upsert_counter(connection, "word_entity", "entity", word_entity)
@@ -730,6 +742,8 @@ def build_models(
     model_output_dir: Path | None = None,
     policy_evidence_dir: Path | None = None,
     number_settings_from: Path | None = None,
+    rule_assets: Path | None = None,
+    rule_segmenter: Path | None = None,
     alpha: float = 0.1,
     min_support: int = 10,
     min_pos_confidence: float = 0.8,
@@ -747,13 +761,16 @@ def build_models(
     model_dir = model_output_dir or output_dir / "model"
     model_dir.mkdir(parents=True, exist_ok=True)
     evidence_dir = policy_evidence_dir or output_dir / "model"
-    evidence = load_retokenization_evidence(evidence_dir)
+    if rule_assets is not None and policy_evidence_dir is not None:
+        raise ValueError("規則投影使用本次 train 標註重新取得政策證據")
+    evidence = None if rule_assets is not None else load_retokenization_evidence(evidence_dir)
     if evidence is None:
         policy, evidence = collect_retokenization_policy(
             shards,
             min_entity_support=min_entity_support,
             min_entity_confidence=min_entity_confidence,
             min_morpheme_support=min_morpheme_support,
+            training_only=rule_assets is not None,
         )
     else:
         print(f"[policy] 使用既有統計：{evidence_dir}", flush=True)
@@ -763,9 +780,11 @@ def build_models(
             min_entity_confidence=min_entity_confidence,
             min_morpheme_support=min_morpheme_support,
         )
-    counts, connection = collect_counts(
-        shards, model_dir.parent / "word-counts.sqlite3", policy
-    )
+    with open_rule_projector(number_settings, rule_assets, rule_segmenter) as projection:
+        counts, connection = collect_counts(
+            shards, model_dir.parent / "word-counts.sqlite3", policy, projection
+        )
+        projection_report = projection.report() if projection is not None else {"mode": "off"}
     try:
         dictionary_report = write_dictionary(
             connection,
@@ -803,6 +822,7 @@ def build_models(
         "entity_labels": dict(sorted(counts.entity_labels.items())),
         "quantity_patterns": quantity_pattern_count,
         "dictionary_number_settings": number_settings is not None,
+        "rule_projection": projection_report,
         "pos_tag_count": tag_count,
         "pos_lexicon_entries": pos_lexicon_count,
         "smoothing_alpha": alpha,

@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 from corpus.number_settings import read_dictionary_number_settings
+from corpus.retokenize import CanonicalToken
+from corpus.rule_projection import RuleProjector, open_rule_projector
 
+from .annotate import load_tag_map
 from .pipeline import SCHEMA_VERSION, is_han, read_jsonl, write_jsonl
 
 BMES = ("B", "M", "E", "S")
@@ -70,19 +73,38 @@ def bmes_for_word(word: str) -> list[str]:
 
 
 def accepted_sequences(
-    records: Iterable[Mapping[str, Any]], include_splits: set[str]
+    records: Iterable[Mapping[str, Any]], include_splits: set[str],
+    projection: RuleProjector | None = None,
 ) -> Iterator[list[tuple[str, str]]]:
+    aliases = {}
+    if projection is not None:
+        mapping = load_tag_map(Path(__file__).with_name("ckip_to_lingxi.json"))
+        aliases = {**mapping["exact"], **mapping["broad"]}
     for record in records:
         if record.get("split") not in include_splits:
             continue
         review = record.get("review") or {}
         if review.get("status") != "accepted":
             continue
-        sequence: list[tuple[str, str]] = []
+        offset = 0
+        annotated = []
+        protected = []
         for token in review["tokens"]:
-            word, pos = token["text"], token.get("pos")
-            if pos and all(is_han(char) for char in word):
-                sequence.append((word, pos))
+            word = token["text"]
+            end = offset + len(word)
+            annotated.append(CanonicalToken(word, token.get("pos"), offset, end))
+            if token.get("locked") is True:
+                protected.append((offset, end))
+            offset = end
+        tokens = (
+            projection.project(record["text"], annotated, gold=True,
+                               protected=protected, tag_aliases=aliases)
+            if projection is not None else annotated
+        )
+        sequence: list[tuple[str, str]] = []
+        for token in tokens:
+            if token.reason != "number-rule" and token.pos and all(is_han(char) for char in token.text):
+                sequence.append((token.text, token.pos))
             elif sequence:
                 yield sequence
                 sequence = []
@@ -326,6 +348,8 @@ def build_models(
     min_confidence: float = 0.8,
     min_margin: float = 0.2,
     number_settings_from: Path | None = None,
+    rule_assets: Path | None = None,
+    rule_segmenter: Path | None = None,
 ) -> dict[str, Any]:
     number_settings = read_dictionary_number_settings(number_settings_from)
     records = list(read_jsonl(input_path))
@@ -336,7 +360,11 @@ def build_models(
             f"training data validation failed ({len(errors)} errors):\n{preview}"
         )
     include_splits = include_splits or {"train"}
-    sequences = list(accepted_sequences(records, include_splits))
+    if rule_assets is not None and include_splits != {"train"}:
+        raise ValueError("規則投影只接受 train 集，dev/test 保留供評估")
+    with open_rule_projector(number_settings, rule_assets, rule_segmenter) as projection:
+        sequences = list(accepted_sequences(records, include_splits, projection))
+        projection_report = projection.report() if projection is not None else {"mode": "off"}
     if not sequences:
         raise ValueError("no accepted Han-token sequences in selected splits")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -348,6 +376,7 @@ def build_models(
         "accepted_tokens": sum(len(sequence) for sequence in sequences),
         "smoothing_alpha": alpha,
         "dictionary_number_settings": number_settings is not None,
+        "rule_projection": projection_report,
     }
     report.update(
         build_dictionary(

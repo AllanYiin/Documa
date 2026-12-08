@@ -28,6 +28,8 @@ DEFAULT_SOURCES = ("trident", "news", "ptt")
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from corpus.rule_projection import add_projection_arguments
+
 
 @dataclass(frozen=True)
 class SourceRecord:
@@ -338,6 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="保留指定 v2 主詞典的數字樣板、單位與排除設定",
     )
+    add_projection_arguments(parser)
     parser.add_argument("--news-path", type=Path, default=DEFAULT_NEWS)
     parser.add_argument("--ptt-path", type=Path, default=DEFAULT_PTT)
     parser.add_argument("--sources", type=parse_sources, default=DEFAULT_SOURCES)
@@ -376,6 +379,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_output_dir=args.build_model_dir,
             policy_evidence_dir=args.policy_evidence_dir,
             number_settings_from=args.number_settings_from,
+            rule_assets=args.rule_assets,
+            rule_segmenter=args.rule_segmenter,
             alpha=args.alpha,
             min_support=args.min_support,
             min_pos_confidence=args.min_pos_confidence,

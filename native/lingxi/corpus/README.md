@@ -44,6 +44,16 @@ python corpus/process_corpus.py build --output-dir .corpus-work/ckip
 
 CPU 全量推論可能需要很長時間。已確認 CUDA 與 CKIPTagger 相容時才加 `--cuda`；中斷後使用完全相同命令即可續跑。
 
+## 使用同一版數字規則建模
+
+建模時釘選 v2 主詞典和基線執行資產。下例讀取既有標註，使用樣板與單位的實際勝出結果分開彙整規則和詞條頻率。固定詞性區段切開 HMM 的相鄰序列，人工保護與不合詞界的個案保留。`training-report.json` 的 `rule_projection` 記錄規則、CLI、基線資產指紋及命中數。
+
+~~~powershell
+python corpus/process_corpus.py build --output-dir .corpus-work/ckip --build-model-dir .corpus-work/rule-model --number-settings-from D:/path/to/Dict.json --rule-assets assets
+~~~
+
+此模式使用本次 train 證據，已標成 dev/test 的資料留給評估。省略 `--rule-assets` 可重現原本的建模方式。可在 Studio 的建置頁面選擇用既有核准模型建置有效詞典，或指定本機語料重訓後重新驗證。
+
 ## 產物
 
 `annotations/<source>/batch-*.jsonl` 保留每筆原文、CKIP 原始詞性、token 對應 NER 與完整實體 span；建模固定讀取 `ckip_pos`。

@@ -101,7 +101,7 @@ python -m tools.corpus_pipeline build-model `
 
 預設只用 `train`。下列為人工覆核流程的 JSON 產物。要把這份詞典與數字設定編入執行期資產，請以完整的 CKIP canonical 模型目錄執行 `lingxi-convert`，並用 `--dictionary` 指向這份 `Dict.json`。本流程輸出的 HMM 仍採舊格式，缺少正式 converter 要求的二階 POS、POS 詞彙表及模型指紋。
 
-- `Dict.json`、空的 `VariantWords.json`、`Dict.evidence.jsonl`、`Dict.review.jsonl`（正式轉換時請帶回既有異體字表）。使用 `--number-settings-from <v2-Dict.json>` 同步保留既有數字樣板、單位、格式與排除設定。詞頻及 HMM 統計沿用人工覆核的原始詞形與詞界。
+- `Dict.json`、空的 `VariantWords.json`、`Dict.evidence.jsonl`、`Dict.review.jsonl`（正式轉換時請帶回既有異體字表）。使用 `--number-settings-from <v2-Dict.json>` 同步保留既有數字樣板、單位、格式與排除設定。加上 `--rule-assets assets` 會讓審核通過的 train 語料使用同一套數字選路做訓練投影。模型沿用未命中及衝突的人工詞界與詞性；一致的規則固定詞段改計為規則命中。原始人工標註可在來源檔查閱。
 - `startProbs.json`、`transProbs.json`、`transProbs2.json`
 - `emmitProbs.json`、`emmitProbs2.json`、`r_emmitProbs.json`
 - `tagStartProbs.json`、`tagTransProbs.json`、`tagEmitProbs.json`

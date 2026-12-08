@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Sequence
 
+from corpus.rule_projection import add_projection_arguments
+
 from .annotate import preannotate_jsonl
 from .evaluate import evaluate_jsonl, predict_jieba
 from .models import build_models, validate_records
@@ -66,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--input", type=Path, required=True)
     build.add_argument("--output-dir", type=Path, required=True)
     build.add_argument("--number-settings-from", type=Path, help="carry number settings from a v2 main dictionary")
+    add_projection_arguments(build)
     build.add_argument("--splits", type=comma_set, default={"train"})
     build.add_argument("--alpha", type=float, default=0.1)
     build.add_argument("--min-support", type=int, default=10)
@@ -141,6 +144,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_confidence=args.min_confidence,
             min_margin=args.min_margin,
             number_settings_from=args.number_settings_from,
+            rule_assets=args.rule_assets,
+            rule_segmenter=args.rule_segmenter,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
