@@ -1,5 +1,10 @@
 const slot = "[@number]";
 const settingsKeys = new Set(["numberFormat", "numberPatterns", "mergeExclusions", "segmentationExclusions", "measurementUnits"]);
+export const numberPatternPosLabels = Object.freeze({
+  Neu: "數量詞（Neu）",
+  Nd: "時間詞（Nd）",
+  Nc: "地方詞（Nc）"
+});
 export const measurementCategories = { weight: "重量", length: "長度", volume: "體積" };
 export const measurementUnitKey = (unit) => unit.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
 
@@ -33,7 +38,7 @@ export function readNumberSettings(value = {}) {
   const patterns = numberPatterns.map((entry) => {
     const { pattern, pos = "Neu", enabled = true } = entry ?? {};
     if (typeof pattern !== "string" || canonicalNumberPattern(pattern) !== pattern ||
-        seenPatterns.has(pattern) || !["Neu", "Nd"].includes(pos) || typeof enabled !== "boolean" ||
+        seenPatterns.has(pattern) || !Object.hasOwn(numberPatternPosLabels, pos) || typeof enabled !== "boolean" ||
         Object.keys(entry).some((key) => !["pattern", "pos", "enabled"].includes(key))) {
       throw new TypeError("樣板須使用唯一的正式格式和受支援的詞性");
     }

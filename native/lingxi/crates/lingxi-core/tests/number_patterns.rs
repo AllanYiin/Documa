@@ -24,7 +24,7 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
     }
     let settings: NumberPatternSettings = serde_json::from_str(
         r#"{
-            "numberPatterns": [{"pattern":"[@number]個"},{"pattern":"[@number]名"},{"pattern":"[@number]年","pos":"Nd"}],
+            "numberPatterns": [{"pattern":"[@number]個"},{"pattern":"[@number]名"},{"pattern":"[@number]年","pos":"Nd"},{"pattern":"[@number]樓","pos":"Nc"}],
             "segmentationExclusions": [{"word":"百年好合","pattern":"[@number]年","protectWhole":true}]
         }"#,
     )
@@ -55,6 +55,29 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
             .collect();
         assert_eq!(pos, sample.pos, "POS: {}", sample.text);
         assert_eq!(segmenter.cut(&sample.text), words);
+    }
+    for text in [
+        "10樓",
+        "12樓",
+        "一三樓",
+        "一二樓",
+        "一樓",
+        "一百樓",
+        "七樓",
+        "三四樓",
+        "三樓",
+        "805樓",
+    ] {
+        let (tokens, trace) = segmenter.tokenize_with_trace(text);
+        assert_eq!(tokens.len(), 1, "{text}");
+        assert_eq!((tokens[0].byte_start, tokens[0].byte_end), (0, text.len()));
+        assert_eq!(segmenter.tag_name(tokens[0].tag), "Nc", "{text}");
+        assert!(
+            trace
+                .iter()
+                .any(|rule| rule.rule_id == lingxi_core::rules::POST_NUMBER_PATTERN),
+            "{text}"
+        );
     }
     let plain = Segmenter::from_asset_dir(ASSETS).unwrap();
     for text in [

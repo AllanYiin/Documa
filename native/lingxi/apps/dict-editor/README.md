@@ -4,7 +4,7 @@
 
 ## Windows 桌面版
 
-1. 執行 `LingXi-Lexicon-Studio-0.1.1-windows-x64-setup.exe`，選擇程式安裝位置。
+1. 執行 `LingXi-Lexicon-Studio-0.1.3-windows-x64-setup.exe`，選擇程式安裝位置。
 2. 選擇獨立的 `.lingxi` 資料目錄。預設是 `%USERPROFILE%\.lingxi`，可指定其他磁碟和路徑。
 3. 安裝程式會在資料目錄自動放入隨附的主詞典。若該位置已有 `Dict.json`，會保留既有檔案。
 4. 從開始功能表開啟 **LingXi Lexicon Studio**，按「匯入 Dict」直接開啟 `.lingxi/dictionaries/main/Dict.json`。
@@ -68,6 +68,8 @@ npm run dev
 - 訓練資料 TXT 的隨機瀏覽、查詢、代換、刪除與潛在新詞匯出
 
 ## 數字規則分頁
+
+樣板 `@num樓` 可選地方詞（Nc），例如將 `10樓`、`一樓` 辨識為地方詞。
 
 在上方選擇「數字規則」，再切換主詞典或自訂辭典。可直接搜尋已儲存的 @num 樣板，新增或修改樣板文字與詞性，切換啟用狀態，或確認後刪除。修改樣板文字時，這條規則的推論排除會跟著改名。編輯完成會自動儲存詞典修訂。
 

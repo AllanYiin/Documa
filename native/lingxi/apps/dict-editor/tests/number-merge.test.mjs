@@ -138,3 +138,19 @@ test("renaming a number rule preserves its exclusions and leaves other settings 
   assert.deepEqual(removed.numberPatterns, [next.numberPatterns[1]]);
   assert.deepEqual(removed.segmentationExclusions, [next.segmentationExclusions[1]]);
 });
+
+test("matching floor terms with the Nc tag can be merged and keep the Nc rule on reload", () => {
+  const { rows } = parseDictionaryText(JSON.stringify({
+    "一樓": ["Nc", 10202], "10樓": ["Nc", 10], "七樓": ["Nc", 368],
+    "八樓": ["Nd", 10], "地下室": ["Nc", 100]
+  }));
+  const pattern = canonicalNumberPattern("@num樓");
+  const settings = saveNumberRule(readNumberSettings(), { pattern, pos: "Nc", enabled: true });
+  const preview = previewNumberMerge(rows, settings, pattern, "Nc", [0, 1, 2, 3]);
+  assert.deepEqual(preview.candidates.map(({ reason }) => reason), ["eligible", "eligible", "eligible", "pos"]);
+  const selected = new Set(preview.candidates.filter(({ reason }) => reason === "eligible").map(({ index }) => index));
+  const merged = applyNumberMerge(preview, rows, settings, selected, false);
+  assert.deepEqual(merged.rows.map(({ word }) => word), ["八樓", "地下室"]);
+  const reloaded = parseDictionaryText(serializeDictionaryRows(merged.rows, merged.settings));
+  assert.deepEqual(reloaded.numberSettings.numberPatterns, [{ pattern, pos: "Nc", enabled: true }]);
+});

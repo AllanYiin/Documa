@@ -39,7 +39,7 @@ pub use keyword::{
     Keyphrase, KeyphraseOptions, Keyword, KeywordExtractionOptions, KeywordOptions,
     TextRankOptions, TextSpan,
 };
-use number_patterns::NumberPatternSettings;
+use number_patterns::{NumberPatternPos, NumberPatternSettings};
 pub use rules::{known_rules, RuleAction, RuleBucket, RuleInfo, RuleStatus, RuleTrace};
 pub use segment::{SegKind, Segment};
 pub use sentence::{
@@ -92,8 +92,9 @@ struct BuiltinTags {
     url: u8,
     email: u8,
     eng: u8,
-    num: u8,   // "m"
-    time: u8,  // "t"
+    num: u8,  // "m"
+    time: u8, // "t"
+    location: Option<u8>,
     punct: u8, // "w"
     other: u8, // "x"（空白與其他符號共用）
     unknown: u8,
@@ -318,6 +319,7 @@ impl Segmenter {
             eng: intern_tag("FW", &mut tags)?,
             num: intern_tag("Neu", &mut tags)?,
             time: intern_tag("Nd", &mut tags)?,
+            location: None,
             punct: intern_tag("PUNCTUATIONCATEGORY", &mut tags)?,
             other: intern_tag("FW", &mut tags)?,
             unknown: intern_tag("FW", &mut tags)?,
@@ -344,7 +346,7 @@ impl Segmenter {
         lexicons.reverse();
         lexicons.sort_by_key(|lexicon| lexicon.priority);
         for lexicon in lexicons {
-            segmenter.add_number_patterns(lexicon.number_settings.as_ref().unwrap().clone());
+            segmenter.add_number_patterns(lexicon.number_settings.as_ref().unwrap().clone())?;
         }
         Ok(segmenter)
     }
@@ -355,7 +357,7 @@ impl Segmenter {
         settings: NumberPatternSettings,
     ) -> Result<Self, LoadError> {
         settings.validate().map_err(LoadError::InvalidOptions)?;
-        self.add_number_patterns(settings);
+        self.add_number_patterns(settings)?;
         Ok(self)
     }
 
@@ -372,7 +374,18 @@ impl Segmenter {
         Ok(self)
     }
 
-    fn add_number_patterns(&mut self, mut settings: NumberPatternSettings) {
+    fn add_number_patterns(
+        &mut self,
+        mut settings: NumberPatternSettings,
+    ) -> Result<(), LoadError> {
+        if self.builtin.location.is_none()
+            && settings
+                .number_patterns
+                .iter()
+                .any(|pattern| pattern.enabled && pattern.pos == NumberPatternPos::Nc)
+        {
+            self.builtin.location = Some(intern_tag("Nc", &mut self.tags)?);
+        }
         for pattern in &mut settings.number_patterns {
             pattern.pattern = self.dict.normalize(&pattern.pattern).into_owned();
         }
@@ -391,6 +404,7 @@ impl Segmenter {
         {
             self.number_patterns.push(settings);
         }
+        Ok(())
     }
 
     /// 統一詞性表：tag id → 名稱。
@@ -704,6 +718,7 @@ impl Segmenter {
             SegKind::Eng => Some(self.builtin.eng),
             SegKind::Num => Some(self.builtin.num),
             SegKind::Time => Some(self.builtin.time),
+            SegKind::Location => self.builtin.location,
             SegKind::Punct => Some(self.builtin.punct),
             SegKind::Space | SegKind::Other => Some(self.builtin.other),
         }

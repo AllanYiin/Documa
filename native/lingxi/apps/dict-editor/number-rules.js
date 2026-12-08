@@ -1,7 +1,8 @@
-import { readNumberSettings, removeNumberRule, saveNumberRule } from "./number-merge.js";
+import {
+  numberPatternPosLabels, readNumberSettings, removeNumberRule, saveNumberRule
+} from "./number-merge.js";
 
 const displayPattern = (pattern) => pattern.replace("[@number]", "@num");
-const posLabels = { Neu: "數量詞（Neu）", Nd: "時間詞（Nd）" };
 
 export function connectNumberRules({ read, write, setSource, open, confirm }) {
   const get = (id) => document.getElementById(id);
@@ -69,7 +70,7 @@ export function connectNumberRules({ read, write, setSource, open, confirm }) {
       token.textContent = label;
       const tag = document.createElement("span");
       tag.className = "number-rules__pos";
-      tag.textContent = posLabels[entry.pos];
+      tag.textContent = numberPatternPosLabels[entry.pos];
       const state = document.createElement("span");
       state.className = "number-rules__badge";
       state.textContent = entry.enabled ? "已啟用" : "已停用";

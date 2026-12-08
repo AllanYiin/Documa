@@ -97,6 +97,7 @@ impl Segmenter {
                     let kind = match pos {
                         NumberPatternPos::Neu => SegKind::Num,
                         NumberPatternPos::Nd => SegKind::Time,
+                        NumberPatternPos::Nc => SegKind::Location,
                     };
                     let width = text[start..end].chars().count() as i64;
                     alternatives.push(Alternative {

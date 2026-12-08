@@ -22,6 +22,7 @@ pub enum NumberPatternPos {
     #[default]
     Neu,
     Nd,
+    Nc,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
