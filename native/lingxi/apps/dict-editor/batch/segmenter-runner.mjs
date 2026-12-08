@@ -22,6 +22,7 @@ export async function runLingxiSegmenter({
           ...(numberSettings ? ["--number-settings", numberSettings] : []),
           "--format",
           "jsonl",
+          "--number-diagnostics",
           input
         ],
         { windowsHide: true, stdio: ["ignore", outputHandle.fd, "pipe"] }

@@ -172,9 +172,11 @@ Rust 可用 `SegmenterOptions { custom_lexicons }` 搭配 `from_asset_dir_with_o
 '3個人、1.2e3個、百年好合' | .\target\release\lingxi.exe --assets assets --lexicon resources/examples/number-patterns.json --format tsv
 ```
 
-主詞典整併、排除、另存、轉換與回復方式見 [Lexicon Studio 操作說明](apps/dict-editor/README.md#數字樣板整併)。自訂辭典的版本 2 可攜帶 `numberSettings`。手動樣板使用 `LXD3` 字典資產，含單位表的字典使用 `LXD4`，新版核心也支援原有 `LXA2`。
+[Lexicon Studio 操作說明](apps/dict-editor/README.md#數字規則與建置)涵蓋樣板、單位、覆蓋審核、建置、啟用與復原。Studio 保留母字典，並在有效詞典中排除已確認的覆蓋項。新版核心支援既有 `LXA2`、`LXD3`、`LXD4`，以及綁定模型指紋的 `LXD5` 有效詞典。改用其他規則或自訂辭典試跑時，選同版的未刪減相容資產。
 
 CLI 可用 `--number-settings FILE` 讀取主詞典的 `numberSettings` JSON 物件，覆蓋資產內編譯的主詞典數字設定。`--format jsonl` 會為數字或時間規則產生的 token 附上 `numberRule`。詞頻批次用此欄位區分規則命中與具體詞條。結構化摘要也會將已登錄計量單位的完整命中區段納入數量訊號。
+
+在 `--format jsonl` 加上 `--number-diagnostics` 可取得勝出與落選的規則、原文 UTF-8 偏移及原因。WASM 的 `analyzeNumbers(text)` 輸出相同座標；既有 `tokenize()` 的 JS 座標沿用 UTF-16。`--number-requests` 可從標準輸入讀取每列 `{"text":"句子"}` 以常駐方式分析。
 
 新舊推論的效度及處理時間可用 [比較程式](corpus/compare_number_patterns.py) 重跑。它在同批資產下比較封存版、新版未啟用樣板、新版啟用樣板的輸出，分開記錄模型載入、CLI 處理與端到端時間。
 

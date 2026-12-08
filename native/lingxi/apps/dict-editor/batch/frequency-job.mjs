@@ -20,6 +20,7 @@ import {
   writeUserDictionary
 } from "./candidate-sampling.mjs";
 import { runLingxiSegmenter } from "./segmenter-runner.mjs";
+import { createRuleWorkspace } from "../rule-workspace.mjs";
 import { wrapDictionaryEntries } from "../number-merge.js";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
@@ -47,6 +48,7 @@ function usage() {
   node batch/frequency-job.mjs --dictionary <Dict.json> [選項]
 
 選項：
+  --workbench <path>         採用指定工作台的生效規則、模型與有效詞條
   --state <path>             狀態檔；預設為 <Dict.json>.frequency-state.json
   --corpus <path>            CKIP 分詞語料，可重複三次；省略時使用專案內三份語料
   --threshold <n>            待計算 canonical 新詞達此數量才執行；預設 20
@@ -72,6 +74,7 @@ function parseArgs(argv) {
   const options = {
     dictionary: process.env.LINGXI_DICTIONARY_PATH || "",
     state: "",
+    workbench: null,
     corpora: [],
     resample: [],
     threshold: parsePositiveInteger(process.env.LINGXI_FREQUENCY_THRESHOLD || "20", "門檻"),
@@ -86,6 +89,10 @@ function parseArgs(argv) {
     const argument = argv[index];
     if (argument === "--dictionary") options.dictionary = argv[++index] || "";
     else if (argument === "--state") options.state = argv[++index] || "";
+    else if (argument === "--workbench") {
+      options.workbench = argv[++index];
+      if (!options.workbench) throw new TypeError("--workbench 後須提供資料夾");
+    }
     else if (argument === "--corpus") options.corpora.push(argv[++index] || "");
     else if (argument === "--threshold") {
       options.threshold = parsePositiveInteger(argv[++index], "門檻");
@@ -127,7 +134,16 @@ async function main() {
     resolve(path)
   );
   const dictionaryText = await readFile(dictionaryPath, "utf8");
-  const { entries: dictionary, numberSettings } = parseFrequencyDictionary(dictionaryText);
+  const { entries: fullDictionary, numberSettings: storedNumberSettings } = parseFrequencyDictionary(dictionaryText);
+  const workspace = options.workbench ? createRuleWorkspace({ directory: options.workbench, masterPath: dictionaryPath }) : null;
+  const active = workspace ? await workspace.frequencyContext() : null;
+  const excluded = new Set(active?.excludedWords ?? []);
+  const dictionary = Object.fromEntries(
+    Object.entries(fullDictionary).filter(([word]) => !excluded.has(word))
+  );
+  const numberSettings = active?.numberSettings ?? storedNumberSettings;
+  const withCurrentVersion = (update) => workspace
+    ? workspace.withFrequencySnapshot(active?.id ?? null, update) : update();
   const normalize = createNormalizer();
   const resample = [...new Set(options.resample.map(normalize))];
   if (resample.length) {
@@ -150,7 +166,7 @@ async function main() {
       );
     }
     state = bootstrapState(dictionary, new Date().toISOString(), normalize);
-    if (!options.dryRun) await writeJsonAtomically(statePath, state);
+    if (!options.dryRun) await withCurrentVersion(() => writeJsonAtomically(statePath, state));
     emit({
       status: options.dryRun ? "bootstrap-dry-run" : "bootstrapped",
       statePath,
@@ -195,6 +211,7 @@ async function main() {
 
     const counts = new Map(plan.map(({ canonical }) => [canonical, 0]));
     const sources = [];
+    const generatedByRule = new Map();
     for (let index = 0; index < corpusPaths.length; index += 1) {
       const candidatePath = join(temporaryDirectory, `source-${index}-candidates.txt`);
       const segmentedPath = join(temporaryDirectory, `source-${index}-segmented.jsonl`);
@@ -206,17 +223,18 @@ async function main() {
       );
       let accepted = new Map(plan.map(({ canonical }) => [canonical, 0]));
       let generated = new Map(accepted);
+      let ruleCounts = new Map();
       let outputLines = 0;
       if (source.candidateLines > 0) {
         await runLingxiSegmenter({
           executable: resolve(options.segmenter),
-          assets: resolve(options.assets),
+          assets: active?.assets ?? resolve(options.assets),
           userDictionary: userDictionaryPath,
           numberSettings: settingsPath,
           input: candidatePath,
           output: segmentedPath
         });
-        ({ accepted, generated, outputLines } = await countAcceptedTokens(
+        ({ accepted, generated, generatedByRule: ruleCounts, outputLines } = await countAcceptedTokens(
           segmentedPath,
           counts.keys(),
           normalize
@@ -230,6 +248,9 @@ async function main() {
       for (const [word, frequency] of accepted) {
         counts.set(word, counts.get(word) + frequency);
       }
+      for (const [rule, count] of ruleCounts) {
+        generatedByRule.set(rule, (generatedByRule.get(rule) ?? 0) + count);
+      }
       sources.push({
         path: source.path,
         bytes: source.bytes,
@@ -241,6 +262,7 @@ async function main() {
         originalTokenOccurrences: mapToObject(source.originalTokenOccurrences),
         acceptedOccurrences: mapToObject(accepted),
         generatedOccurrences: mapToObject(generated),
+        generatedByRule: mapToObject(ruleCounts),
         rejectedOccurrences: Object.fromEntries(
           [...source.rawOccurrences].map(([word, raw]) => [word, raw - accepted.get(word) - generated.get(word)])
         )
@@ -260,6 +282,8 @@ async function main() {
       sampledAt,
       method: "normalized-candidate-resegmentation",
       numberSettings: numberSettingsSource,
+      activeBundle: active?.id ?? null,
+      generatedByRule: mapToObject(generatedByRule),
       words: updated.length,
       zeroFrequencyWords: updated.filter((item) => item.frequency === 0).length,
       provisional: plan,
@@ -267,20 +291,24 @@ async function main() {
     };
 
     if (!options.dryRun) {
-      const [currentDictionary, currentState] = await Promise.all([
-        readFile(dictionaryPath, "utf8"),
-        readFile(statePath, "utf8")
-      ]);
-      if (currentDictionary !== dictionaryText || currentState !== stateText) {
-        throw new Error("統計期間主詞典或詞頻狀態已變更，請重新執行");
-      }
-      await writeJsonAtomically(dictionaryPath, wrapDictionaryEntries(dictionary, numberSettings));
-      await writeJsonAtomically(statePath, state);
+      await withCurrentVersion(async () => {
+        const [currentDictionary, currentState] = await Promise.all([
+          readFile(dictionaryPath, "utf8"),
+          readFile(statePath, "utf8")
+        ]);
+        if (currentDictionary !== dictionaryText || currentState !== stateText) {
+          throw new Error("統計期間主詞典或詞頻狀態已變更，請重新執行");
+        }
+        await writeJsonAtomically(dictionaryPath, wrapDictionaryEntries(fullDictionary, storedNumberSettings));
+        await writeJsonAtomically(statePath, state);
+      });
     }
     emit({
       status: options.dryRun ? "dry-run" : "updated",
       method: state.lastBatch.method,
       numberSettings: numberSettingsSource,
+      activeBundle: active?.id ?? null,
+      generatedByRule: state.lastBatch.generatedByRule,
       dictionaryPath,
       statePath,
       pending: plan.length,

@@ -103,7 +103,9 @@ try {
 
     $web = @('index.html', 'styles.css', 'app.js', 'core.js', 'emotion-taxonomy.json',
         'number-dialog.js', 'number-drafts.js', 'number-merge.js', 'number-revisions.mjs', 'number-rules.js',
-        'number-worker.js', 'measurement-unit-catalog.js')
+        'number-worker.js', 'measurement-unit-catalog.js', 'rule-workbench-ui.js',
+        'rule-workspace.mjs', 'rule-workspace-host.mjs', 'rule-build-runtime.mjs', 'rule-coverage.mjs',
+        'rule-training-job.mjs')
     foreach ($file in $web) { Copy-Item -LiteralPath (Join-Path $editorRoot $file) -Destination $app }
     foreach ($file in @('candidate-sampling.mjs', 'frequency-core.mjs', 'frequency-job.mjs', 'migrate-emotions.mjs', 'segmenter-runner.mjs')) {
         Copy-Item -LiteralPath (Join-Path $editorRoot "batch/$file") -Destination (Join-Path $app 'batch')
@@ -113,6 +115,15 @@ try {
     }
     foreach ($file in @('LingXi-Frequency.cmd', 'LingXi-MigrateEmotions.cmd')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
+    }
+    $pythonCorpus = Join-Path $app 'python/corpus'
+    $pythonAffect = Join-Path $app 'python/resources/affect'
+    New-Item -ItemType Directory -Force -Path $pythonCorpus, $pythonAffect | Out-Null
+    foreach ($file in @('process_corpus.py', 'model_training.py', 'retokenize.py', 'number_settings.py', 'rule_projection.py')) {
+        Copy-Item -LiteralPath (Join-Path $repo "corpus/$file") -Destination $pythonCorpus
+    }
+    foreach ($file in @('emotion-taxonomy.json', 'emotion-lexicon.json')) {
+        Copy-Item -LiteralPath (Join-Path $repo "resources/affect/$file") -Destination $pythonAffect
     }
     foreach ($file in @('lingxi_wasm.js', 'lingxi_wasm_bg.wasm')) {
         Copy-Item -LiteralPath (Join-Path $wasm $file) -Destination (Join-Path $app 'wasm')

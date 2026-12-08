@@ -107,11 +107,18 @@ fn main() -> Result<()> {
         .first()
         .is_some_and(|value| value == "--compile-dictionary")
     {
-        if args.len() != 4 && (args.len() != 6 || args[4] != "--managed-models") {
-            bail!("用法: lingxi-convert --compile-dictionary baseline.bin Dict.json output.bin [--managed-models 目錄]");
+        let studio = args.last().is_some_and(|arg| arg == "--studio-dictionary");
+        if studio {
+            args.pop();
         }
-        let dictionary =
-            compile_dictionary(Path::new(&args[2]), read_baseline_variant_map(&args[1])?)?;
+        if args.len() != 4 && (args.len() != 6 || args[4] != "--managed-models") {
+            bail!("用法: lingxi-convert --compile-dictionary baseline.bin Dict.json output.bin [--managed-models 目錄] [--studio-dictionary]");
+        }
+        let dictionary = compile_dictionary(
+            Path::new(&args[2]),
+            read_baseline_variant_map(&args[1])?,
+            studio,
+        )?;
         let bytes = if let Some(directory) = args.get(5) {
             let directory = Path::new(directory);
             let bmes = fs::read(directory.join("hmm_bmes.bin"))?;
@@ -298,7 +305,11 @@ fn convert_dict(resources: &Path, dictionary_override: Option<&Path>) -> Result<
     }
 
     let canonical = resources.join("Dict.json");
-    compile_dictionary(dictionary_override.unwrap_or(&canonical), variant_map)
+    compile_dictionary(
+        dictionary_override.unwrap_or(&canonical),
+        variant_map,
+        false,
+    )
 }
 
 fn read_baseline_variant_map(path: &str) -> Result<Vec<(char, char)>> {
@@ -309,7 +320,11 @@ fn read_baseline_variant_map(path: &str) -> Result<Vec<(char, char)>> {
         .variant_map)
 }
 
-fn compile_dictionary(source: &Path, variant_map: Vec<(char, char)>) -> Result<DictionaryAsset> {
+fn compile_dictionary(
+    source: &Path,
+    variant_map: Vec<(char, char)>,
+    studio: bool,
+) -> Result<DictionaryAsset> {
     // 正規化：ASCII 小寫（等長）+ 異體字替換（已驗證等長）。
     // 與執行期文字正規化必須完全一致，否則詞典查不到。
     let normalize = |w: &str| -> String {
@@ -368,15 +383,15 @@ fn compile_dictionary(source: &Path, variant_map: Vec<(char, char)>) -> Result<D
                 continue;
             }
         };
-        if !freq.is_finite() || freq <= 0.0 {
+        if !freq.is_finite() || freq < 0.0 || (!studio && freq == 0.0) {
             bail!("詞典詞 {word:?} 缺少有限正頻率；請先由私有原始計數補值");
         }
-        if freq < MIN_DICTIONARY_FREQUENCY {
+        if !studio && freq < MIN_DICTIONARY_FREQUENCY {
             bail!(
                 "詞典詞 {word:?} 頻率 {freq} 低於最低門檻 {MIN_DICTIONARY_FREQUENCY}；請先重建 canonical Dict.json"
             );
         }
-        if tag == "unknownnew" {
+        if tag == "unknownnew" || freq == 0.0 {
             noise += 1;
             continue;
         }

@@ -12,7 +12,9 @@ if (command === "frequency") {
     "--segmenter", join(installRoot, "tools", "lingxi.exe"),
     "--assets", join(installRoot, "models")
   ];
-  if (!argumentsFromUser.includes("--dictionary")) defaults.push("--state", paths.frequency);
+  if (!argumentsFromUser.includes("--dictionary")) {
+    defaults.push("--state", paths.frequency, "--workbench", join(paths.root, "rules"));
+  }
   if (!argumentsFromUser.includes("--corpus")) {
     for (const name of ["trident-traindata-ckip.txt", "news-ckip.txt", "ptt-ckip.txt"]) {
       defaults.push("--corpus", join(paths.training, name));

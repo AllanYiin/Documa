@@ -2,6 +2,7 @@ import {
   applyNumberMerge, canonicalNumberPattern, measurementCategories, measurementUnitKey,
   previewNumberMerge, readNumberSettings, removeNumberRule
 } from "./number-merge.js";
+import { saveNumberRule } from "./number-merge.js";
 import { measurementUnitCatalog } from "./measurement-unit-catalog.js";
 
 const pageSize = 30;
@@ -22,7 +23,7 @@ function button(text, onClick) {
   return control;
 }
 
-export function connectNumberDialog({ getSource, read, write, save, exportRevision, fail }) {
+export function connectNumberDialog({ getSource, read, write, save, exportRevision, prepare, scanCorpus, fail }) {
   const get = (id) => document.getElementById(id);
   const dialog = get("number-merge-dialog");
   const status = get("number-status");
@@ -51,10 +52,12 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   let page = 0;
   let mode;
   let unitsOnly = false;
+  let opening = false;
+  let opener;
   let editingUnit;
   let catalogSelection;
 
-  const current = () => read(mode);
+  const current = () => read(mode, false, unitsOnly);
   const settings = () => readNumberSettings(current().settings ?? undefined);
   const previewIsCurrent = () => Boolean(preview && !outcome &&
     current().rows === preview.rows && previewFormat === settings().numberFormat);
@@ -83,7 +86,7 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   function stopScan() {
     worker?.terminate();
     worker = null;
-    previewButton.textContent = "預覽符合詞";
+    previewButton.textContent = "掃描詞典";
   }
 
   function invalidatePreview(message = "") {
@@ -99,13 +102,16 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     const snapshot = current();
     const editable = previewIsCurrent();
     applyButton.hidden = unitsOnly || !preview || Boolean(outcome);
-    applyButton.disabled = !editable || snapshot.saving || (!!preview?.conflict && !get("number-change-pos").checked);
-    applyButton.textContent = selected.size ? "整併後儲存" : "存入詞典";
-    saveButton.hidden = !snapshot.revision || snapshot.saving;
+    applyButton.disabled = !editable || snapshot.saving || (!snapshot.managedRules && !!preview?.conflict && !get("number-change-pos").checked);
+    applyButton.textContent = snapshot.managedRules ? "儲存樣板草稿" : selected.size ? "整併後儲存" : "存入詞典";
+    get("number-corpus").hidden = unitsOnly || !snapshot.managedRules;
+    get("number-corpus").disabled = snapshot.saving;
+    saveButton.hidden = snapshot.managedRules || !snapshot.revision || snapshot.saving;
     undoButton.hidden = unitsOnly || !snapshot.undo;
     undoButton.disabled = snapshot.saving;
     previewButton.disabled = snapshot.saving;
     unitSave.disabled = snapshot.saving;
+    get("number-close").disabled = snapshot.saving;
     if (unitsOnly) {
       unitName.disabled = snapshot.saving;
       unitCategory.disabled = snapshot.saving;
@@ -117,10 +123,11 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     get("number-reset").hidden = unitsOnly;
     const revisionStatus = get("number-revision-status");
     revisionStatus.hidden = !snapshot.saving && !snapshot.saved;
-    revisionStatus.textContent = snapshot.saving ? "正在自動儲存修訂…" :
+    revisionStatus.textContent = snapshot.saving
+      ? unitsOnly && snapshot.managedRules ? "正在更新單位與生效詞典…" : "正在儲存變更…" :
       snapshot.saved?.storage === "browser" ? "修訂已儲存於此瀏覽器" : "修訂已自動儲存";
     revisionStatus.title = snapshot.saved?.location ?? "";
-    get("number-export").hidden = !snapshot.saved;
+    get("number-export").hidden = snapshot.managedRules || !snapshot.saved;
     const previewIsPrimary = !editable && saveButton.hidden;
     previewButton.classList.toggle("button--primary", previewIsPrimary);
     previewButton.classList.toggle("button--quiet", !previewIsPrimary);
@@ -141,8 +148,9 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     get("number-prev").disabled = page === 0;
     get("number-next").disabled = page === pages - 1;
     get("number-page").textContent = `第 ${page + 1} / ${pages} 頁`;
-    get("number-conflict").hidden = !editable || !preview.conflict;
-    get("number-selection-controls").hidden = !editable;
+    const managed = current().managedRules;
+    get("number-conflict").hidden = managed || !editable || !preview.conflict;
+    get("number-selection-controls").hidden = managed || !editable;
     const checks = get("number-select-eligible");
     const eligible = items.filter(({ reason }) => reason === "eligible");
     checks.disabled = eligible.length === 0;
@@ -151,6 +159,8 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     const reportSelection = () => {
       if (outcome) {
         status.textContent = outcome.message;
+      } else if (editable && managed) {
+        status.textContent = `在 ${preview.rows.length} 筆可見詞條中比對到 ${items.length} 筆。`;
       } else if (editable) {
         status.textContent = `符合 ${items.length} 筆，本次選取整併 ${selected.size} 筆，排除整併 ${excluded} 筆。`;
       } else {
@@ -164,11 +174,11 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
       const li = document.createElement("li");
       const text = document.createElement("span");
       text.id = `number-candidate-${index}`;
-      const description = outcome?.merged.has(index) ? "已整併" :
-        outcome && reason !== "excluded" ? "保留原詞條" : reasonText[reason];
+      const description = managed ? (reason === "eligible" ? "詞性相同" : reasonText[reason]) :
+        outcome?.merged.has(index) ? "已整併" : outcome && reason !== "excluded" ? "保留原詞條" : reasonText[reason];
       const fields = [row.word, row.tag ?? row.pos ?? "未指定詞性", row.frequency, description];
       text.textContent = fields.filter((value) => value !== undefined).join(" · ");
-      if (!editable) {
+      if (!editable || managed) {
         li.append(text);
         return li;
       }
@@ -261,7 +271,7 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
         editingUnit = unit;
         unitName.value = unit;
         unitCategory.value = category;
-        unitSave.textContent = "儲存單位";
+            unitSave.textContent = "儲存單位";
         get("number-unit-cancel").hidden = false;
         unitName.focus();
       });
@@ -370,13 +380,16 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
       const snapshot = current();
       const draft = settings();
       const next = readNumberSettings(edit(draft) ?? draft);
-      const pending = write(mode, snapshot.rows, next, snapshot.undo);
+      const pending = write(mode, snapshot.rows, next, snapshot.undo, unitsOnly);
+      renderActions();
+      const result = await pending;
       refreshPreviewReasons();
-      if (!preview) status.textContent = "設定已更新。";
       renderResults();
       renderSettings();
-      await pending;
-      return true;
+      if (!preview) status.textContent = result?.restoredCount
+        ? "單位已儲存並生效，已恢復 " + result.restoredCount + " 筆詞條。"
+        : unitsOnly && snapshot.managedRules ? "單位已儲存並生效。" : "設定已儲存。";
+      return result ?? true;
     } catch (error) {
       status.textContent = `設定儲存失敗。${error.message}`;
     } finally {
@@ -424,15 +437,19 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   }
 
   document.querySelectorAll('[data-action="number-merge"], [data-action="measurement-units"]').forEach((control) => {
-    control.addEventListener("click", () => {
+    control.addEventListener("click", async () => {
+      if (opening || dialog.open) return;
+      opening = true;
       try {
         mode = control.closest("#number-rules-workspace") ? getSource()
           : control.closest("#custom-workspace") ? "custom" : "dictionary";
-        const snapshot = read(mode, true);
         unitsOnly = control.dataset.action === "measurement-units";
-        get("number-merge-title").textContent = unitsOnly ? "單位表" : "數字樣板整併";
+        await prepare(mode, unitsOnly);
+        const snapshot = read(mode, true, unitsOnly);
+        get("number-merge-title").textContent = unitsOnly ? "單位表" : "逐詞比對";
         get("number-file").textContent = snapshot.name;
         get("number-template-controls").hidden = unitsOnly;
+        get("number-apply-description").hidden = snapshot.managedRules;
         get("number-pattern-settings").hidden = unitsOnly;
         get("number-pattern-settings").open = !unitsOnly && Boolean(control.closest("#number-rules-workspace"));
         get("number-unit-panel").hidden = !unitsOnly;
@@ -441,10 +458,13 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
         clearUnitForm();
         removeChip();
         renderSettings();
+        opener = control;
         dialog.showModal();
         (unitsOnly ? unitName : input).focus();
       } catch (error) {
         fail(error);
+      } finally {
+        opening = false;
       }
     });
   });
@@ -506,7 +526,13 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   previewButton.addEventListener("click", scan);
   get("number-reset").addEventListener("click", () => { removeChip(); input.value = ""; });
   get("number-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", stopScan);
+  dialog.addEventListener("cancel", (event) => {
+    if (current().saving) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    stopScan();
+    if (opener?.getClientRects().length) opener.focus();
+  });
   get("number-prev").addEventListener("click", () => { page -= 1; renderResults(); });
   get("number-next").addEventListener("click", () => { page += 1; renderResults(); });
   get("number-change-pos").addEventListener("change", renderActions);
@@ -539,11 +565,26 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   }));
   get("number-exclude-mode").addEventListener("change", ({ target }) => {
     get("number-protect-row").hidden = target.value === "merge";
+    if (target.value === "merge") get("number-protect").checked = false;
   });
   applyButton.addEventListener("click", async () => {
     if (!previewIsCurrent() || current().saving) return;
     try {
       const snapshot = current();
+      if (snapshot.managedRules) {
+        const config = settings();
+        const existing = config.numberPatterns.find(({ pattern }) => pattern === preview.pattern);
+        const next = saveNumberRule(config, {
+          pattern: preview.pattern, pos: preview.pos, enabled: existing?.enabled ?? true
+        }, existing?.pattern ?? null);
+        const pending = write(mode, snapshot.rows, next, null, false);
+        renderActions();
+        await pending;
+        outcome = { merged: new Set(), message: "樣板草稿已儲存。可用工作區全部語料驗證後建置。" };
+        renderResults();
+        renderSettings();
+        return;
+      }
       const result = applyNumberMerge(preview, snapshot.rows, settings(), selected, get("number-change-pos").checked);
       const unchanged = result.removed.length === 0 && JSON.stringify(result.settings) === JSON.stringify(snapshot.settings);
       const pending = unchanged ? null :
@@ -565,6 +606,10 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     } finally {
       renderActions();
     }
+  });
+  get("number-corpus").addEventListener("click", () => {
+    dialog.close();
+    scanCorpus();
   });
   undoButton.addEventListener("click", async () => {
     const { undo, saving } = current();
@@ -620,7 +665,7 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   });
   catalogAdd.addEventListener("click", async () => {
     let added = 0;
-    if (await editSettings((next) => {
+    const result = await editSettings((next) => {
       const units = next.measurementUnits ??= [];
       const registered = new Set(units.map(({ unit }) => measurementUnitKey(unit)));
       for (const [category, { recommended, optional }] of Object.entries(measurementUnitCatalog)) {
@@ -632,7 +677,8 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
           added += 1;
         }
       }
-    })) {
+    });
+    if (result && !result.restoredCount) {
       status.textContent = `已加入 ${added} 筆單位並儲存。`;
     }
   });

@@ -162,6 +162,7 @@ export async function countAcceptedTokens(
   const targets = new Set(targetWords);
   const accepted = new Map([...targets].map((word) => [word, 0]));
   const generated = new Map(accepted);
+  const generatedByRule = new Map();
   let outputLines = 0;
   const lines = createInterface({
     input: createReadStream(segmentedJsonlPath, { encoding: "utf8" }),
@@ -177,9 +178,13 @@ export async function countAcceptedTokens(
       if (!targets.has(canonical)) continue;
       const counts = token.numberRule ? generated : accepted;
       counts.set(canonical, counts.get(canonical) + 1);
+      if (token.numberRule) {
+        const rule = token.ruleId ?? token.numberRule;
+        generatedByRule.set(rule, (generatedByRule.get(rule) ?? 0) + 1);
+      }
     }
   }
-  return { accepted, generated, outputLines };
+  return { accepted, generated, generatedByRule, outputLines };
 }
 
 export async function writeUserDictionary(path, plan) {

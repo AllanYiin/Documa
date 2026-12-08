@@ -22,7 +22,7 @@ import {
   serializeCustomLexicon
 } from "./core.js";
 import { connectNumberDialog } from "./number-dialog.js";
-import { connectNumberRules } from "./number-rules.js";
+import { callRuleWorkspace, connectRuleWorkbench } from "./rule-workbench-ui.js";
 import {
   clearNumberDraft, numberSourceKey, readNumberDraft, readNumberRevision,
   saveNumberDraft, saveNumberRevision
@@ -33,6 +33,7 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const numberFormat = new Intl.NumberFormat("zh-TW");
 const CUSTOM_PAGE_SIZE = 50;
 const desktop = window.lingxiStudio;
+const workspaceFocus = new Map();
 
 const state = {
   mode: "dictionary",
@@ -265,7 +266,8 @@ function debounce(callback, delay = 160) {
 }
 
 function activeFileMode() {
-  return state.mode === "numbers" ? state.numberSource : state.mode;
+  if (state.mode === "numbers") return state.numberSource;
+  return state.mode === "versions" ? "dictionary" : state.mode;
 }
 
 function hasLoadedFile(mode = activeFileMode()) {
@@ -303,8 +305,18 @@ function updateChrome() {
     training: "開啟訓練資料"
   };
   elements.openButton.querySelector("span").textContent = openLabels[fileMode];
-  if (isNumbers) numberRules.render(fileMode, state.busy, openLabels[fileMode]);
+  const versions = state.mode === "versions";
+  elements.openButton.hidden = versions;
+  elements.saveButton.hidden = versions;
   elements.saveButton.disabled = !loaded || !store.dirty || state.busy;
+  const source = $("#dictionary-source-row");
+  source.hidden = !["dictionary", "custom"].includes(state.mode);
+  if (!source.hidden) $("#dictionary-source").value = state.mode;
+  workbench.update({
+    mode: state.mode,
+    source: state.numberSource,
+    dictionary: state.dictionary.ruleManaged?.masterHash ?? null
+  });
 
   elements.dictionaryEmpty.hidden = hasLoadedFile("dictionary");
   elements.dictionaryEditor.hidden = !hasLoadedFile("dictionary");
@@ -317,13 +329,13 @@ function updateChrome() {
 }
 
 function setMode(mode) {
-  if (!["dictionary", "custom", "affect", "training", "numbers"].includes(mode) || state.mode === mode) return;
+  if (!["dictionary", "custom", "affect", "training", "numbers", "versions"].includes(mode) || state.mode === mode) return;
   if (mode === "numbers" && (state.mode === "dictionary" || state.mode === "custom")) {
     state.numberSource = state.mode;
   }
   state.mode = mode;
   $$(".mode-switch__button").forEach((button) => {
-    const active = button.dataset.mode === mode;
+    const active = button.dataset.mode === (mode === "custom" ? "dictionary" : mode);
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-current", active ? "page" : "false");
   });
@@ -332,6 +344,7 @@ function setMode(mode) {
     custom: elements.customWorkspace,
     affect: elements.affectWorkspace,
     numbers: elements.numbersWorkspace,
+    versions: $("#versions-workspace"),
     training: elements.trainingWorkspace
   })) {
     workspace.hidden = name !== mode;
@@ -340,6 +353,8 @@ function setMode(mode) {
   elements.selectionBar.hidden = mode !== "dictionary" || state.dictionary.selected.size === 0;
   hideAlert();
   updateChrome();
+  const remembered = workspaceFocus.get(mode);
+  if (remembered?.isConnected && !remembered.closest("[hidden]")) remembered.focus({ preventScroll: true });
 }
 
 function showAlert(title, message) {
@@ -410,7 +425,11 @@ async function pickLocalFile(kind) {
   if (desktop) {
     const record = await desktop.open(kind);
     if (!record) return null;
-    return { file: new File([record.text], record.name), handle: desktopFileHandle(record) };
+    return {
+      file: new File([record.text], record.name),
+      handle: record.managed ? null : desktopFileHandle(record),
+      managed: record.managed ? record : null
+    };
   }
   const dictionary = kind !== "training";
   if ("showOpenFilePicker" in window && window.isSecureContext) {
@@ -440,12 +459,37 @@ async function pickLocalFile(kind) {
   );
 }
 
+async function confirmImport(file, mode) {
+  const text = await file.text();
+  const count = mode === "training"
+    ? parseTrainingText(text).length
+    : mode === "dictionary"
+      ? parseDictionaryText(text).rows.length
+      : (mode === "custom" ? parseCustomLexiconText(text) : JSON.parse(text)).entries?.length;
+  return askConfirmation({
+    title: "預覽開啟的檔案",
+    message: file.name + (Number.isFinite(count) ? " · " + numberFormat.format(count) + " 筆" : ""),
+    confirmLabel: "開啟這份檔案"
+  });
+}
+
 async function openCurrentFile() {
   const mode = activeFileMode();
   try {
+    if (mode === "dictionary" && !desktop) {
+      let record = await callRuleWorkspace("open");
+      if (!record) {
+        const selected = await pickLocalFile("dictionary");
+        if (!selected || !await confirmImport(selected.file, "dictionary")) return;
+        await callRuleWorkspace("import", { text: await selected.file.text() });
+        record = await callRuleWorkspace("open");
+      }
+      await loadDictionaryFile(new File([record.text], "Dict.json"), null, record);
+      return;
+    }
     const picked = await pickLocalFile(mode);
-    if (!picked) return;
-    if (mode === "dictionary") await loadDictionaryFile(picked.file, picked.handle);
+    if (!picked || (mode !== "dictionary" && !await confirmImport(picked.file, mode))) return;
+    if (mode === "dictionary") await loadDictionaryFile(picked.file, picked.handle, picked.managed);
     else if (mode === "custom") await loadCustomFile(picked.file, picked.handle);
     else if (mode === "affect") await loadAffectFile(picked.file, picked.handle);
     else await loadTrainingFile(picked.file, picked.handle);
@@ -454,7 +498,7 @@ async function openCurrentFile() {
   }
 }
 
-async function loadDictionaryFile(file, handle = null) {
+async function loadDictionaryFile(file, handle = null, managed = null) {
   showLoading("正在解析詞典", `${file.name} · 大型詞典可能需要幾秒鐘`);
   hideAlert();
   await nextPaint();
@@ -466,6 +510,7 @@ async function loadDictionaryFile(file, handle = null) {
     dict.rowById = new Map(parsed.rows.map((row) => [row.id, row]));
     dict.filteredRows = [];
     dict.fileHandle = handle;
+    dict.ruleManaged = managed;
     dict.fileName = file.name;
     dict.dirty = false;
     dict.numberSettings = parsed.numberSettings;
@@ -476,7 +521,7 @@ async function loadDictionaryFile(file, handle = null) {
     dict.nextId = parsed.rows.length + 1;
     resetDictionaryFilters(false);
     applyDictionaryFilters();
-    await restoreNumberDraft("dictionary", file, text);
+    if (!managed) await restoreNumberDraft("dictionary", file, text);
     if (parsed.warnings.length) {
       showAlert(
         "部分詞條未載入",
@@ -912,6 +957,18 @@ async function saveCurrentFile() {
   hideAlert();
 
   try {
+    if (mode === "dictionary" && store.ruleManaged) {
+      const payload = await callRuleWorkspace("saveVisible", {
+        text: serializeDictionaryRows(store.rows, store.numberSettings),
+        expectedActive: store.ruleManaged.id,
+        expectedHash: store.ruleManaged.masterHash
+      });
+      store.ruleManaged = { id: store.ruleManaged.id, masterHash: payload.masterHash };
+      store.dirty = false;
+      toast("詞典編輯已儲存", "重新掃描並建置後會套用至推論。");
+      updateChrome();
+      return;
+    }
     if (store.numberSession?.managed) {
       if (mode === "custom") readCustomForm();
       await saveNumberWorkspace(mode);
@@ -1578,6 +1635,7 @@ function loadDictionaryDemo() {
     filteredRows: [],
     rowById: new Map(parsed.rows.map((row) => [row.id, row])),
     fileHandle: null,
+    ruleManaged: null,
     fileName: "Dict.demo.json",
     dirty: true,
     numberSettings: null,
@@ -1919,9 +1977,10 @@ function installEventHandlers() {
         custom: elements.customQuery,
         affect: elements.affectFilterQuery,
         training: elements.trainingQuery,
-        numbers: $("#number-rules-query")
+        numbers: $("#rule-search")
       };
-      if (!search[state.mode].closest("[hidden]")) search[state.mode].focus();
+      const field = search[state.mode];
+      if (field && !field.closest("[hidden]")) field.focus();
     }
     if (event.key === "Escape" && !elements.newWordDrawer.hidden) closeNewWordDrawer();
   });
@@ -1938,26 +1997,100 @@ if (desktop) {
   $("#dictionary-opening-description").textContent = "開啟安裝程式存放在 .lingxi 的主詞典。";
 }
 installEventHandlers();
-const numberRules = connectNumberRules({
-  read: (mode) => hasLoadedFile(mode) ? readNumberWorkspace(mode) : null,
-  write: (mode, rows, settings, undo) => {
-    if (mode === "custom") readCustomForm();
-    return writeNumberWorkspace(mode, rows, settings, undo);
-  },
+const workbench = connectRuleWorkbench({
+  context: () => ({
+    custom: state.custom.data,
+    hasWord: (mode, word) => (mode === "custom" ? state.custom.data.entries : state.dictionary.rows)
+      .some((row) => row.word === word)
+  }),
   setSource: (source) => {
     state.numberSource = source;
     hideAlert();
     updateChrome();
   },
   open: openCurrentFile,
-  confirm: askConfirmation
+  saveCustom: (settings) => {
+    const custom = readCustomForm();
+    return writeNumberWorkspace("custom", custom.entries, settings, null);
+  },
+  onVersionChange: async () => {
+    if (state.dictionary.ruleManaged) {
+      const record = await callRuleWorkspace("open");
+      await loadDictionaryFile(new File([record.text], "Dict.json"), null, record);
+    }
+  },
+  ask: askConfirmation,
+  download: downloadText,
+  openFlow: () => {
+    state.numberSource = "dictionary";
+    setMode("numbers");
+  },
+  canActivate: () => {
+    if (!state.dictionary.dirty) return true;
+    showAlert("主詞典仍有草稿", "請先儲存詞典編輯，再掃描、建置或切換版本。");
+    return false;
+  }
 });
+$("#dictionary-source").addEventListener("change", ({ target }) => setMode(target.value));
+$("#main-content").addEventListener("focusin", ({ target }) => {
+  if (target.closest(".workspace")) workspaceFocus.set(state.mode, target);
+});
+let dialogRules;
+let dialogUnits;
+let dialogSave = null;
 connectNumberDialog({
-  getSource: activeFileMode,
-  read: readNumberWorkspace,
-  write: writeNumberWorkspace,
+  getSource: () => state.numberSource,
+  prepare: async (mode, unitsOnly) => {
+    if (!hasLoadedFile(mode)) throw new Error("請先開啟要維護的詞典。");
+    if (mode === "dictionary" && state.dictionary.ruleManaged) {
+      if (unitsOnly) dialogUnits = await callRuleWorkspace("units");
+      else dialogRules = await callRuleWorkspace("rules");
+    }
+  },
+  read: (mode, opening, unitsOnly) => {
+    const snapshot = readNumberWorkspace(mode, opening);
+    if (mode !== "dictionary" || !state.dictionary.ruleManaged) return snapshot;
+    return {
+      ...snapshot, managedRules: true, saving: Boolean(dialogSave),
+      settings: unitsOnly ? { ...snapshot.settings, measurementUnits: dialogUnits.measurementUnits } : dialogRules.numberSettings
+    };
+  },
+  write: (mode, rows, settings, undo, unitsOnly) => {
+    if (mode !== "dictionary" || !state.dictionary.ruleManaged) return writeNumberWorkspace(mode, rows, settings, undo);
+    if (unitsOnly && state.dictionary.dirty) throw new Error("請先儲存主詞典的詞條變更，再更新單位。");
+    dialogSave = (async () => {
+      if (!unitsOnly) {
+        dialogRules = await callRuleWorkspace("saveRules", { baseRev: dialogRules.rev, numberSettings: settings });
+        await workbench.reload();
+        return;
+      }
+      let job = await callRuleWorkspace("saveUnits", {
+        expectedActive: dialogUnits.id, measurementUnits: settings.measurementUnits
+      });
+      while (job.status === "running") {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        job = await callRuleWorkspace("job", { id: job.id });
+      }
+      if (job.status !== "complete") throw new Error(job.error ?? "無法儲存單位");
+      dialogUnits = await callRuleWorkspace("units");
+      const record = await callRuleWorkspace("open");
+      if (job.result?.restoredCount) {
+        await loadDictionaryFile(new File([record.text], "Dict.json"), null, record);
+      } else {
+        state.dictionary.ruleManaged = record;
+      }
+      await workbench.reload();
+      return job.result;
+    })().finally(() => { dialogSave = null; });
+    return dialogSave;
+  },
   save: saveNumberWorkspace,
   exportRevision: exportNumberWorkspace,
-  fail: (error) => showAlert("無法開啟數字樣板整併", error.message)
+  scanCorpus: () => {
+    state.numberSource = "dictionary";
+    setMode("numbers");
+    void workbench.scanCorpus();
+  },
+  fail: (error) => showAlert("無法開啟工具", error.message)
 });
 updateChrome();

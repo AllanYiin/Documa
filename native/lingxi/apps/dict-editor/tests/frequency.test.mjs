@@ -120,7 +120,7 @@ test("樣板、單位與內建數值推論分開計數，保留同形受保護�
   const root = await fixtureDirectory();
   const segmented = join(root, "numbers.jsonl");
   const rows = [
-    { tokens: [{ w: "一公里", numberRule: "post.measurement_unit" }] },
+    { tokens: [{ w: "一公里", numberRule: "post.measurement_unit", ruleId: "length-km" }] },
     { tokens: [{ w: "一公里" }] },
     { tokens: [{ w: "第2組", numberRule: "post.number_pattern" }] },
     { tokens: [{ w: "2026年", numberRule: "pre.numeric_time" }] },
@@ -131,6 +131,9 @@ test("樣板、單位與內建數值推論分開計數，保留同形受保護�
 
   assert.deepEqual(Object.fromEntries(result.accepted), { 一公里: 1, 第2組: 0, "2026年": 0, 保留詞: 1 });
   assert.deepEqual(Object.fromEntries(result.generated), { 一公里: 1, 第2組: 1, "2026年": 1, 保留詞: 0 });
+  assert.deepEqual(Object.fromEntries(result.generatedByRule), {
+    "length-km": 1, "post.number_pattern": 1, "pre.numeric_time": 1
+  });
 });
 
 test("指定重新統計時只選指定詞，並排除尚未統計詞條的預設頻率", () => {

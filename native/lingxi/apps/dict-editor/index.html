@@ -24,19 +24,19 @@
 
       <nav class="mode-switch" aria-label="工作模式">
         <button class="mode-switch__button is-active" type="button" data-mode="dictionary" aria-current="page">
-          詞典編輯
+          詞典
         </button>
         <button class="mode-switch__button" type="button" data-mode="training">
           訓練資料
-        </button>
-        <button class="mode-switch__button" type="button" data-mode="custom">
-          自訂辭典
         </button>
         <button class="mode-switch__button" type="button" data-mode="numbers" aria-controls="number-rules-workspace">
           數字規則
         </button>
         <button class="mode-switch__button" type="button" data-mode="affect">
           情感標註
+        </button>
+        <button class="mode-switch__button" type="button" data-mode="versions" aria-controls="versions-workspace">
+          建置與版本
         </button>
       </nav>
 
@@ -79,6 +79,10 @@
         </button>
       </div>
 
+      <label class="field dictionary-source" id="dictionary-source-row">
+        <span>詞典來源</span>
+        <select id="dictionary-source"><option value="dictionary">主詞典</option><option value="custom">自訂辭典</option></select>
+      </label>
       <section class="workspace is-active" id="dictionary-workspace" aria-labelledby="dictionary-title">
         <h1 class="visually-hidden" id="dictionary-title">詞典編輯器</h1>
 
@@ -132,7 +136,7 @@
               <button class="button button--quiet" id="preview-emotion-migration" type="button">
                 預覽情感遷移
               </button>
-              <button class="button button--quiet" type="button" data-action="number-merge">數字樣板整併</button>
+              <button class="button button--quiet" type="button" data-action="number-merge">逐詞比對</button>
               <button class="button button--quiet" type="button" data-action="measurement-units">單位表</button>
               <button class="button button--quiet" id="open-replace-button" type="button">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -262,18 +266,21 @@
               <input id="custom-query" type="search" autocomplete="off" placeholder="搜尋詞語" />
             </label>
             <div class="tool-strip__actions">
-              <button class="button button--quiet" type="button" data-action="number-merge">數字樣板整併</button>
+              <button class="button button--quiet" type="button" data-action="number-merge">逐詞比對</button>
               <button class="button button--quiet" type="button" data-action="measurement-units">單位表</button>
               <button class="button button--quiet" type="button" data-action="import-custom">匯入專業詞文字檔</button>
               <button class="button button--dark" id="custom-add" type="button">新增詞條</button>
             </div>
           </div>
-          <div class="filter-panel structured-form custom-settings">
+          <details class="workspace-options">
+            <summary>辭典設定</summary>
+            <div class="filter-panel structured-form custom-settings">
             <label class="field"><span>辭典 ID</span><input id="custom-id" required /></label>
             <label class="field"><span>領域</span><input id="custom-domain" required /></label>
             <label class="field field--number"><span>優先序（-10..10）</span><input id="custom-priority" type="number" min="-10" max="10" /></label>
             <label class="field custom-enabled-field"><input id="custom-enabled" type="checkbox" /><span>啟用辭典</span></label>
-          </div>
+            </div>
+          </details>
           <div class="table-region">
             <div class="table-scroll" id="custom-table-scroll">
               <table class="data-table">
@@ -305,67 +312,110 @@
       </section>
 
       <section class="workspace" id="number-rules-workspace" aria-labelledby="number-rules-title" hidden>
-        <div class="editor-shell number-rules">
+        <div class="editor-shell number-rules rule-flow">
           <div class="number-rules__header">
-            <h1 id="number-rules-title">數字規則 <code>@num</code></h1>
-            <label class="field">
-              <span>詞典來源</span>
-              <select id="number-rules-source">
-                <option value="dictionary">主詞典</option>
-                <option value="custom">自訂辭典</option>
-              </select>
+            <h1 id="number-rules-title">數字規則</h1>
+            <label class="field"><span>詞典來源</span>
+              <select id="number-rules-source"><option value="dictionary">主詞典</option><option value="custom">自訂辭典</option></select>
             </label>
-            <p class="number-rules__file" id="number-rules-file"></p>
+            <p id="rule-flow-state" role="status"></p>
           </div>
           <div class="number-rules__empty" id="number-rules-unloaded">
-            <p>開啟詞典後即可檢視與維護其中的數字規則。</p>
+            <p>開啟詞典後管理樣板、單位和例外。</p>
             <button class="button button--primary" id="number-rules-open" type="button">開啟詞典</button>
           </div>
           <div id="number-rules-loaded" hidden>
-            <div class="number-rules__tools">
-              <label class="field">
-                <span>搜尋樣板</span>
-                <input type="search" id="number-rules-query" placeholder="例如 @num個" autocomplete="off">
-              </label>
-              <label class="field">
-                <span>數字範圍</span>
-                <select id="number-rules-format">
-                  <option value="dotDecimal">整數與小數，例如 1,234.5</option>
-                  <option value="integerOnly">僅整數，例如 1,234</option>
-                  <option value="commaDecimal" hidden>舊版逗號小數設定</option>
-                </select>
-              </label>
-              <div class="number-rules__actions">
-                <button class="button button--primary" id="number-rules-add" type="button">新增規則</button>
-                <button class="button button--quiet" type="button" data-action="number-merge">整併與排除設定</button>
-              </div>
-            </div>
-            <form class="number-rules__form" id="number-rules-form" hidden>
-              <h2 id="number-rules-form-title">新增規則</h2>
-              <fieldset class="number-rules__fields" aria-labelledby="number-rules-form-title">
-                <label class="field">
-                  <span>樣板</span>
-                  <input id="number-rule-pattern" placeholder="例如 第@num名" autocomplete="off" required>
-                </label>
-                <label class="field">
-                  <span>詞性</span>
-                  <select id="number-rule-pos">
-                    <option value="Neu">數量詞（Neu）</option>
-                    <option value="Nd">時間詞（Nd）</option>
-                    <option value="Nc">地方詞（Nc）</option>
-                  </select>
-                </label>
-                <label class="check-field"><input id="number-rule-enabled" type="checkbox" checked>啟用</label>
-                <div class="number-rules__actions">
-                  <button class="button button--primary" type="submit">儲存規則</button>
-                  <button class="button button--quiet" id="number-rule-cancel" type="button">取消</button>
+            <nav class="rule-flow__steps" aria-label="數字規則步驟">
+              <button type="button" class="button button--text" data-rule-step="rules">1 管理規則</button>
+              <button type="button" class="button button--text" data-rule-step="preview">2 試跑並掃描</button>
+              <button type="button" class="button button--text" data-rule-step="review">3 審核排除</button>
+              <button type="button" class="button button--text" data-rule-step="build">4 建置與啟用</button>
+            </nav>
+            <section data-rule-panel="rules" aria-labelledby="rule-list-title">
+              <header class="rule-flow__section">
+                <h2 id="rule-list-title" tabindex="-1">數字樣板與例外</h2>
+                <div class="rule-flow__actions">
+                  <button class="button button--quiet" type="button" data-action="number-merge">逐詞比對</button>
+                  <button class="button button--quiet" type="button" data-action="measurement-units">單位表</button>
                 </div>
-              </fieldset>
-            </form>
-            <p class="number-rules__status" id="number-rules-status" role="status"></p>
-            <p class="number-rules__empty" id="number-rules-no-matches"></p>
-            <ul class="number-rules__list" id="number-rules-list" aria-label="已儲存數字規則"></ul>
+                <div class="rule-flow__actions">
+                  <label class="field"><span>類型</span>
+                    <select id="rule-kind-filter"><option value="all">全部</option><option value="pattern">數字樣板</option><option value="exception">例外</option></select>
+                  </label>
+                  <label class="field"><span>搜尋規則</span><input id="rule-search" type="search" autocomplete="off"></label>
+                  <label class="field"><span>數字範圍</span><select id="rule-format"><option value="dotDecimal">整數與小數</option><option value="integerOnly">手動樣板僅整數</option><option value="commaDecimal">逗號小數</option></select></label>
+                  <button class="button button--quiet" id="rule-discard" type="button" hidden>捨棄草稿</button>
+                  <button class="button button--primary" id="rule-add" type="button">新增規則</button>
+                </div>
+              </header>
+              <form id="rule-edit" class="rule-flow__form" hidden>
+                <label class="field"><span>類型</span><select id="rule-edit-kind"><option value="pattern">數字樣板</option><option value="exception">例外</option></select></label>
+                <label class="field"><span id="rule-edit-value-label">樣板</span><input id="rule-edit-value" required autocomplete="off"></label>
+                <label class="field" data-edit-field="pattern"><span>詞性</span><select id="rule-edit-pos"><option value="Neu">數量詞（Neu）</option><option value="Nd">時間詞（Nd）</option><option value="Nc">地方詞（Nc）</option></select></label>
+                <label data-edit-field="pattern"><input id="rule-edit-enabled" type="checkbox" checked> 啟用</label>
+                <label class="field" data-edit-field="exception" hidden><span>遇到這個詞時</span><select id="rule-edit-exception" aria-describedby="rule-exception-help"><option value="merge">整併時留下這個詞</option><option value="inference">這個詞不用任何數字樣板</option><option value="pattern">這個詞不用下面選的樣板</option></select></label>
+                <p class="rule-flow__wide" id="rule-exception-help" data-edit-field="exception" hidden></p>
+                <label id="rule-protect-whole-row" hidden><input id="rule-protect-whole" type="checkbox"> 分詞時把它切成一個詞</label>
+                <label class="field" id="rule-edit-exception-pattern-row" hidden><span>指定樣板</span><input id="rule-edit-exception-pattern" placeholder="@num樓"></label>
+                <button class="button button--primary" type="submit">儲存規則</button>
+                <button class="button button--quiet" id="rule-edit-cancel" type="button">取消</button>
+              </form>
+              <ul class="number-rules__list" id="rule-list" aria-label="數字規則清單"></ul>
+              <p id="rule-list-empty">目前沒有規則。</p>
+            </section>
+            <section data-rule-panel="preview" aria-labelledby="rule-preview-title" hidden>
+              <h2 id="rule-preview-title" tabindex="-1">試跑與覆蓋掃描</h2>
+              <form class="rule-flow__form" id="rule-preview">
+                <label class="field rule-flow__wide"><span>試跑例句</span><input id="rule-preview-text" required placeholder="步道長一公里，入口在10樓。"></label>
+                <button class="button button--quiet" type="submit">試跑例句</button>
+              </form>
+              <div class="rule-flow__compare" id="rule-comparison" hidden>
+                <div><h3>目前分詞</h3><ul id="rule-preview-before"></ul></div>
+                <div><h3>草稿結果</h3><ul id="rule-preview-after"></ul></div>
+              </div>
+              <button class="button button--primary" id="rule-scan-corpus" type="button">用工作區全部語料驗證</button>
+              <form id="rule-scan" class="rule-flow__form">
+                <label class="field rule-flow__wide"><span>覆蓋審核例句</span><textarea id="rule-documents" rows="4" placeholder="來源一＋Tab＋步道長一公里。"></textarea></label>
+                <p class="rule-flow__wide">每行以來源名稱、Tab、句子組成。核准排除前至少需要三個不同句子、兩份來源。</p>
+                <label class="field"><span>匯入例句文字檔</span><input id="rule-document-files" type="file" accept=".txt,text/plain" multiple></label>
+                <button class="button button--primary" type="submit">只用這些例句掃描</button>
+                <ul id="rule-import-preview" class="rule-flow__wide" aria-label="匯入例句預覽" hidden></ul>
+              </form>
+            </section>
+            <section data-rule-panel="review" aria-labelledby="rule-review-title" hidden>
+              <h2 id="rule-review-title" tabindex="-1">審核排除</h2>
+              <p id="rule-review-summary"></p>
+              <ul class="rule-flow__review" id="rule-review-list" aria-label="待審核詞條"></ul>
+              <div class="rule-flow__actions">
+                <button class="button button--quiet" type="button" id="rule-select-eligible">勾選可排除項目</button>
+                <button class="button button--primary" type="button" id="rule-approve">確認審核</button>
+              </div>
+            </section>
+            <section data-rule-panel="build" aria-labelledby="rule-build-title" hidden>
+              <h2 id="rule-build-title" tabindex="-1">建置與啟用</h2>
+              <p id="rule-build-summary"></p>
+              <label id="rule-retrain-label" hidden><input id="rule-retrain" type="checkbox"> 使用已備妥的本機語料重新訓練模型</label>
+              <div class="rule-flow__actions">
+                <button class="button button--primary" type="button" id="rule-build">建置新版本</button>
+                <button class="button button--primary" type="button" id="rule-activate" hidden>啟用這個版本</button>
+              </div>
+            </section>
+            <p id="rule-info" class="number-rules__status" role="status"></p>
+            <button class="button button--quiet" id="rule-job-cancel" type="button" hidden>取消工作</button>
           </div>
+        </div>
+      </section>
+
+      <section class="workspace" id="versions-workspace" aria-labelledby="versions-title" hidden>
+        <div class="editor-shell number-rules rule-flow">
+          <h1 id="versions-title">建置與版本</h1>
+          <p id="versions-summary" role="status"></p>
+          <div class="rule-flow__actions">
+            <button id="versions-open-flow" class="button button--primary" type="button">開啟建置流程</button>
+            <button id="versions-export" class="button button--quiet" type="button">下載有效詞典</button>
+            <button id="versions-recover" class="button button--quiet" type="button" hidden>恢復中斷的工作</button>
+          </div>
+          <ul class="number-rules__list" id="versions-list" aria-label="已驗證版本"></ul>
         </div>
       </section>
 
@@ -460,6 +510,8 @@
                 </svg>
                 隨機 100 筆
               </button>
+              <details class="workspace-options workspace-options--inline">
+                <summary>更多訓練工具</summary>
               <button class="button button--quiet" id="training-replace-button" type="button">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d="M4 8h12M13 5l3 3-3 3M20 16H8M11 13l-3 3 3 3" />
@@ -470,6 +522,7 @@
                 潛在新詞
                 <span class="badge" id="new-word-count">0</span>
               </button>
+              </details>
             </div>
           </div>
 
@@ -634,6 +687,104 @@
       </form>
     </dialog>
 
+    <dialog class="modal number-merge" id="number-merge-dialog" aria-labelledby="number-merge-title">
+      <header class="modal__header">
+        <div>
+          <h2 id="number-merge-title">逐詞比對</h2>
+          <p id="number-file"></p>
+          <p id="number-revision-status" role="status" hidden></p>
+        </div>
+        <button class="button button--quiet" id="number-close" type="button">關閉</button>
+      </header>
+      <div class="modal__body">
+        <div class="number-controls" id="number-template-controls">
+          <label class="field" id="number-input-label">
+            <span>詞條樣板</span>
+            <input id="number-input" placeholder="@num個" autocomplete="off">
+          </label>
+          <div id="number-parts" class="number-parts" role="group" aria-label="詞條樣板" hidden>
+            <input id="number-prefix" aria-label="數字前文字" placeholder="前綴">
+            <button class="number-chip" id="number-chip" type="button" draggable="false"
+              aria-label="移除整顆 @number 標籤" title="數字標籤只能整顆移除">@number</button>
+            <input id="number-suffix" aria-label="數字後文字" placeholder="後綴">
+          </div>
+          <label class="field"><span>詞性</span>
+            <select id="number-pos"><option value="Neu">數量詞（Neu）</option><option value="Nd">時間詞（Nd）</option><option value="Nc">地方詞（Nc）</option></select>
+          </label>
+          <button class="button button--primary" id="number-preview" type="button">掃描詞典</button>
+        </div>
+        <p id="number-status" role="status" aria-live="polite"></p>
+        <section id="number-results" aria-label="符合詞" hidden>
+          <div id="number-selection-controls">
+            <p id="number-apply-description">套用整併時，勾選的原詞條會被移除，改用樣板。取消勾選只影響本次。設定「排除整併」會在後續整併中保留原詞條。</p>
+            <label class="check-field"><input id="number-select-eligible" type="checkbox"> 勾選所有可直接整併的詞條</label>
+          </div>
+          <ul id="number-candidates" class="number-candidates"></ul>
+          <div class="number-pagination" id="number-pagination">
+            <button class="button button--quiet" id="number-prev" type="button">上一頁</button>
+            <span id="number-page"></span>
+            <button class="button button--quiet" id="number-next" type="button">下一頁</button>
+          </div>
+          <label class="check-field" id="number-conflict" hidden><input id="number-change-pos" type="checkbox"> 更新既有樣板的詞性</label>
+        </section>
+        <details class="number-settings-panel" id="number-pattern-settings">
+          <summary>樣板與排除設定</summary>
+          <label class="field"><span>數字範圍</span>
+            <select id="number-format">
+              <option value="dotDecimal">整數與小數，例如 1,234.5</option>
+              <option value="integerOnly">僅整數，例如 1,234</option>
+              <option value="commaDecimal" hidden>舊版逗號小數設定</option>
+            </select>
+          </label>
+          <ul class="number-settings-list" id="number-saved" aria-label="已儲存樣板"></ul>
+          <div class="number-exclusions">
+            <label class="field"><span>完整詞</span><input id="number-exclude-word" placeholder="例如 百年好合"></label>
+            <label class="field"><span>排除方式</span>
+              <select id="number-exclude-mode" aria-describedby="number-exclusion-help">
+                <option value="merge">整併時留下這個詞</option>
+                <option value="active">這個詞不用目前的樣板</option>
+                <option value="all">這個詞不用任何數字樣板</option>
+              </select>
+            </label>
+            <label class="check-field" id="number-protect-row" hidden><input id="number-protect" type="checkbox"> 分詞時把它切成一個詞</label>
+            <button class="button button--quiet" id="number-add-exclusion" type="button">加入例外</button>
+          </div>
+          <p class="muted" id="number-exclusion-help">例如保留詞典中的「一公里」，或讓「百年好合」分詞時維持一整個詞。勾選整詞時，請先將完整詞加入詞典。</p>
+          <ul class="number-settings-list" id="number-exclusions" aria-label="排除清單"></ul>
+          <button class="button button--quiet" id="number-export" type="button" hidden>匯出修訂 JSON</button>
+        </details>
+        <section id="number-unit-panel" hidden aria-label="測量單位">
+          <p>加入重量、長度或體積的單位後，數字與單位會一起參與分詞。</p>
+          <div class="number-exclusions">
+            <label class="field"><span>單位名稱或縮寫</span><input id="number-unit-name" placeholder="例如 斤、kg、cm、mL、fl oz" autocomplete="off"></label>
+            <label class="field"><span>類別</span>
+              <select id="number-unit-category">
+                <option value="weight">重量</option><option value="length">長度</option><option value="volume">體積</option>
+              </select>
+            </label>
+            <button class="button button--primary" id="number-unit-save" type="button">加入單位</button>
+          </div>
+          <button class="button button--quiet" id="number-unit-cancel" type="button" hidden>取消編輯</button>
+          <details class="number-settings-panel" id="number-unit-catalog">
+            <summary>加入常用單位</summary>
+            <p>容易和普通文字混淆的縮寫預設不勾選。</p>
+            <div id="number-unit-catalog-groups"></div>
+            <p id="number-unit-catalog-count" role="status"></p>
+            <button class="button button--primary" id="number-unit-catalog-add" type="button" disabled>加入選取單位</button>
+          </details>
+          <p id="number-unit-empty">尚未登錄單位。</p>
+          <ul class="number-settings-list" id="number-unit-list" aria-label="已登錄單位"></ul>
+        </section>
+      </div>
+      <footer class="modal__footer">
+        <button class="button button--quiet" id="number-reset" type="button">重新開始</button>
+        <button class="button button--quiet" id="number-corpus" type="button" hidden>用工作區全部語料驗證草稿</button>
+        <button class="button button--quiet" id="number-undo" type="button" hidden>撤銷整併</button>
+        <button class="button button--primary" id="number-apply" type="button" hidden>整併選取項目</button>
+        <button class="button button--quiet" id="number-save" type="button" hidden>重試儲存</button>
+      </footer>
+    </dialog>
+
     <dialog class="modal modal--compact" id="confirm-dialog" aria-labelledby="confirm-title">
       <form method="dialog">
         <header class="modal__header">
@@ -684,101 +835,6 @@
     <input id="dictionary-file-input" type="file" accept=".json,application/json" hidden />
     <input id="training-file-input" type="file" accept=".txt,text/plain" hidden />
 
-    <dialog class="modal number-merge" id="number-merge-dialog" aria-labelledby="number-merge-title">
-      <header class="modal__header">
-        <div>
-          <h2 id="number-merge-title">數字樣板整併</h2>
-          <p id="number-file"></p>
-          <p id="number-revision-status" role="status" hidden></p>
-        </div>
-        <button class="button button--quiet" id="number-close" type="button">關閉</button>
-      </header>
-      <div class="modal__body">
-        <div class="number-controls" id="number-template-controls">
-          <label class="field" id="number-input-label">
-            <span>詞條樣板</span>
-            <input id="number-input" placeholder="@num個" autocomplete="off">
-          </label>
-          <div id="number-parts" class="number-parts" role="group" aria-label="詞條樣板" hidden>
-            <input id="number-prefix" aria-label="數字前文字" placeholder="前綴">
-            <button class="number-chip" id="number-chip" type="button" draggable="false"
-              aria-label="移除整顆 @number 標籤" title="數字標籤只能整顆移除">@number</button>
-            <input id="number-suffix" aria-label="數字後文字" placeholder="後綴">
-          </div>
-          <label class="field"><span>詞性</span>
-            <select id="number-pos"><option value="Neu">數量詞（Neu）</option><option value="Nd">時間詞（Nd）</option><option value="Nc">地方詞（Nc）</option></select>
-          </label>
-          <button class="button button--primary" id="number-preview" type="button">預覽符合詞</button>
-        </div>
-        <p id="number-status" role="status" aria-live="polite"></p>
-        <section id="number-results" aria-label="符合詞" hidden>
-          <div id="number-selection-controls">
-            <p>套用整併時，勾選的原詞條會被移除，改用樣板。取消勾選只影響本次。設定「排除整併」會在後續整併中保留原詞條。</p>
-            <label class="check-field"><input id="number-select-eligible" type="checkbox"> 勾選所有可直接整併的詞條</label>
-          </div>
-          <ul id="number-candidates" class="number-candidates"></ul>
-          <div class="number-pagination" id="number-pagination">
-            <button class="button button--quiet" id="number-prev" type="button">上一頁</button>
-            <span id="number-page"></span>
-            <button class="button button--quiet" id="number-next" type="button">下一頁</button>
-          </div>
-          <label class="check-field" id="number-conflict" hidden><input id="number-change-pos" type="checkbox"> 更新既有樣板的詞性</label>
-        </section>
-        <details class="number-settings-panel" id="number-pattern-settings">
-          <summary>樣板與排除設定</summary>
-          <label class="field"><span>數字範圍</span>
-            <select id="number-format">
-              <option value="dotDecimal">整數與小數，例如 1,234.5</option>
-              <option value="integerOnly">僅整數，例如 1,234</option>
-              <option value="commaDecimal" hidden>舊版逗號小數設定</option>
-            </select>
-          </label>
-          <ul class="number-settings-list" id="number-saved" aria-label="已儲存樣板"></ul>
-          <div class="number-exclusions">
-            <label class="field"><span>完整詞</span><input id="number-exclude-word" placeholder="例如 百年好合"></label>
-            <label class="field"><span>排除方式</span>
-              <select id="number-exclude-mode">
-                <option value="merge">排除整併</option>
-                <option value="active">排除目前樣板的推論</option>
-                <option value="all">排除全部數字樣板的推論</option>
-              </select>
-            </label>
-            <label class="check-field" id="number-protect-row" hidden><input id="number-protect" type="checkbox"> 保留為完整詞</label>
-            <button class="button button--quiet" id="number-add-exclusion" type="button">新增排除</button>
-          </div>
-          <ul class="number-settings-list" id="number-exclusions" aria-label="排除清單"></ul>
-          <button class="button button--quiet" id="number-export" type="button" hidden>匯出修訂 JSON</button>
-        </details>
-        <section id="number-unit-panel" hidden aria-label="測量單位">
-          <p>加入重量、長度或體積的單位後，數字與單位會一起參與分詞。</p>
-          <div class="number-exclusions">
-            <label class="field"><span>單位名稱或縮寫</span><input id="number-unit-name" placeholder="例如 斤、kg、cm、mL、fl oz" autocomplete="off"></label>
-            <label class="field"><span>類別</span>
-              <select id="number-unit-category">
-                <option value="weight">重量</option><option value="length">長度</option><option value="volume">體積</option>
-              </select>
-            </label>
-            <button class="button button--primary" id="number-unit-save" type="button">加入單位</button>
-          </div>
-          <button class="button button--quiet" id="number-unit-cancel" type="button" hidden>取消編輯</button>
-          <details class="number-settings-panel" id="number-unit-catalog">
-            <summary>加入常用單位</summary>
-            <p>容易和普通文字混淆的縮寫預設不勾選。</p>
-            <div id="number-unit-catalog-groups"></div>
-            <p id="number-unit-catalog-count" role="status"></p>
-            <button class="button button--primary" id="number-unit-catalog-add" type="button" disabled>加入選取單位</button>
-          </details>
-          <p id="number-unit-empty">尚未登錄單位。</p>
-          <ul class="number-settings-list" id="number-unit-list" aria-label="已登錄單位"></ul>
-        </section>
-      </div>
-      <footer class="modal__footer">
-        <button class="button button--quiet" id="number-reset" type="button">重新開始</button>
-        <button class="button button--quiet" id="number-undo" type="button" hidden>撤銷整併</button>
-        <button class="button button--primary" id="number-apply" type="button" hidden>整併選取項目</button>
-        <button class="button button--quiet" id="number-save" type="button" hidden>重試儲存</button>
-      </footer>
-    </dialog>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

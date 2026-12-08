@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNumberRevisionStore } from "../number-revisions.mjs";
+import { createRuleWorkspace } from "../rule-workspace.mjs";
+import { createRuleWorkspaceHost } from "../rule-workspace-host.mjs";
 import { prepareWorkspace, readWorkspacePath, workspaceFiles, workspacePaths } from "./workspace.mjs";
 
 const studioUrl = "lingxi://studio/";
@@ -11,7 +13,7 @@ const editorRoot = fileURLToPath(new URL("../", import.meta.url));
 const staticFiles = new Set([
   "index.html", "styles.css", "app.js", "core.js", "emotion-taxonomy.json",
   "number-dialog.js", "number-drafts.js", "number-merge.js", "number-rules.js", "number-worker.js",
-  "measurement-unit-catalog.js", "wasm/lingxi_wasm.js", "wasm/lingxi_wasm_bg.wasm"
+  "measurement-unit-catalog.js", "rule-workbench-ui.js", "wasm/lingxi_wasm.js", "wasm/lingxi_wasm_bg.wasm"
 ]);
 const mime = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -27,6 +29,15 @@ protocol.registerSchemesAsPrivileged([
 function configureFiles(window, paths) {
   const files = workspaceFiles(paths);
   const revisions = createNumberRevisionStore(paths.revisions);
+  const installRoot = dirname(process.execPath);
+  const workbench = createRuleWorkspaceHost(createRuleWorkspace({
+    directory: join(paths.root, "rules"), masterPath: paths.dictionary, corpusDirectories: [paths.training],
+    baseline: join(installRoot, "models"),
+    executable: join(installRoot, "tools", "lingxi.exe"),
+    converter: join(installRoot, "tools", "lingxi-convert.exe"),
+    training: { corpus: paths.training, script: join(editorRoot, "python", "corpus", "process_corpus.py"),
+      affectDirectory: join(editorRoot, "python", "resources", "affect") }
+  }));
   const folders = {
     dictionary: paths.main, custom: paths.custom, affect: paths.affect, training: paths.training
   };
@@ -44,8 +55,8 @@ function configureFiles(window, paths) {
   handle("studio:open", async (kind) => {
     if (!Object.hasOwn(folders, kind)) throw new Error("不支援的資料類型。");
     if (kind === "dictionary") {
-      const main = await files.open(paths.dictionary);
-      if (main) return main;
+      const main = await workbench("open");
+      if (main) return { name: "Dict.json", managed: true, ...main };
     }
     const result = await dialog.showOpenDialog(window, {
       title: kind === "dictionary" ? "選取要匯入 .lingxi 的主詞典" : "開啟檔案",
@@ -55,7 +66,9 @@ function configureFiles(window, paths) {
     });
     if (result.canceled) return null;
     const [path] = result.filePaths;
-    return kind === "dictionary" ? files.importDictionary(path) : files.open(path);
+    if (kind !== "dictionary") return files.open(path);
+    await files.importDictionary(path);
+    return { name: "Dict.json", managed: true, ...(await workbench("open")) };
   });
 
   handle("studio:choose-save", async (kind, name) => {
@@ -68,8 +81,12 @@ function configureFiles(window, paths) {
     return result.canceled ? null : files.chooseTarget(result.filePath);
   });
   handle("studio:write", files.save);
-  handle("studio:read-revision", revisions.read);
-  handle("studio:save-revision", revisions.save);
+  handle("studio:rule-workspace", workbench);
+  handle("studio:read-revision", (mode, ...args) => mode === "custom" ? revisions.read(mode, ...args) : null);
+  handle("studio:save-revision", (mode, ...args) => {
+    if (mode !== "custom") throw new Error("主詞典請使用版本工作台");
+    return revisions.save(mode, ...args);
+  });
 }
 
 async function start() {
