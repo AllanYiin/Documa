@@ -1,7 +1,7 @@
 {
   "name": "rust-Lingxi",
   "version": "0.4.5",
-  "source_commit": "3f7dc76e8288f32520790f5ad16de27ea5dd08ba",
+  "source_commit": "13b7f896fbc8272468f09fc241312bc446b70795",
   "python_namespace": "documa._vendor.lingxi",
   "license": "MIT",
   "model_authorization": "ASSETS.md (upstream maintainer approval by SHA-256)",
