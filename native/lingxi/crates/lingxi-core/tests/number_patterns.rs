@@ -155,7 +155,12 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
                     {"unit":"m3","category":"volume"},
                     {"unit":"m^3","category":"volume"},
                     {"unit":"fl oz","category":"volume"},
-                    {"unit":"fl. oz.","category":"volume"}
+                    {"unit":"fl. oz.","category":"volume"},
+                    {"unit":"美元","category":"currency"},
+                    {"unit":"焦耳","category":"science"},
+                    {"unit":"莫爾","category":"science"},
+                    {"unit":"匹馬","category":"count"},
+                    {"unit":"匹布","category":"count"}
                 ],
                 "segmentationExclusions":[{"word":"一斤半","pattern":"[@number]斤"}]
             }"#,
@@ -180,6 +185,11 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
         "2 m³",
         "2m3",
         "2m^3",
+        "12.5美元",
+        "3焦耳",
+        "0.5莫爾",
+        "三匹馬",
+        "兩匹布",
     ] {
         assert_eq!(physical.cut(word), [word]);
         let (tokens, trace) = physical.tokenize_with_trace(word);
@@ -208,6 +218,7 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
         "2 fl. oz.ABC",
         "2m²",
         "2m3ABC",
+        "1.5匹馬",
         "一斤半",
     ] {
         assert!(

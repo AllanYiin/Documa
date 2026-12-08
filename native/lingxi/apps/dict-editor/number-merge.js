@@ -5,7 +5,14 @@ export const numberPatternPosLabels = Object.freeze({
   Nd: "時間詞（Nd）",
   Nc: "地方詞（Nc）"
 });
-export const measurementCategories = { weight: "重量", length: "長度", volume: "體積" };
+export const measurementCategories = Object.freeze({
+  weight: "重量",
+  length: "長度",
+  volume: "體積",
+  currency: "貨幣",
+  science: "科學",
+  count: "計數"
+});
 export const measurementUnitKey = (unit) => unit.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
 
 export function canonicalNumberPattern(input) {

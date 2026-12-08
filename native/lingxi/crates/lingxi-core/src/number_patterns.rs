@@ -52,9 +52,13 @@ pub struct SegmentationExclusion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MeasurementCategory {
+    // The first three variants keep their indexes in existing Postcard assets.
     Weight,
     Length,
     Volume,
+    Currency,
+    Science,
+    Count,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

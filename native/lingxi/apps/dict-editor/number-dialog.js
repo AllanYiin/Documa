@@ -42,6 +42,19 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
   const unitName = get("number-unit-name");
   const unitCategory = get("number-unit-category");
   const unitSave = get("number-unit-save");
+  for (const [value, label] of Object.entries(measurementCategories)) {
+    unitCategory.add(new Option(label, value));
+  }
+  const unitExamples = {
+    weight: "例如 斤、kg", length: "例如 公分、cm", volume: "例如 公升、mL",
+    currency: "例如 新臺幣、美元", science: "例如 焦耳、莫爾", count: "例如 匹馬、@num匹布"
+  };
+  function renderUnitInput() {
+    const category = unitCategory.value;
+    get("number-unit-name-label").textContent = category === "count" ? "數字後面的詞" : "單位名稱或縮寫";
+    unitName.placeholder = unitExamples[category];
+  }
+  const displayUnit = (unit, category) => category === "count" ? "@num" + unit : unit;
   const unitCatalog = get("number-unit-catalog");
   const catalogAdd = get("number-unit-catalog-add");
   let worker;
@@ -259,6 +272,7 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     unitName.value = "";
     unitSave.textContent = "加入單位";
     get("number-unit-cancel").hidden = true;
+    renderUnitInput();
   }
 
   function renderUnits(units) {
@@ -266,12 +280,13 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     const rows = units.map(({ unit, category }) => {
       const li = document.createElement("li");
       const label = document.createElement("span");
-      label.textContent = `${unit} · ${measurementCategories[category]}`;
+      label.textContent = `${displayUnit(unit, category)} · ${measurementCategories[category]}`;
       const edit = button("編輯", () => {
         editingUnit = unit;
         unitName.value = unit;
         unitCategory.value = category;
-            unitSave.textContent = "儲存單位";
+        renderUnitInput();
+        unitSave.textContent = "儲存單位";
         get("number-unit-cancel").hidden = false;
         unitName.focus();
       });
@@ -335,7 +350,8 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
           check.type = "checkbox";
           check.checked = registered.has(key) || catalogSelection.has(key);
           check.disabled = registered.has(key);
-          label.append(check, check.disabled ? `${unit} · 已登錄` : unit);
+          const name = displayUnit(unit, category);
+          label.append(check, check.disabled ? `${name} · 已登錄` : name);
           checkboxes.set(key, check);
           check.addEventListener("change", () => {
             if (check.checked) catalogSelection.add(key);
@@ -641,14 +657,17 @@ export function connectNumberDialog({ getSource, read, write, save, exportRevisi
     }
   });
   get("number-export").addEventListener("click", () => exportRevision(mode));
+  unitCategory.addEventListener("change", renderUnitInput);
   unitSave.addEventListener("click", async () => {
-    const unit = unitName.value.trim().replace(/[ \t\u00a0\u202f]+/gu, " ");
+    const category = unitCategory.value;
+    const name = unitName.value.trim().replace(/[ \t\u00a0\u202f]+/gu, " ");
+    const unit = category === "count" ? name.replace(/^(?:\[@number\]|@number|@num)\s*/u, "") : name;
     if (!unit) {
-      status.textContent = "請輸入單位名稱或符號。";
+      status.textContent = category === "count" ? "請輸入數字後面的詞，例如匹馬。" : "請輸入單位名稱或縮寫。";
       unitName.focus();
       return;
     }
-    const entry = { unit, category: unitCategory.value };
+    const entry = { unit, category };
     if (await editSettings((next) => {
       const units = next.measurementUnits ??= [];
       const index = editingUnit ? units.findIndex((item) => item.unit === editingUnit) : -1;

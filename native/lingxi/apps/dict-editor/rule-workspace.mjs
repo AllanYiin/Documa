@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { readNumberSettings, wrapDictionaryEntries } from "./number-merge.js";
+import { measurementUnitKey, readNumberSettings, wrapDictionaryEntries } from "./number-merge.js";
 import { trainCanonicalModel } from "./rule-training-job.mjs";
 import { assessCoverage, effectiveEntries, masterEntries, validateCoverageDocuments } from "./rule-coverage.mjs";
 import { analyzeLines, canonical, compileDictionary, digest, hashAssets, hashFile, loadRecord } from "./rule-build-runtime.mjs";
@@ -55,6 +55,25 @@ async function removeOwnedDirectory(root, directory, namePattern = /^(scan|build
 function priorApprovalMatches(previous, row, entries) {
   return previous && previous.ruleId === row.ruleId && previous.pos === row.originalPos &&
     previous.entryFingerprint === idOf(row.words.map((word) => [word, entries[word]]));
+}
+
+function rebaseDraftUnits(draft, current, target) {
+  if (!draft) return null;
+  const entriesByName = (units = []) => new Map(units.map((entry) => [measurementUnitKey(entry.unit), entry]));
+  const before = entriesByName(current.measurementUnits);
+  const after = entriesByName(target.measurementUnits);
+  const pending = entriesByName(draft.numberSettings.measurementUnits);
+  // Apply only changes made in the active unit table so pending-only units stay in the draft.
+  for (const key of before.keys()) {
+    if (!after.has(key)) pending.delete(key);
+  }
+  for (const [key, entry] of after) {
+    const previous = before.get(key);
+    if (entry.unit !== previous?.unit || entry.category !== previous?.category) pending.set(key, entry);
+  }
+  const numberSettings = readNumberSettings({ ...draft.numberSettings, measurementUnits: [...pending.values()] });
+  const rev = idOf(numberSettings);
+  return rev === idOf(target) ? null : { rev, numberSettings };
 }
 
 const summarizeRows = (report, hidden) => report.rows
@@ -391,9 +410,7 @@ export function createRuleWorkspace({ directory, masterPath, baseline, executabl
         const manifest = await buildBundle(snapshot, report, review, {
           signal, progress, unitsOnly: true, inheritedModels: active ? join(active.folder, "compatible") : baseline
         });
-        const priorDraft = await readDraft(snapshot);
-        const pending = priorDraft ? readNumberSettings({ ...priorDraft.numberSettings, measurementUnits: settings.measurementUnits }) : null;
-        const draft = pending && idOf(pending) !== report.ruleset ? { rev: idOf(pending), numberSettings: pending } : null;
+        const draft = rebaseDraftUnits(await readDraft(snapshot), current, settings);
         await writeRecord(join(scans, report.id + ".json"), report);
         signal?.throwIfAborted();
         await writeRecord(pointerFile, { ...snapshot, draft, currentScan: null, ready: null, active: manifest.id,
@@ -580,12 +597,9 @@ export function createRuleWorkspace({ directory, masterPath, baseline, executabl
         if (!activeHistory(snapshot).includes(id)) throw new RuleWorkspaceConflict("只能回到曾經啟用的版本");
         const bundle = await verifyBundle(id);
         const prior = await readDraft(snapshot);
-        const current = await storedBundle(snapshot.active);
+        const current = await activeSettings(snapshot);
         const target = await activeSettings({ active: id });
-        const pending = prior && prior.rev !== current?.manifest.ruleset
-          ? readNumberSettings({ ...prior.numberSettings, measurementUnits: target.measurementUnits }) : null;
-        const draft = pending && idOf(pending) !== bundle.manifest.ruleset
-          ? { rev: idOf(pending), numberSettings: pending } : null;
+        const draft = prior?.rev === idOf(current) ? null : rebaseDraftUnits(prior, current, target);
         await writeRecord(pointerFile, { ...snapshot, draft, active: id, ready: null, currentScan: null });
         return showBundle(bundle);
       });

@@ -70,5 +70,19 @@ export const measurementUnitCatalog = {
       "pt", "pt.", "qt", "qt.", "gal", "gal.", "bu", "gi", "m3", "杯", "cup", "cups", "量杯",
       "勺", "匙", "茶匙", "湯匙", "汤匙", "大匙", "小匙", "大勺", "小勺", "斗", "石", "合"
     ]
+  },
+  currency: {
+    recommended: ["元", "新臺幣", "新台幣", "臺幣", "台幣", "美元", "美金", "人民幣", "歐元", "港幣",
+      "日圓", "日元", "英鎊", "韓元"],
+    optional: ["TWD", "NTD", "USD", "CNY", "RMB", "EUR", "HKD", "JPY", "GBP", "KRW", "圓", "塊", "角", "分"]
+  },
+  science: {
+    recommended: ["焦耳", "千焦耳", "莫爾", "莫耳", "毫莫爾", "毫莫耳", "伏特", "安培", "瓦特", "歐姆",
+      "帕斯卡", "赫茲", "分貝"],
+    optional: ["J", "kJ", "mol", "mmol", "V", "A", "W", "Pa", "Hz", "dB", "摩爾"]
+  },
+  count: {
+    recommended: ["匹馬", "匹布"],
+    optional: ["頭牛", "隻羊", "本書", "輛車"]
   }
 };

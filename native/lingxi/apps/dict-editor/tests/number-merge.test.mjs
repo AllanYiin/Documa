@@ -82,7 +82,12 @@ test("measurement units round-trip without adding manual patterns", () => {
     { unit: "品脫", category: "volume" },
     { unit: "mL", category: "volume" },
     { unit: "fl oz", category: "volume" },
-    { unit: "fl. oz.", category: "volume" }
+    { unit: "fl. oz.", category: "volume" },
+    { unit: "美元", category: "currency" },
+    { unit: "焦耳", category: "science" },
+    { unit: "莫爾", category: "science" },
+    { unit: "匹馬", category: "count" },
+    { unit: "匹布", category: "count" }
   ];
   const settings = readNumberSettings({ measurementUnits });
   const dictionary = parseDictionaryText(serializeDictionaryRows([], settings));
@@ -101,7 +106,7 @@ test("all catalog spellings are valid and potentially ambiguous aliases are opti
     [...recommended, ...optional].map((unit) => ({ unit, category })));
   const settings = readNumberSettings({ measurementUnits: units });
   assert.deepEqual(settings.measurementUnits, units);
-  for (const [category, unit] of [["weight", "oz"], ["length", "in"], ["volume", "gal"]]) {
+  for (const [category, unit] of [["weight", "oz"], ["length", "in"], ["volume", "gal"], ["currency", "分"], ["science", "J"]]) {
     assert.ok(measurementUnitCatalog[category].optional.includes(unit));
     assert.ok(!measurementUnitCatalog[category].recommended.includes(unit));
   }

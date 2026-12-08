@@ -343,7 +343,7 @@
                     <select id="rule-kind-filter"><option value="all">全部</option><option value="pattern">數字樣板</option><option value="exception">例外</option></select>
                   </label>
                   <label class="field"><span>搜尋規則</span><input id="rule-search" type="search" autocomplete="off"></label>
-                  <label class="field"><span>數字範圍</span><select id="rule-format"><option value="dotDecimal">整數與小數</option><option value="integerOnly">手動樣板僅整數</option><option value="commaDecimal">逗號小數</option></select></label>
+                  <label class="field"><span>數字範圍</span><select id="rule-format"><option value="dotDecimal">整數與小數</option><option value="integerOnly">樣板與計數僅整數</option><option value="commaDecimal">逗號小數</option></select></label>
                   <button class="button button--quiet" id="rule-discard" type="button" hidden>捨棄草稿</button>
                   <button class="button button--primary" id="rule-add" type="button">新增規則</button>
                 </div>
@@ -732,7 +732,7 @@
           <label class="field"><span>數字範圍</span>
             <select id="number-format">
               <option value="dotDecimal">整數與小數，例如 1,234.5</option>
-              <option value="integerOnly">僅整數，例如 1,234</option>
+              <option value="integerOnly">樣板與計數僅整數，例如 1,234</option>
               <option value="commaDecimal" hidden>舊版逗號小數設定</option>
             </select>
           </label>
@@ -754,12 +754,12 @@
           <button class="button button--quiet" id="number-export" type="button" hidden>匯出修訂 JSON</button>
         </details>
         <section id="number-unit-panel" hidden aria-label="測量單位">
-          <p>加入重量、長度或體積的單位後，數字與單位會一起參與分詞。</p>
+          <p>加入單位後，數字與後面的單位會合成一詞。</p>
           <div class="number-exclusions">
-            <label class="field"><span>單位名稱或縮寫</span><input id="number-unit-name" placeholder="例如 斤、kg、cm、mL、fl oz" autocomplete="off"></label>
+            <label class="field"><span id="number-unit-name-label">單位名稱或縮寫</span><input id="number-unit-name" autocomplete="off"></label>
             <label class="field"><span>類別</span>
               <select id="number-unit-category">
-                <option value="weight">重量</option><option value="length">長度</option><option value="volume">體積</option>
+
               </select>
             </label>
             <button class="button button--primary" id="number-unit-save" type="button">加入單位</button>

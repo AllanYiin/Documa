@@ -1,4 +1,4 @@
-use crate::number_patterns::{self, NumberFormat, NumberPatternPos};
+use crate::number_patterns::{self, MeasurementCategory, NumberFormat, NumberPatternPos};
 use crate::rules::{self, RuleAction, RuleBucket, RuleTrace};
 use crate::{
     NumberCandidate, NumberDecision, NumberReason, NumberRuleKind, PipelineScratch, SegKind,
@@ -72,7 +72,11 @@ impl Segmenter {
                     (
                         entry.unit.as_str(),
                         NumberPatternPos::Neu,
-                        unit_format,
+                        if entry.category == MeasurementCategory::Count {
+                            settings.number_format
+                        } else {
+                            unit_format
+                        },
                         true,
                     )
                 });
