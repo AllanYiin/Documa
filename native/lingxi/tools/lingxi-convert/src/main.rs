@@ -4,12 +4,15 @@
 //!   lingxi-convert [model_dir] [out_dir] [affect_source_dir]
 //!   lingxi-convert [model_dir] [out_dir] [affect_source_dir] --dictionary edited-Dict.json
 //!   lingxi-convert --quantize-pos input_hmm_pos.bin output_hmm_pos.bin
+//!   lingxi-convert --compile-dictionary baseline.bin Dict.json output.bin
+//!   lingxi-convert --dictionary-normalization baseline.bin
 //!
 //! 輸出：out_dir/dict.bin、hmm_bmes.bin、hmm_pos.bin，並列印轉換統計
 //! 與機率 spot-check 供人工對照 JSON 原值。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -17,8 +20,9 @@ use daachorse::CharwiseDoubleArrayAhoCorasick;
 use serde_json::Value;
 
 use lingxi_core::model::{
-    decode_pos_asset, encode_asset, encode_dictionary_asset, encode_quantized_pos_asset, BmesModel,
-    CharTable, DictModel, DictionaryAsset, PosModel, MIN_LOG,
+    decode_dictionary_asset, decode_pos_asset, encode_asset, encode_dictionary_asset,
+    encode_managed_dictionary_asset, encode_quantized_pos_asset, BmesModel, CharTable, DictModel,
+    DictionaryAsset, PosModel, RuntimeModelDigests, MIN_LOG,
 };
 use lingxi_core::number_patterns::NumberPatternSettings;
 use lingxi_core::{build_affect_model, parse_affect_lexicon, parse_taxonomy};
@@ -86,6 +90,42 @@ fn main() -> Result<()> {
             output.len(),
             output.len() as f64 / input.len().max(1) as f64 * 100.0
         );
+        return Ok(());
+    }
+    if args
+        .first()
+        .is_some_and(|value| value == "--dictionary-normalization")
+    {
+        if args.len() != 2 {
+            bail!("用法: lingxi-convert --dictionary-normalization baseline.bin");
+        }
+        let map: BTreeMap<_, _> = read_baseline_variant_map(&args[1])?.into_iter().collect();
+        println!("{}", serde_json::to_string(&map)?);
+        return Ok(());
+    }
+    if args
+        .first()
+        .is_some_and(|value| value == "--compile-dictionary")
+    {
+        if args.len() != 4 && (args.len() != 6 || args[4] != "--managed-models") {
+            bail!("用法: lingxi-convert --compile-dictionary baseline.bin Dict.json output.bin [--managed-models 目錄]");
+        }
+        let dictionary =
+            compile_dictionary(Path::new(&args[2]), read_baseline_variant_map(&args[1])?)?;
+        let bytes = if let Some(directory) = args.get(5) {
+            let directory = Path::new(directory);
+            let bmes = fs::read(directory.join("hmm_bmes.bin"))?;
+            let pos = fs::read(directory.join("hmm_pos.bin"))?;
+            encode_managed_dictionary_asset(&dictionary, &RuntimeModelDigests::new(&bmes, &pos))
+        } else {
+            encode_dictionary_asset(&dictionary)
+        };
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&args[3])
+            .with_context(|| format!("建立新字典 {}", args[3]))?
+            .write_all(&bytes)?;
         return Ok(());
     }
     let dictionary_override = if let Some(index) = args.iter().position(|arg| arg == "--dictionary")
@@ -257,6 +297,19 @@ fn convert_dict(resources: &Path, dictionary_override: Option<&Path>) -> Result<
         variant_map.push((from, to));
     }
 
+    let canonical = resources.join("Dict.json");
+    compile_dictionary(dictionary_override.unwrap_or(&canonical), variant_map)
+}
+
+fn read_baseline_variant_map(path: &str) -> Result<Vec<(char, char)>> {
+    let input = fs::read(path).with_context(|| format!("讀取基線字典 {path}"))?;
+    Ok(decode_dictionary_asset(&input)
+        .context("解碼基線字典")?
+        .dictionary
+        .variant_map)
+}
+
+fn compile_dictionary(source: &Path, variant_map: Vec<(char, char)>) -> Result<DictionaryAsset> {
     // 正規化：ASCII 小寫（等長）+ 異體字替換（已驗證等長）。
     // 與執行期文字正規化必須完全一致，否則詞典查不到。
     let normalize = |w: &str| -> String {
@@ -280,8 +333,7 @@ fn convert_dict(resources: &Path, dictionary_override: Option<&Path>) -> Result<
     let mut skipped = 0usize;
     let mut noise = 0usize;
     let mut structural_noise = 0usize;
-    let canonical = resources.join("Dict.json");
-    let json = read_json(dictionary_override.unwrap_or(&canonical))?;
+    let json = read_json(source)?;
     let (entries, number_settings) =
         if let Some(version) = json.get("schemaVersion").filter(|value| !value.is_array()) {
             if version.as_u64() != Some(2) {

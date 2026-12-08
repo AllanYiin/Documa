@@ -75,7 +75,7 @@ impl Segmenter {
         pos: &[u8],
         user_dict: Option<String>,
     ) -> Result<Segmenter, JsError> {
-        let dictionary = lingxi_core::model::decode_dictionary_asset(dict)
+        let profile = lingxi_core::model::decode_runtime_dictionary(dict)
             .map_err(|error| JsError::new(&error.to_string()))?;
         let bmes_model: lingxi_core::model::BmesModel = lingxi_core::model::decode_asset(bmes)
             .map_err(|error| JsError::new(&error.to_string()))?;
@@ -84,6 +84,10 @@ impl Segmenter {
         let entries = user_dict
             .map(|text| lingxi_core::parse_user_dict(&text))
             .unwrap_or_default();
+        profile
+            .check_runtime(bmes, pos, None, !entries.is_empty())
+            .map_err(JsError::new)?;
+        let dictionary = profile.asset;
         lingxi_core::Segmenter::from_models_with_user_dict(
             dictionary.dictionary,
             bmes_model,
@@ -104,7 +108,27 @@ impl Segmenter {
         affect: Option<Vec<u8>>,
         lexicons: JsValue,
     ) -> Result<Segmenter, JsError> {
-        let dictionary = lingxi_core::model::decode_dictionary_asset(dict)
+        Self::from_assets_with_number_settings(
+            dict,
+            bmes,
+            pos,
+            affect,
+            lexicons,
+            JsValue::UNDEFINED,
+        )
+    }
+
+    /// Build a segmenter with an optional main dictionary number settings override.
+    #[wasm_bindgen(js_name = fromAssetsWithNumberSettings)]
+    pub fn from_assets_with_number_settings(
+        dict: &[u8],
+        bmes: &[u8],
+        pos: &[u8],
+        affect: Option<Vec<u8>>,
+        lexicons: JsValue,
+        number_settings: JsValue,
+    ) -> Result<Segmenter, JsError> {
+        let profile = lingxi_core::model::decode_runtime_dictionary(dict)
             .map_err(|error| JsError::new(&error.to_string()))?;
         let bmes_model: lingxi_core::model::BmesModel = lingxi_core::model::decode_asset(bmes)
             .map_err(|error| JsError::new(&error.to_string()))?;
@@ -121,6 +145,26 @@ impl Segmenter {
             serde_wasm_bindgen::from_value(lexicons)
                 .map_err(|error| JsError::new(&format!("自訂辭典資料無效: {error}")))?
         };
+        let override_settings = if number_settings.is_null() || number_settings.is_undefined() {
+            None
+        } else {
+            Some(
+                serde_wasm_bindgen::from_value(number_settings)
+                    .map_err(|error| JsError::new(&format!("數字設定無效: {error}")))?,
+            )
+        };
+        profile
+            .check_runtime(
+                bmes,
+                pos,
+                override_settings.as_ref(),
+                custom_lexicons
+                    .iter()
+                    .any(|lexicon: &lingxi_core::CustomLexiconSpec| lexicon.enabled),
+            )
+            .map_err(JsError::new)?;
+        let dictionary = profile.asset;
+        let settings = override_settings.unwrap_or(dictionary.number_settings);
         lingxi_core::Segmenter::from_models_with_options(
             dictionary.dictionary,
             bmes_model,
@@ -128,9 +172,16 @@ impl Segmenter {
             affect_model,
             lingxi_core::SegmenterOptions { custom_lexicons },
         )
-        .and_then(|inner| inner.with_main_number_patterns(dictionary.number_settings))
+        .and_then(|inner| inner.with_main_number_patterns(settings))
         .map(|inner| Segmenter { inner })
         .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Numeric diagnostics with the original UTF-8 byte coordinates, matching the native CLI.
+    #[wasm_bindgen(js_name = analyzeNumbers)]
+    pub fn analyze_numbers(&self, text: &str) -> Result<JsValue, JsError> {
+        serde_wasm_bindgen::to_value(&self.inner.analyze_numbers(text))
+            .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// TextRank 關鍵字抽取 → [{word, weight}]，權重降冪。

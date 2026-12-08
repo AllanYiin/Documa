@@ -12,6 +12,7 @@ pub mod dag;
 pub mod dict;
 pub mod keyword;
 pub mod model;
+mod number_diagnostics;
 pub mod number_patterns;
 mod number_routes;
 pub mod pos;
@@ -38,6 +39,9 @@ use dict::Dict;
 pub use keyword::{
     Keyphrase, KeyphraseOptions, Keyword, KeywordExtractionOptions, KeywordOptions,
     TextRankOptions, TextSpan,
+};
+pub use number_diagnostics::{
+    NumberAnalysis, NumberCandidate, NumberDecision, NumberReason, NumberRuleKind, NumberToken,
 };
 use number_patterns::{NumberPatternPos, NumberPatternSettings};
 pub use rules::{known_rules, RuleAction, RuleBucket, RuleInfo, RuleStatus, RuleTrace};
@@ -87,7 +91,7 @@ pub struct AnnotatedToken {
     pub source: Option<LexiconSource>,
 }
 
-/// 非中文詞段的內建詞性 id（統一詞性表索引）。
+/// 不經 POS Viterbi 的詞段詞性 id（統一詞性表索引）。
 struct BuiltinTags {
     url: u8,
     email: u8,
@@ -105,6 +109,11 @@ struct PipelineScratch {
     segments: Vec<Segment>,
 }
 
+struct InstalledNumberSettings {
+    scope: String,
+    settings: NumberPatternSettings,
+}
+
 /// 分詞器：載入一次、多執行緒共享（`Send + Sync`，內部無可變狀態）。
 pub struct Segmenter {
     dict: Dict,
@@ -120,7 +129,7 @@ pub struct Segmenter {
     dict_to_pos: Vec<Option<u8>>,
     builtin: BuiltinTags,
     affect: AffectStore,
-    number_patterns: Vec<NumberPatternSettings>,
+    number_patterns: Vec<InstalledNumberSettings>,
 }
 
 /// 模型載入錯誤。
@@ -154,16 +163,6 @@ impl std::fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 /// 讀取並解碼單一資產檔。
-fn load_asset<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, LoadError> {
-    let bytes = std::fs::read(path).map_err(LoadError::Io)?;
-    model::decode_asset(&bytes).map_err(LoadError::Asset)
-}
-
-fn load_pos_asset(path: &Path) -> Result<model::PosModel, LoadError> {
-    let bytes = std::fs::read(path).map_err(LoadError::Io)?;
-    model::decode_pos_asset(&bytes).map_err(LoadError::Asset)
-}
-
 fn load_optional_asset<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> Result<Option<T>, LoadError> {
@@ -210,11 +209,26 @@ impl Segmenter {
     ) -> Result<Self, LoadError> {
         let dir = dir.as_ref();
         let dictionary = std::fs::read(dir.join("dict.bin")).map_err(LoadError::Io)?;
-        let dictionary = model::decode_dictionary_asset(&dictionary).map_err(LoadError::Asset)?;
+        let profile = model::decode_runtime_dictionary(&dictionary).map_err(LoadError::Asset)?;
+        let bmes = std::fs::read(dir.join("hmm_bmes.bin")).map_err(LoadError::Io)?;
+        let pos = std::fs::read(dir.join("hmm_pos.bin")).map_err(LoadError::Io)?;
+        profile
+            .check_runtime(
+                &bmes,
+                &pos,
+                number_settings.as_ref(),
+                !user_entries.is_empty()
+                    || options
+                        .custom_lexicons
+                        .iter()
+                        .any(|lexicon| lexicon.enabled),
+            )
+            .map_err(|error| LoadError::InvalidOptions(error.to_owned()))?;
+        let dictionary = profile.asset;
         Self::from_models_with_all(
             dictionary.dictionary,
-            load_asset(&dir.join("hmm_bmes.bin"))?,
-            load_pos_asset(&dir.join("hmm_pos.bin"))?,
+            model::decode_asset(&bmes).map_err(LoadError::Asset)?,
+            model::decode_pos_asset(&pos).map_err(LoadError::Asset)?,
             load_optional_asset(&dir.join("affect.bin"))?,
             user_entries,
             options,
@@ -346,7 +360,10 @@ impl Segmenter {
         lexicons.reverse();
         lexicons.sort_by_key(|lexicon| lexicon.priority);
         for lexicon in lexicons {
-            segmenter.add_number_patterns(lexicon.number_settings.as_ref().unwrap().clone())?;
+            segmenter.add_number_patterns(
+                format!("lexicon:{}", lexicon.id),
+                lexicon.number_settings.as_ref().unwrap().clone(),
+            )?;
         }
         Ok(segmenter)
     }
@@ -357,7 +374,12 @@ impl Segmenter {
         settings: NumberPatternSettings,
     ) -> Result<Self, LoadError> {
         settings.validate().map_err(LoadError::InvalidOptions)?;
-        self.add_number_patterns(settings)?;
+        let inline = self
+            .number_patterns
+            .iter()
+            .filter(|entry| entry.scope.starts_with("inline:"))
+            .count();
+        self.add_number_patterns(format!("inline:{inline}"), settings)?;
         Ok(self)
     }
 
@@ -367,7 +389,8 @@ impl Segmenter {
         settings: NumberPatternSettings,
     ) -> Result<Self, LoadError> {
         let before = self.number_patterns.len();
-        self = self.with_number_patterns(settings)?;
+        settings.validate().map_err(LoadError::InvalidOptions)?;
+        self.add_number_patterns("main".to_owned(), settings)?;
         if self.number_patterns.len() > before {
             self.number_patterns.rotate_right(1);
         }
@@ -376,6 +399,7 @@ impl Segmenter {
 
     fn add_number_patterns(
         &mut self,
+        scope: String,
         mut settings: NumberPatternSettings,
     ) -> Result<(), LoadError> {
         if self.builtin.location.is_none()
@@ -402,7 +426,8 @@ impl Segmenter {
             || !settings.segmentation_exclusions.is_empty()
             || !settings.measurement_units.is_empty()
         {
-            self.number_patterns.push(settings);
+            self.number_patterns
+                .push(InstalledNumberSettings { scope, settings });
         }
         Ok(())
     }
@@ -505,8 +530,75 @@ impl Segmenter {
     pub fn tokenize_with_trace(&self, text: &str) -> (Vec<Token>, Vec<RuleTrace>) {
         let normalized = self.dict.normalize(text);
         let (segments, trace) = self.cut_normalized_with_trace(&normalized);
-        let tags = self.tag_segments(&normalized, &segments);
-        let tokens = segments
+        (self.tokens_for_segments(&normalized, segments), trace)
+    }
+
+    /// Report numeric winners and other configured candidates using the same tokenizer.
+    /// Byte offsets refer to the original text, including when it was normalized.
+    pub fn analyze_numbers<'a>(&'a self, text: &'a str) -> NumberAnalysis<'a> {
+        use std::borrow::Cow;
+        use std::collections::HashMap;
+
+        let normalized = self.dict.normalize(text);
+        let mut candidates = Vec::new();
+        let (segments, trace) = self.cut_normalized(&normalized, Some(&mut candidates));
+        let winning_rules: HashMap<_, _> = candidates
+            .iter()
+            .filter(|candidate| candidate.decision == NumberDecision::Selected)
+            .map(|candidate| ((candidate.byte_start, candidate.byte_end), candidate))
+            .collect();
+        let number_trace: HashMap<_, _> = trace
+            .into_iter()
+            .filter(|rule| {
+                rule.generates_number()
+                    && !matches!(
+                        rule.rule_id,
+                        rules::POST_NUMBER_PATTERN | rules::POST_MEASUREMENT_UNIT
+                    )
+            })
+            .map(|rule| ((rule.byte_start, rule.byte_end), rule.rule_id))
+            .collect();
+        let tokens = self
+            .tokens_for_segments(&normalized, segments)
+            .into_iter()
+            .map(|token| {
+                let span = (token.byte_start, token.byte_end);
+                let (number_rule, rule_id, rule_kind) =
+                    if let Some(candidate) = winning_rules.get(&span) {
+                        (
+                            Some(if candidate.rule_kind == NumberRuleKind::Measurement {
+                                rules::POST_MEASUREMENT_UNIT
+                            } else {
+                                rules::POST_NUMBER_PATTERN
+                            }),
+                            Some(Cow::Owned(candidate.rule_id.clone())),
+                            Some(candidate.rule_kind),
+                        )
+                    } else {
+                        let builtin = number_trace.get(&span).copied();
+                        (
+                            builtin,
+                            builtin.map(Cow::Borrowed),
+                            builtin.map(|_| NumberRuleKind::Builtin),
+                        )
+                    };
+                NumberToken {
+                    word: &text[token.byte_start..token.byte_end],
+                    tag: self.tag_name(token.tag),
+                    byte_start: token.byte_start,
+                    byte_end: token.byte_end,
+                    number_rule,
+                    rule_id,
+                    rule_kind,
+                }
+            })
+            .collect();
+        NumberAnalysis { tokens, candidates }
+    }
+
+    fn tokens_for_segments(&self, normalized: &str, segments: Vec<Segment>) -> Vec<Token> {
+        let tags = self.tag_segments(normalized, &segments);
+        segments
             .into_iter()
             .zip(tags)
             .map(|(segment, tag)| Token {
@@ -514,12 +606,19 @@ impl Segmenter {
                 byte_end: segment.byte_end,
                 tag,
             })
-            .collect();
-        (tokens, trace)
+            .collect()
+    }
+
+    fn cut_normalized_with_trace(&self, normalized: &str) -> (Vec<Segment>, Vec<RuleTrace>) {
+        self.cut_normalized(normalized, None)
     }
 
     /// 主管線（輸入須已正規化）。
-    fn cut_normalized_with_trace(&self, normalized: &str) -> (Vec<Segment>, Vec<RuleTrace>) {
+    fn cut_normalized(
+        &self,
+        normalized: &str,
+        diagnostics: Option<&mut Vec<NumberCandidate>>,
+    ) -> (Vec<Segment>, Vec<RuleTrace>) {
         let mut out = Vec::with_capacity(normalized.len() / 4);
         let mut scratch = PipelineScratch {
             chunks: Vec::new(),
@@ -563,7 +662,7 @@ impl Segmenter {
         let post_tags = vec![rules::PostTag::Other; out.len()];
         rules::apply_post_hooks(normalized, &mut out, &post_tags, &mut trace);
         if !self.number_patterns.is_empty() {
-            self.resolve_number_patterns(normalized, &mut out, &mut trace);
+            self.resolve_number_patterns(normalized, &mut out, &mut trace, diagnostics);
         }
         (out, trace)
     }

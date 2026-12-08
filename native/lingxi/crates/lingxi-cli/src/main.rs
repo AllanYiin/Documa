@@ -1,7 +1,7 @@
 //! lingxi CLI：逐行讀 stdin 或檔案，輸出分詞結果。
 //!
 //! 用法：
-//!   lingxi [--assets DIR] [--user-dict FILE] [--lexicon FILE]... [--number-settings FILE] [--format words|tsv|jsonl|annotated-json]
+//!   lingxi [--assets DIR] [--user-dict FILE] [--lexicon FILE]... [--number-settings FILE] [--number-diagnostics] [--number-requests] [--format words|tsv|jsonl|annotated-json]
 //!          [--sep 分隔符] [--keywords N] [FILE...]
 //!
 //! - words（預設）：一行輸入一行輸出，詞以 --sep（預設 "/"）連接，空白詞段略過
@@ -32,6 +32,8 @@ struct Args {
     user_dict: Option<String>,
     lexicons: Vec<String>,
     number_settings: Option<String>,
+    number_diagnostics: bool,
+    number_requests: bool,
     format: Format,
     sep: String,
     files: Vec<String>,
@@ -60,6 +62,8 @@ fn parse_args() -> Result<Args> {
         user_dict: None,
         lexicons: Vec::new(),
         number_settings: None,
+        number_diagnostics: false,
+        number_requests: false,
         format: Format::Words,
         sep: "/".into(),
         files: Vec::new(),
@@ -82,6 +86,8 @@ fn parse_args() -> Result<Args> {
             "--number-settings" => {
                 args.number_settings = Some(it.next().context("--number-settings 需要參數")?);
             }
+            "--number-diagnostics" => args.number_diagnostics = true,
+            "--number-requests" => args.number_requests = true,
             "--sep" => args.sep = it.next().context("--sep 需要參數")?,
             "--format" => {
                 args.format = match it.next().context("--format 需要參數")?.as_str() {
@@ -137,11 +143,17 @@ fn parse_args() -> Result<Args> {
             "--stopwords" => args.stopwords = Some(it.next().context("--stopwords 需要參數")?),
             "--stats" => args.stats = true,
             "--help" | "-h" => {
-                eprintln!("用法: lingxi [--assets DIR] [--user-dict FILE] [--lexicon FILE]... [--number-settings FILE] [--format words|tsv|jsonl|annotated-json] [--sep S] [--keywords N | --summary MAX_N | --summary-report MAX_N | --keyphrases N | --sentences | --clauses] [--min-explainability 0..1] [--stopwords FILE] [--stats] [FILE...]");
+                eprintln!("用法: lingxi [--assets DIR] [--user-dict FILE] [--lexicon FILE]... [--number-settings FILE] [--number-diagnostics] [--number-requests] [--format words|tsv|jsonl|annotated-json] [--sep S] [--keywords N | --summary MAX_N | --summary-report MAX_N | --keyphrases N | --sentences | --clauses] [--min-explainability 0..1] [--stopwords FILE] [--stats] [FILE...]");
                 std::process::exit(0);
             }
             _ => args.files.push(a),
         }
+    }
+    if args.number_requests && (!args.number_diagnostics || !args.files.is_empty()) {
+        bail!("--number-requests 需搭配 --number-diagnostics 並從標準輸入讀取");
+    }
+    if args.number_diagnostics && !matches!(args.format, Format::Jsonl) {
+        bail!("--number-diagnostics 需搭配 --format jsonl");
     }
     let analysis_modes = usize::from(args.keywords.is_some())
         + usize::from(args.summary.is_some())
@@ -151,6 +163,9 @@ fn parse_args() -> Result<Args> {
         + usize::from(args.clauses);
     if analysis_modes > 1 {
         bail!("--keywords、--summary、--summary-report、--keyphrases、--sentences、--clauses 只能擇一");
+    }
+    if args.number_diagnostics && analysis_modes > 0 {
+        bail!("--number-diagnostics 僅用於逐行分詞");
     }
     if args
         .min_explainability
@@ -324,7 +339,19 @@ fn main() -> Result<()> {
     let mut total_bytes = 0usize;
     let t1 = Instant::now();
 
-    if args.files.is_empty() {
+    if args.number_requests {
+        #[derive(serde::Deserialize)]
+        struct NumberRequest {
+            text: String,
+        }
+        for line in std::io::stdin().lock().lines() {
+            let request: NumberRequest =
+                serde_json::from_str(&line?).context("數字規則請求須含文字欄位 text")?;
+            total_bytes += request.text.len();
+            write_line(&seg, &request.text, &args, &mut out)?;
+            out.flush()?;
+        }
+    } else if args.files.is_empty() {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {
             let line = line?;
@@ -503,6 +530,10 @@ fn summarize_lexicons(specs: &[lingxi_core::CustomLexiconSpec]) -> String {
 
 fn write_line(seg: &Segmenter, line: &str, args: &Args, out: &mut impl Write) -> Result<()> {
     match args.format {
+        Format::Jsonl if args.number_diagnostics => {
+            serde_json::to_writer(&mut *out, &seg.analyze_numbers(line))?;
+            out.write_all(b"\n")?;
+        }
         Format::Words => {
             let words = seg.cut(line);
             let mut first = true;

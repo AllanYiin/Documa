@@ -1,6 +1,9 @@
 use crate::number_patterns::{self, NumberFormat, NumberPatternPos};
 use crate::rules::{self, RuleAction, RuleBucket, RuleTrace};
-use crate::{PipelineScratch, SegKind, Segment, Segmenter};
+use crate::{
+    NumberCandidate, NumberDecision, NumberReason, NumberRuleKind, PipelineScratch, SegKind,
+    Segment, Segmenter,
+};
 
 const EXCLUSION_RULE: &str = "post.number_pattern_exclusion";
 const WORD_RULE: &str = "post.number_pattern_literal";
@@ -9,6 +12,7 @@ struct Alternative {
     segment: Segment,
     score: i64,
     rule: &'static str,
+    diagnostic_index: Option<usize>,
 }
 
 fn overlaps(start: usize, end: usize, other_start: usize, other_end: usize) -> bool {
@@ -21,19 +25,21 @@ impl Segmenter {
         text: &str,
         segments: &mut Vec<Segment>,
         trace: &mut Vec<RuleTrace>,
+        mut diagnostics: Option<&mut Vec<NumberCandidate>>,
     ) {
         let mut alternatives = Vec::new();
         let exclusions: Vec<_> = self
             .number_patterns
             .iter()
-            .flat_map(|settings| &settings.segmentation_exclusions)
+            .flat_map(|installed| &installed.settings.segmentation_exclusions)
             .flat_map(|exclusion| {
                 text.match_indices(&exclusion.word)
                     .map(move |(start, word)| (start, start + word.len(), exclusion))
             })
             .collect();
         let mut excluded = Vec::new();
-        for (order, settings) in self.number_patterns.iter().enumerate() {
+        for (order, installed) in self.number_patterns.iter().enumerate() {
+            let settings = &installed.settings;
             let manual = settings
                 .number_patterns
                 .iter()
@@ -71,20 +77,47 @@ impl Segmenter {
                     )
                 });
             for (pattern, pos, format, measurement) in manual.chain(units) {
+                let (rule, rule_kind) = if measurement {
+                    (rules::POST_MEASUREMENT_UNIT, NumberRuleKind::Measurement)
+                } else {
+                    (rules::POST_NUMBER_PATTERN, NumberRuleKind::Pattern)
+                };
                 for (start, end) in number_patterns::spans(pattern, text, format, measurement) {
-                    if protected(segments, trace, start, end, text) {
+                    let protected_span = protected(segments, trace, start, end, text);
+                    let excluded_span = !protected_span
+                        && exclusions.iter().any(|(left, right, exclusion)| {
+                            overlaps(start, end, *left, *right)
+                                && exclusion.pattern.as_deref().is_none_or(|excluded| {
+                                    if measurement {
+                                        number_patterns::unit_matches_exclusion(pattern, excluded)
+                                    } else {
+                                        excluded == pattern
+                                    }
+                                })
+                        });
+                    let diagnostic_index = diagnostics.as_deref_mut().map(|items| {
+                        let reason = if protected_span {
+                            Some(NumberReason::ProtectedSpan)
+                        } else if excluded_span {
+                            Some(NumberReason::InferenceExclusion)
+                        } else {
+                            None
+                        };
+                        let index = items.len();
+                        items.push(NumberCandidate::new(
+                            &installed.scope,
+                            pattern,
+                            rule_kind,
+                            pos,
+                            (start, end),
+                            reason,
+                        ));
+                        index
+                    });
+                    if protected_span {
                         continue;
                     }
-                    if exclusions.iter().any(|(left, right, exclusion)| {
-                        overlaps(start, end, *left, *right)
-                            && exclusion.pattern.as_deref().is_none_or(|excluded| {
-                                if measurement {
-                                    number_patterns::unit_matches_exclusion(pattern, excluded)
-                                } else {
-                                    excluded == pattern
-                                }
-                            })
-                    }) {
+                    if excluded_span {
                         excluded.push(RuleTrace {
                             rule_id: EXCLUSION_RULE,
                             bucket: RuleBucket::Post,
@@ -107,11 +140,8 @@ impl Segmenter {
                             kind,
                         },
                         score: width * 256 + order.min(255) as i64,
-                        rule: if measurement {
-                            rules::POST_MEASUREMENT_UNIT
-                        } else {
-                            rules::POST_NUMBER_PATTERN
-                        },
+                        rule,
+                        diagnostic_index,
                     });
                 }
             }
@@ -146,6 +176,7 @@ impl Segmenter {
                         width * 256
                     },
                     rule: if explicit { EXCLUSION_RULE } else { WORD_RULE },
+                    diagnostic_index: None,
                 });
             }
         }
@@ -173,7 +204,7 @@ impl Segmenter {
             chunks: Vec::new(),
             segments: Vec::new(),
         };
-        for edge in chosen {
+        for edge in &chosen {
             self.copy_number_gap(
                 text,
                 &base,
@@ -203,6 +234,9 @@ impl Segmenter {
             trace,
         );
         self.recut_exclusions(text, segments, trace, &exclusions, &excluded);
+        if let Some(items) = diagnostics {
+            record_outcome(items, &chosen, segments);
+        }
         trace.extend(excluded);
         trace.sort_by_key(|item| item.byte_start);
     }
@@ -317,6 +351,43 @@ fn protected(
                     _ => false,
                 }
         })
+}
+
+fn record_outcome(items: &mut [NumberCandidate], chosen: &[Alternative], segments: &[Segment]) {
+    for edge in chosen {
+        let Some(index) = edge.diagnostic_index else {
+            continue;
+        };
+        let item = &mut items[index];
+        let survived = segments
+            .binary_search_by_key(&edge.segment.byte_start, |segment| segment.byte_start)
+            .is_ok_and(|i| segments[i] == edge.segment);
+        (item.decision, item.reason_code) = if survived {
+            (NumberDecision::Selected, NumberReason::Selected)
+        } else {
+            (NumberDecision::Blocked, NumberReason::Recut)
+        };
+    }
+    for index in 0..items.len() {
+        let item = &items[index];
+        if item.decision != NumberDecision::Shadowed {
+            continue;
+        }
+        let first = chosen.partition_point(|edge| edge.segment.byte_end <= item.byte_start);
+        let Some(winner) = chosen.get(first).filter(|edge| {
+            edge.segment.byte_start == item.byte_start && edge.segment.byte_end == item.byte_end
+        }) else {
+            continue;
+        };
+        items[index].reason_code = if winner
+            .diagnostic_index
+            .is_some_and(|i| items[i].pos != item.pos)
+        {
+            NumberReason::PosConflict
+        } else {
+            NumberReason::LowerPriority
+        };
+    }
 }
 
 /// Weighted interval decoding over baseline edges (zero gain) and competing

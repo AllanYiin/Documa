@@ -21,6 +21,7 @@ pub const ASSET_MAGIC: [u8; 4] = *b"LXA2";
 pub const QUANTIZED_POS_ASSET_MAGIC: [u8; 4] = *b"LXA3";
 const NUMBER_DICT_ASSET_MAGIC: [u8; 4] = *b"LXD3";
 const MEASUREMENT_DICT_ASSET_MAGIC: [u8; 4] = *b"LXD4";
+const MANAGED_DICT_ASSET_MAGIC: [u8; 4] = *b"LXD5";
 /// 資產格式版本，結構有不相容變更時遞增。
 pub const ASSET_VERSION: u16 = 2;
 /// POS 機率陣列改以 i16 定點儲存的資產版本。
@@ -84,6 +85,83 @@ pub struct DictionaryAsset {
     pub number_settings: NumberPatternSettings,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RuntimeModelDigests {
+    bmes: [u8; 32],
+    pos: [u8; 32],
+}
+
+impl RuntimeModelDigests {
+    pub fn new(bmes: &[u8], pos: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
+        Self {
+            bmes: Sha256::digest(bmes).into(),
+            pos: Sha256::digest(pos).into(),
+        }
+    }
+}
+
+pub struct RuntimeDictionary {
+    pub asset: DictionaryAsset,
+    digests: Option<RuntimeModelDigests>,
+}
+
+impl RuntimeDictionary {
+    /// A pruned dictionary is valid only for its frozen rule and model inputs.
+    pub fn check_runtime(
+        &self,
+        bmes: &[u8],
+        pos: &[u8],
+        settings: Option<&NumberPatternSettings>,
+        has_lexicon_overrides: bool,
+    ) -> Result<(), &'static str> {
+        if let Some(expected) = &self.digests {
+            if has_lexicon_overrides
+                || settings.is_some_and(|value| *value != self.asset.number_settings)
+            {
+                return Err("有效詞典綁定原建置規則；請使用未排除詞條的相容資產試跑，或重新建置");
+            }
+            if &RuntimeModelDigests::new(bmes, pos) != expected {
+                return Err("有效詞典和 BMES／POS 模型指紋不一致");
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn encode_managed_dictionary_asset(
+    asset: &DictionaryAsset,
+    digests: &RuntimeModelDigests,
+) -> Vec<u8> {
+    encode_versioned_asset(&(asset, digests), MANAGED_DICT_ASSET_MAGIC, 5)
+}
+
+pub fn decode_runtime_dictionary(bytes: &[u8]) -> Result<RuntimeDictionary, AssetError> {
+    if !bytes.starts_with(&MANAGED_DICT_ASSET_MAGIC) {
+        return Ok(RuntimeDictionary {
+            asset: decode_dictionary_asset(bytes)?,
+            digests: None,
+        });
+    }
+    if bytes.len() < 14 {
+        return Err(AssetError::BadMagic);
+    }
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    if version != 5 {
+        return Err(AssetError::BadVersion(version));
+    }
+    let payload = &bytes[14..];
+    let expected = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
+    if xxhash_rust::xxh3::xxh3_64(payload) != expected {
+        return Err(AssetError::BadHash);
+    }
+    let (asset, digests) = postcard::from_bytes(payload).map_err(AssetError::Decode)?;
+    Ok(RuntimeDictionary {
+        asset,
+        digests: Some(digests),
+    })
+}
+
 // Postcard stores struct fields in order. Keep the previous layout for
 // dictionaries that were compiled before the measurement table existed.
 #[derive(Serialize, Deserialize)]
@@ -112,6 +190,9 @@ pub fn encode_dictionary_asset(asset: &DictionaryAsset) -> Vec<u8> {
 }
 
 pub fn decode_dictionary_asset(bytes: &[u8]) -> Result<DictionaryAsset, AssetError> {
+    if bytes.starts_with(&MANAGED_DICT_ASSET_MAGIC) {
+        return decode_runtime_dictionary(bytes).map(|profile| profile.asset);
+    }
     let measurement_asset = bytes.starts_with(&MEASUREMENT_DICT_ASSET_MAGIC);
     if !measurement_asset && !bytes.starts_with(&NUMBER_DICT_ASSET_MAGIC) {
         return decode_asset(bytes).map(|dictionary| DictionaryAsset {

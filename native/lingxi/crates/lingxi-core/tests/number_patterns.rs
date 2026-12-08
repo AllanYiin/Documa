@@ -219,4 +219,50 @@ fn numeric_candidates_preserve_words_pos_and_original_byte_spans() {
             "{text}"
         );
     }
+
+    use lingxi_core::{NumberDecision, NumberReason, NumberRuleKind};
+    let excluded = physical.analyze_numbers("一斤半");
+    assert!(excluded.candidates.iter().any(|candidate| {
+        candidate.decision == NumberDecision::Blocked
+            && candidate.reason_code == NumberReason::InferenceExclusion
+    }));
+    assert!(!excluded
+        .tokens
+        .iter()
+        .any(|token| { token.rule_kind == Some(NumberRuleKind::Measurement) }));
+
+    let settings =
+        serde_json::from_str(r#"{"numberPatterns":[{"pattern":"[@number]kg","pos":"Nc"}]}"#)
+            .unwrap();
+    let overlapping = physical.with_number_patterns(settings).unwrap();
+    let diagnosis = overlapping.analyze_numbers("😀2kg");
+    let winner = diagnosis
+        .tokens
+        .iter()
+        .find(|token| token.word == "2kg")
+        .unwrap();
+    assert_eq!(
+        (
+            winner.byte_start,
+            winner.byte_end,
+            winner.tag,
+            winner.rule_kind
+        ),
+        (4, 7, "Nc", Some(NumberRuleKind::Pattern))
+    );
+    let selected: Vec<_> = diagnosis
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.decision == NumberDecision::Selected)
+        .collect();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(
+        winner.rule_id.as_deref(),
+        Some(selected[0].rule_id.as_str())
+    );
+    assert!(diagnosis.candidates.iter().any(|candidate| {
+        candidate.rule_kind == NumberRuleKind::Measurement
+            && candidate.decision == NumberDecision::Shadowed
+            && candidate.reason_code == NumberReason::PosConflict
+    }));
 }
