@@ -12,6 +12,8 @@ pub mod dag;
 pub mod dict;
 pub mod keyword;
 pub mod model;
+pub mod number_patterns;
+mod number_routes;
 pub mod pos;
 pub mod rules;
 pub mod segment;
@@ -37,6 +39,7 @@ pub use keyword::{
     Keyphrase, KeyphraseOptions, Keyword, KeywordExtractionOptions, KeywordOptions,
     TextRankOptions, TextSpan,
 };
+use number_patterns::NumberPatternSettings;
 pub use rules::{known_rules, RuleAction, RuleBucket, RuleInfo, RuleStatus, RuleTrace};
 pub use segment::{SegKind, Segment};
 pub use sentence::{
@@ -116,6 +119,7 @@ pub struct Segmenter {
     dict_to_pos: Vec<Option<u8>>,
     builtin: BuiltinTags,
     affect: AffectStore,
+    number_patterns: Vec<NumberPatternSettings>,
 }
 
 /// 模型載入錯誤。
@@ -181,12 +185,8 @@ impl Segmenter {
         dir: impl AsRef<Path>,
         user_entries: &[UserDictEntry],
     ) -> Result<Self, LoadError> {
-        let dir = dir.as_ref();
-        Self::from_models_with_all(
-            load_asset(&dir.join("dict.bin"))?,
-            load_asset(&dir.join("hmm_bmes.bin"))?,
-            load_pos_asset(&dir.join("hmm_pos.bin"))?,
-            load_optional_asset(&dir.join("affect.bin"))?,
+        Self::from_asset_dir_with_user_dict_and_options(
+            dir,
             user_entries,
             SegmenterOptions::default(),
         )
@@ -197,30 +197,35 @@ impl Segmenter {
         user_entries: &[UserDictEntry],
         options: SegmenterOptions,
     ) -> Result<Self, LoadError> {
+        Self::from_asset_dir_with_overrides(dir, user_entries, options, None)
+    }
+
+    /// Load the assets with an optional replacement for the compiled main number settings.
+    pub fn from_asset_dir_with_overrides(
+        dir: impl AsRef<Path>,
+        user_entries: &[UserDictEntry],
+        options: SegmenterOptions,
+        number_settings: Option<NumberPatternSettings>,
+    ) -> Result<Self, LoadError> {
         let dir = dir.as_ref();
+        let dictionary = std::fs::read(dir.join("dict.bin")).map_err(LoadError::Io)?;
+        let dictionary = model::decode_dictionary_asset(&dictionary).map_err(LoadError::Asset)?;
         Self::from_models_with_all(
-            load_asset(&dir.join("dict.bin"))?,
+            dictionary.dictionary,
             load_asset(&dir.join("hmm_bmes.bin"))?,
             load_pos_asset(&dir.join("hmm_pos.bin"))?,
             load_optional_asset(&dir.join("affect.bin"))?,
             user_entries,
             options,
-        )
+        )?
+        .with_main_number_patterns(number_settings.unwrap_or(dictionary.number_settings))
     }
 
     pub fn from_asset_dir_with_options(
         dir: impl AsRef<Path>,
         options: SegmenterOptions,
     ) -> Result<Self, LoadError> {
-        let dir = dir.as_ref();
-        Self::from_models_with_all(
-            load_asset(&dir.join("dict.bin"))?,
-            load_asset(&dir.join("hmm_bmes.bin"))?,
-            load_pos_asset(&dir.join("hmm_pos.bin"))?,
-            load_optional_asset(&dir.join("affect.bin"))?,
-            &[],
-            options,
-        )
+        Self::from_asset_dir_with_user_dict_and_options(dir, &[], options)
     }
 
     pub fn from_models(
@@ -318,7 +323,7 @@ impl Segmenter {
             unknown: intern_tag("FW", &mut tags)?,
         };
         let pos = pos::PosTagger::new(pos).map_err(LoadError::InvalidOptions)?;
-        Ok(Segmenter {
+        let mut segmenter = Segmenter {
             dict,
             bmes,
             pos,
@@ -328,7 +333,64 @@ impl Segmenter {
             dict_to_pos,
             builtin,
             affect,
-        })
+            number_patterns: Vec::new(),
+        };
+        let mut lexicons: Vec<_> = options
+            .custom_lexicons
+            .iter()
+            .filter(|lexicon| lexicon.enabled && lexicon.number_settings.is_some())
+            .collect();
+        // Higher priority wins equal-span matches, with input order as the tie break.
+        lexicons.reverse();
+        lexicons.sort_by_key(|lexicon| lexicon.priority);
+        for lexicon in lexicons {
+            segmenter.add_number_patterns(lexicon.number_settings.as_ref().unwrap().clone());
+        }
+        Ok(segmenter)
+    }
+
+    /// Add number patterns without rebuilding the literal dictionary.
+    pub fn with_number_patterns(
+        mut self,
+        settings: NumberPatternSettings,
+    ) -> Result<Self, LoadError> {
+        settings.validate().map_err(LoadError::InvalidOptions)?;
+        self.add_number_patterns(settings);
+        Ok(self)
+    }
+
+    /// Install asset rules below domain-specific rules in case of a tie.
+    pub fn with_main_number_patterns(
+        mut self,
+        settings: NumberPatternSettings,
+    ) -> Result<Self, LoadError> {
+        let before = self.number_patterns.len();
+        self = self.with_number_patterns(settings)?;
+        if self.number_patterns.len() > before {
+            self.number_patterns.rotate_right(1);
+        }
+        Ok(self)
+    }
+
+    fn add_number_patterns(&mut self, mut settings: NumberPatternSettings) {
+        for pattern in &mut settings.number_patterns {
+            pattern.pattern = self.dict.normalize(&pattern.pattern).into_owned();
+        }
+        for exclusion in &mut settings.segmentation_exclusions {
+            exclusion.word = self.dict.normalize(&exclusion.word).into_owned();
+            if let Some(pattern) = &mut exclusion.pattern {
+                *pattern = self.dict.normalize(pattern).into_owned();
+            }
+        }
+        for entry in &mut settings.measurement_units {
+            entry.unit = self.dict.normalize(&entry.unit).into_owned();
+        }
+        if !settings.number_patterns.is_empty()
+            || !settings.segmentation_exclusions.is_empty()
+            || !settings.measurement_units.is_empty()
+        {
+            self.number_patterns.push(settings);
+        }
     }
 
     /// 統一詞性表：tag id → 名稱。
@@ -486,6 +548,9 @@ impl Segmenter {
         // boundaries are final and therefore cannot participate in segmentation.
         let post_tags = vec![rules::PostTag::Other; out.len()];
         rules::apply_post_hooks(normalized, &mut out, &post_tags, &mut trace);
+        if !self.number_patterns.is_empty() {
+            self.resolve_number_patterns(normalized, &mut out, &mut trace);
+        }
         (out, trace)
     }
 

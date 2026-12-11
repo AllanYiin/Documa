@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="LingXi 本機詞典與訓練資料維護工具，檔案只在瀏覽器中處理。"
+    />
+    <title>LingXi Lexicon Studio</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要內容</a>
+
+    <header class="app-header">
+      <div class="brand" aria-label="LingXi Lexicon Studio">
+        <span class="brand__mark" aria-hidden="true">靈</span>
+        <span>
+          <strong>LingXi</strong>
+          <small>Lexicon Studio</small>
+        </span>
+      </div>
+
+      <nav class="mode-switch" aria-label="工作模式">
+        <button class="mode-switch__button is-active" type="button" data-mode="dictionary" aria-current="page">
+          詞典編輯
+        </button>
+        <button class="mode-switch__button" type="button" data-mode="training">
+          訓練資料
+        </button>
+        <button class="mode-switch__button" type="button" data-mode="custom">
+          自訂辭典
+        </button>
+        <button class="mode-switch__button" type="button" data-mode="numbers" aria-controls="number-rules-workspace">
+          數字規則
+        </button>
+        <button class="mode-switch__button" type="button" data-mode="affect">
+          情感標註
+        </button>
+      </nav>
+
+      <div class="file-state" id="file-state" aria-live="polite">
+        <span class="file-state__dot"></span>
+        <span class="file-state__copy">
+          <strong id="file-name">尚未開啟檔案</strong>
+          <small id="file-meta">所有資料只在本機處理</small>
+        </span>
+      </div>
+
+      <div class="header-actions">
+        <button class="button button--quiet" id="open-file-button" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3.5 7.5h6l2-2h9v13h-17z" />
+            <path d="M3.5 9.5h17" />
+          </svg>
+          <span>開啟詞典</span>
+        </button>
+        <button class="button button--primary" id="save-file-button" type="button" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M5 4.5h12.5l2 2V20H5z" />
+            <path d="M8 4.5v6h8v-6M8 20v-6h8v6" />
+          </svg>
+          <span>儲存變更</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-stage">
+      <div class="alert" id="app-alert" role="alert" hidden>
+        <div>
+          <strong id="alert-title">無法完成操作</strong>
+          <p id="alert-message"></p>
+        </div>
+        <button class="icon-button" id="dismiss-alert" type="button" aria-label="關閉錯誤訊息">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m7 7 10 10M17 7 7 17" />
+          </svg>
+        </button>
+      </div>
+
+      <section class="workspace is-active" id="dictionary-workspace" aria-labelledby="dictionary-title">
+        <h1 class="visually-hidden" id="dictionary-title">詞典編輯器</h1>
+
+        <div class="empty-state" id="dictionary-empty">
+          <div class="empty-state__glyph" aria-hidden="true">
+            <span>詞</span>
+            <span>性</span>
+            <span>頻</span>
+          </div>
+          <p class="eyebrow">LINGXI DICTIONARY</p>
+          <h2>打開詞典，直接開始校訂</h2>
+          <p id="dictionary-opening-description">
+            支援舊版 LingXi 的 JSON object 格式。大型詞典會分頁顯示，編輯過程不會上傳任何資料。
+          </p>
+          <div class="empty-state__actions">
+            <button class="button button--primary" type="button" data-action="open-dictionary">
+              開啟 Dict.json
+            </button>
+            <button class="button button--quiet" id="load-dictionary-demo" type="button">
+              載入示範詞典
+            </button>
+          </div>
+          <small>支援 <code>["tag", frequency, "entity", "emotion"]</code> 相容格式；詞頻唯讀</small>
+        </div>
+
+        <div class="editor-shell" id="dictionary-editor" hidden>
+          <div class="tool-strip">
+            <label class="search-field" for="dictionary-query">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="m15.5 15.5 5 5" />
+              </svg>
+              <span class="visually-hidden">搜尋詞語</span>
+              <input
+                id="dictionary-query"
+                type="search"
+                autocomplete="off"
+                placeholder="搜尋詞語，按 / 快速聚焦"
+              />
+              <kbd>/</kbd>
+            </label>
+
+            <div class="tool-strip__actions">
+              <button class="button button--quiet" id="toggle-filter-button" type="button" aria-expanded="false">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 6h16M7 12h10M10 18h4" />
+                </svg>
+                篩選
+                <span class="badge" id="filter-count" hidden>0</span>
+              </button>
+              <button class="button button--quiet" id="preview-emotion-migration" type="button">
+                預覽情感遷移
+              </button>
+              <button class="button button--quiet" type="button" data-action="number-merge">數字樣板整併</button>
+              <button class="button button--quiet" type="button" data-action="measurement-units">單位表</button>
+              <button class="button button--quiet" id="open-replace-button" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 8h12M13 5l3 3-3 3M20 16H8M11 13l-3 3 3 3" />
+                </svg>
+                批次代換
+              </button>
+              <button class="button button--dark" id="add-entry-button" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                新增詞條
+              </button>
+            </div>
+          </div>
+
+          <div class="filter-panel" id="dictionary-filters" hidden>
+            <label class="field">
+              <span>詞性</span>
+              <select id="filter-tag">
+                <option value="">全部詞性</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>實體標註</span>
+              <select id="filter-entity">
+                <option value="">全部實體</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>情感標註</span>
+              <select id="filter-emotion">
+                <option value="">全部情感</option>
+              </select>
+            </label>
+            <label class="field field--number">
+              <span>最低頻率</span>
+              <input id="filter-min-frequency" type="number" min="0" inputmode="numeric" placeholder="0" />
+            </label>
+            <label class="field field--number">
+              <span>最高頻率</span>
+              <input id="filter-max-frequency" type="number" min="0" inputmode="numeric" placeholder="不限" />
+            </label>
+            <button class="button button--text" id="clear-filter-button" type="button">清除全部</button>
+          </div>
+
+          <div class="table-region" aria-busy="false">
+            <div class="table-scroll">
+              <table class="data-table">
+                <caption class="visually-hidden">詞典詞條</caption>
+                <thead>
+                  <tr>
+                    <th class="cell-check">
+                      <input id="select-page-checkbox" type="checkbox" aria-label="選取目前頁面全部詞條" />
+                    </th>
+                    <th>
+                      <button class="sort-button" type="button" data-sort="word">
+                        詞語 <span aria-hidden="true">↕</span>
+                      </button>
+                    </th>
+                    <th>
+                      <button class="sort-button" type="button" data-sort="tag">
+                        詞性 <span aria-hidden="true">↕</span>
+                      </button>
+                    </th>
+                    <th class="column-entity">實體標註</th>
+                    <th class="column-emotion">情感標註</th>
+                    <th>
+                      <button class="sort-button" type="button" data-sort="frequency">
+                        詞頻（系統） <span aria-hidden="true">↕</span>
+                      </button>
+                    </th>
+                    <th class="cell-actions"><span class="visually-hidden">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="dictionary-table-body"></tbody>
+              </table>
+            </div>
+
+            <div class="table-empty" id="table-empty" hidden>
+              <strong>找不到符合條件的詞條</strong>
+              <p>調整搜尋文字或清除欄位篩選後再試一次。</p>
+              <button class="button button--quiet" type="button" data-action="clear-filters">清除篩選</button>
+            </div>
+          </div>
+
+          <footer class="table-footer">
+            <p id="dictionary-result-summary">0 筆詞條</p>
+            <div class="page-size">
+              <label for="page-size-select">每頁</label>
+              <select id="page-size-select">
+                <option value="25">25</option>
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+              </select>
+              <span>筆</span>
+            </div>
+            <nav class="pagination" aria-label="詞典分頁">
+              <button class="icon-button" id="first-page-button" type="button" aria-label="第一頁">«</button>
+              <button class="icon-button" id="previous-page-button" type="button" aria-label="上一頁">‹</button>
+              <span id="page-indicator">第 1 / 1 頁</span>
+              <button class="icon-button" id="next-page-button" type="button" aria-label="下一頁">›</button>
+              <button class="icon-button" id="last-page-button" type="button" aria-label="最後一頁">»</button>
+            </nav>
+          </footer>
+        </div>
+      </section>
+
+      <section class="workspace" id="custom-workspace" aria-labelledby="custom-title" hidden>
+        <h1 class="visually-hidden" id="custom-title">多領域自訂辭典</h1>
+        <div class="empty-state" id="custom-empty">
+          <div class="empty-state__glyph" aria-hidden="true"><span>域</span><span>詞</span></div>
+          <p class="eyebrow">DOMAIN LEXICON</p>
+          <h2>維護不含詞頻的領域辭典</h2>
+          <p>開啟 JSON 辭典、建立空白辭典，或從專業詞文字檔建立詞條。</p>
+          <div class="empty-state__actions">
+            <button class="button button--primary" type="button" data-action="open-custom">開啟自訂辭典</button>
+            <button class="button button--quiet" type="button" data-action="new-custom">建立新辭典</button>
+            <button class="button button--quiet" type="button" data-action="import-custom">匯入專業詞文字檔</button>
+          </div>
+        </div>
+        <div class="editor-shell" id="custom-editor" hidden>
+          <div class="tool-strip">
+            <label class="search-field" for="custom-query">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+              <span class="visually-hidden">搜尋自訂詞語</span>
+              <input id="custom-query" type="search" autocomplete="off" placeholder="搜尋詞語" />
+            </label>
+            <div class="tool-strip__actions">
+              <button class="button button--quiet" type="button" data-action="number-merge">數字樣板整併</button>
+              <button class="button button--quiet" type="button" data-action="measurement-units">單位表</button>
+              <button class="button button--quiet" type="button" data-action="import-custom">匯入專業詞文字檔</button>
+              <button class="button button--dark" id="custom-add" type="button">新增詞條</button>
+            </div>
+          </div>
+          <div class="filter-panel structured-form custom-settings">
+            <label class="field"><span>辭典 ID</span><input id="custom-id" required /></label>
+            <label class="field"><span>領域</span><input id="custom-domain" required /></label>
+            <label class="field field--number"><span>優先序（-10..10）</span><input id="custom-priority" type="number" min="-10" max="10" /></label>
+            <label class="field custom-enabled-field"><input id="custom-enabled" type="checkbox" /><span>啟用辭典</span></label>
+          </div>
+          <div class="table-region">
+            <div class="table-scroll" id="custom-table-scroll">
+              <table class="data-table">
+                <caption class="visually-hidden">自訂辭典詞條</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">詞語</th>
+                    <th scope="col">詞性</th>
+                    <th scope="col">情感標註</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="custom-table-body"></tbody>
+              </table>
+            </div>
+            <div class="table-empty" id="custom-table-empty" hidden>
+              <strong id="custom-empty-message"></strong>
+            </div>
+          </div>
+          <footer class="table-footer">
+            <p id="custom-summary" role="status">0 筆詞條</p>
+            <nav class="pagination" aria-label="自訂辭典分頁">
+              <button class="icon-button" id="custom-prev" type="button" aria-label="上一頁">‹</button>
+              <span id="custom-page" aria-live="polite">第 1 / 1 頁</span>
+              <button class="icon-button" id="custom-next" type="button" aria-label="下一頁">›</button>
+            </nav>
+          </footer>
+        </div>
+      </section>
+
+      <section class="workspace" id="number-rules-workspace" aria-labelledby="number-rules-title" hidden>
+        <div class="editor-shell number-rules">
+          <div class="number-rules__header">
+            <h1 id="number-rules-title">數字規則 <code>@num</code></h1>
+            <label class="field">
+              <span>詞典來源</span>
+              <select id="number-rules-source">
+                <option value="dictionary">主詞典</option>
+                <option value="custom">自訂辭典</option>
+              </select>
+            </label>
+            <p class="number-rules__file" id="number-rules-file"></p>
+          </div>
+          <div class="number-rules__empty" id="number-rules-unloaded">
+            <p>開啟詞典後即可檢視與維護其中的數字規則。</p>
+            <button class="button button--primary" id="number-rules-open" type="button">開啟詞典</button>
+          </div>
+          <div id="number-rules-loaded" hidden>
+            <div class="number-rules__tools">
+              <label class="field">
+                <span>搜尋樣板</span>
+                <input type="search" id="number-rules-query" placeholder="例如 @num個" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>數字範圍</span>
+                <select id="number-rules-format">
+                  <option value="dotDecimal">整數與小數，例如 1,234.5</option>
+                  <option value="integerOnly">僅整數，例如 1,234</option>
+                  <option value="commaDecimal" hidden>舊版逗號小數設定</option>
+                </select>
+              </label>
+              <div class="number-rules__actions">
+                <button class="button button--primary" id="number-rules-add" type="button">新增規則</button>
+                <button class="button button--quiet" type="button" data-action="number-merge">整併與排除設定</button>
+              </div>
+            </div>
+            <form class="number-rules__form" id="number-rules-form" hidden>
+              <h2 id="number-rules-form-title">新增規則</h2>
+              <fieldset class="number-rules__fields" aria-labelledby="number-rules-form-title">
+                <label class="field">
+                  <span>樣板</span>
+                  <input id="number-rule-pattern" placeholder="例如 第@num名" autocomplete="off" required>
+                </label>
+                <label class="field">
+                  <span>詞性</span>
+                  <select id="number-rule-pos">
+                    <option value="Neu">數量詞（Neu）</option>
+                    <option value="Nd">時間詞（Nd）</option>
+                  </select>
+                </label>
+                <label class="check-field"><input id="number-rule-enabled" type="checkbox" checked>啟用</label>
+                <div class="number-rules__actions">
+                  <button class="button button--primary" type="submit">儲存規則</button>
+                  <button class="button button--quiet" id="number-rule-cancel" type="button">取消</button>
+                </div>
+              </fieldset>
+            </form>
+            <p class="number-rules__status" id="number-rules-status" role="status"></p>
+            <p class="number-rules__empty" id="number-rules-no-matches"></p>
+            <ul class="number-rules__list" id="number-rules-list" aria-label="已儲存數字規則"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="workspace" id="affect-workspace" aria-labelledby="affect-title" hidden>
+        <h1 class="visually-hidden" id="affect-title">細顆粒度情感標註</h1>
+        <div class="empty-state" id="affect-empty">
+          <div class="empty-state__glyph" aria-hidden="true"><span>情</span><span>感</span></div>
+          <p class="eyebrow">AFFECT LEXICON</p>
+          <h2>以階層多標籤維護情感詞</h2>
+          <p>詞頻與情感分開儲存；同一詞可選擇多個細顆粒度標籤。</p>
+          <div class="empty-state__actions">
+            <button class="button button--primary" type="button" data-action="open-affect">開啟情感詞典</button>
+            <button class="button button--quiet" type="button" data-action="new-affect">建立新詞典</button>
+          </div>
+        </div>
+        <div class="editor-shell" id="affect-editor" hidden>
+          <div class="tool-strip">
+            <label class="field"><span>選擇詞條</span><select id="affect-entry-select"></select></label>
+            <div class="tool-strip__actions">
+              <button class="button button--quiet" id="affect-new" type="button">新增詞條</button>
+              <button class="button button--danger-quiet" id="affect-delete" type="button">刪除詞條</button>
+            </div>
+          </div>
+          <div class="filter-panel structured-form affect-filters">
+            <label class="field"><span>搜尋</span><input id="affect-filter-query" type="search" /></label>
+            <label class="field"><span>家族</span><select id="affect-filter-family"><option value="">全部家族</option></select></label>
+            <label class="field"><span>細標籤</span><select id="affect-filter-emotion"><option value="">全部標籤</option></select></label>
+            <label class="field"><span>極性</span><select id="affect-filter-polarity">
+              <option value="">全部極性</option><option value="positive">positive</option>
+              <option value="negative">negative</option><option value="neutral">neutral</option>
+              <option value="contextual">contextual</option><option value="mixed">mixed</option>
+            </select></label>
+            <label class="field"><span>狀態</span><select id="affect-filter-status">
+              <option value="">全部</option><option value="unannotated">未標註</option>
+              <option value="pending">遷移待確認</option>
+            </select></label>
+          </div>
+          <div class="filter-panel structured-form">
+            <label class="field"><span>詞語</span><input id="affect-word" /></label>
+            <label class="field"><span>來源</span><input id="affect-source" placeholder="manual" /></label>
+            <label class="field"><span>需視上下文</span><input id="affect-context" type="checkbox" /></label>
+            <label class="field"><span>極性覆寫</span><select id="affect-polarity">
+              <option value="">自動推導</option><option value="mixed">mixed</option>
+              <option value="contextual">contextual</option>
+            </select></label>
+            <div class="field"><span>目前極性</span><output id="affect-polarity-result">neutral</output></div>
+          </div>
+          <fieldset class="taxonomy-tree">
+            <legend>階層多標籤</legend>
+            <div id="affect-emotion-tree"></div>
+          </fieldset>
+          <label class="field field--wide"><span>人工備註</span><textarea id="affect-notes" rows="3"></textarea></label>
+          <button class="button button--primary" id="affect-apply" type="button">套用詞條標註</button>
+          <p id="affect-summary">0 筆情感詞</p>
+        </div>
+      </section>
+
+      <section class="workspace" id="training-workspace" aria-labelledby="training-title" hidden>
+        <h1 class="visually-hidden" id="training-title">訓練資料維護</h1>
+
+        <div class="empty-state" id="training-empty">
+          <div class="empty-state__glyph empty-state__glyph--lines" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <p class="eyebrow">SEGMENTATION CORPUS</p>
+          <h2>抽查並修正分詞資料</h2>
+          <p>載入 UTF-8 TXT 後，可隨機瀏覽、查詢、代換或刪除資料列，並同步收集潛在新詞。</p>
+          <div class="empty-state__actions">
+            <button class="button button--primary" type="button" data-action="open-training">
+              開啟訓練資料
+            </button>
+            <button class="button button--quiet" id="load-training-demo" type="button">
+              載入示範資料
+            </button>
+          </div>
+        </div>
+
+        <div class="training-shell" id="training-editor" hidden>
+          <div class="tool-strip">
+            <label class="search-field" for="training-query">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="m15.5 15.5 5 5" />
+              </svg>
+              <span class="visually-hidden">查詢訓練資料</span>
+              <input id="training-query" type="search" autocomplete="off" placeholder="查詢分詞片段" />
+            </label>
+            <div class="tool-strip__actions">
+              <button class="button button--quiet" id="random-training-button" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 7h3c5 0 5 10 10 10h3M17 14l3 3-3 3M4 17h3c2 0 3.2-1.7 4.4-3.6M17 4l3 3-3 3" />
+                </svg>
+                隨機 100 筆
+              </button>
+              <button class="button button--quiet" id="training-replace-button" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 8h12M13 5l3 3-3 3M20 16H8M11 13l-3 3 3 3" />
+                </svg>
+                批次代換
+              </button>
+              <button class="button button--quiet" id="open-new-words-button" type="button" disabled>
+                潛在新詞
+                <span class="badge" id="new-word-count">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="training-status">
+            <div>
+              <span>目前檢視</span>
+              <strong id="training-view-label">前 100 筆</strong>
+            </div>
+            <label class="index-jump" for="training-start-index">
+              從第
+              <input id="training-start-index" type="number" min="1" value="1" inputmode="numeric" />
+              筆開始
+            </label>
+            <button class="button button--text" id="jump-training-button" type="button">跳至位置</button>
+          </div>
+
+          <div class="corpus-viewer" id="corpus-viewer" role="list" aria-label="訓練資料內容"></div>
+
+          <footer class="table-footer">
+            <p id="training-result-summary">0 筆資料</p>
+            <button class="button button--danger-quiet" id="delete-training-line-button" type="button" disabled>
+              刪除選取資料
+            </button>
+          </footer>
+        </div>
+      </section>
+    </main>
+
+    <div class="selection-bar" id="selection-bar" hidden>
+      <div>
+        <span class="selection-bar__count" id="selection-count">0</span>
+        <span>筆已選取</span>
+      </div>
+      <div class="selection-bar__actions">
+        <button class="button button--quiet-on-dark" id="clear-selection-button" type="button">取消選取</button>
+        <button class="button button--quiet-on-dark" id="mark-unknown-button" type="button">
+          標記為 unknown
+        </button>
+        <button class="button button--danger" id="delete-selected-button" type="button">刪除選取</button>
+      </div>
+    </div>
+
+    <dialog class="modal" id="entry-dialog" aria-labelledby="entry-dialog-title">
+      <form method="dialog" id="entry-form">
+        <header class="modal__header">
+          <div>
+            <p class="eyebrow">LEXICON ENTRY</p>
+            <h2 id="entry-dialog-title">新增詞條</h2>
+          </div>
+          <button class="icon-button" value="cancel" formnovalidate aria-label="關閉詞條編輯視窗">×</button>
+        </header>
+        <div class="modal__body form-grid">
+          <label class="field field--wide">
+            <span>詞語</span>
+            <input id="entry-word" name="word" required autocomplete="off" />
+            <small>詞語不可空白，且不得與既有詞條重複。</small>
+          </label>
+          <label class="field">
+            <span>詞性</span>
+            <select id="entry-tag" name="tag"></select>
+          </label>
+          <p class="frequency-notice field--wide">
+            <strong>詞頻由系統維護</strong>
+            新增詞條先使用預設值 1；待累積達批次門檻後，系統會以同詞性中位數重新分詞候選句，確認完整成詞後計算一次並鎖定。
+          </p>
+          <label class="field">
+            <span>實體標註</span>
+            <select id="entry-entity" name="entity"></select>
+          </label>
+          <label class="field">
+            <span>舊情感代碼（唯讀，請使用情感標註模式維護）</span>
+            <select id="entry-emotion" name="emotion" disabled></select>
+          </label>
+          <p class="form-error field--wide" id="entry-form-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal__footer">
+          <button class="button button--quiet" value="cancel" formnovalidate>取消</button>
+          <button class="button button--primary" id="entry-submit-button" value="default">
+            新增詞條
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--compact" id="custom-entry-dialog" aria-labelledby="custom-entry-title">
+      <form method="dialog" id="custom-entry-form">
+        <header class="modal__header"><h2 id="custom-entry-title">新增詞條</h2></header>
+        <div class="modal__body form-grid">
+          <label class="field field--wide">
+            <span>詞語</span>
+            <input id="custom-entry-word" required autocomplete="off" autofocus />
+            <small>2 至 255 個字元。</small>
+          </label>
+          <label class="field field--wide">
+            <span>詞性代碼</span>
+            <input id="custom-entry-pos" placeholder="Na（預設）" autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="form-error field--wide" id="custom-entry-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal__footer">
+          <button class="button button--quiet" type="button" data-action="close-custom-dialog">取消</button>
+          <button class="button button--primary" id="custom-entry-submit" type="submit">新增詞條</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--compact" id="custom-import-dialog" aria-labelledby="custom-import-title">
+      <form method="dialog" id="custom-import-form">
+        <header class="modal__header"><h2 id="custom-import-title">匯入專業詞文字檔</h2></header>
+        <div class="modal__body form-grid">
+          <label class="field field--wide">
+            <span>UTF-8 文字檔（.txt、.tsv）</span>
+            <input id="custom-import-file" type="file" accept=".txt,.tsv,text/plain,text/tab-separated-values" aria-describedby="custom-import-format" required autofocus />
+          </label>
+          <p class="field--wide custom-import-format" id="custom-import-format">
+            每行一筆詞語。若有詞性代碼，請用 Tab 加在詞語後面。詞性留白時採用 Na，重複詞會略過。
+          </p>
+          <p class="form-error field--wide" id="custom-import-error" role="alert" hidden></p>
+        </div>
+        <footer class="modal__footer">
+          <button class="button button--quiet" type="button" data-action="close-custom-dialog">取消</button>
+          <button class="button button--primary" id="custom-import-submit" type="submit">匯入詞條</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="replace-dialog" aria-labelledby="replace-dialog-title">
+      <form method="dialog" id="replace-form">
+        <header class="modal__header">
+          <div>
+            <p class="eyebrow">BATCH REPLACE</p>
+            <h2 id="replace-dialog-title">批次代換詞語</h2>
+          </div>
+          <button class="icon-button" value="cancel" formnovalidate aria-label="關閉代換視窗">×</button>
+        </header>
+        <div class="modal__body">
+          <div class="replace-fields">
+            <label class="field">
+              <span>尋找內容</span>
+              <input id="replace-before" required autocomplete="off" />
+            </label>
+            <span class="replace-arrow" aria-hidden="true">→</span>
+            <label class="field">
+              <span>代換為</span>
+              <input id="replace-after" autocomplete="off" />
+            </label>
+          </div>
+          <label class="check-field" id="collect-new-word-field" hidden>
+            <input id="collect-new-word-checkbox" type="checkbox" checked />
+            <span>將代換結果中的最長片段加入潛在新詞</span>
+          </label>
+          <div class="replace-preview" id="replace-preview">
+            <span>輸入尋找內容後，這裡會顯示影響範圍。</span>
+          </div>
+        </div>
+        <footer class="modal__footer">
+          <button class="button button--quiet" value="cancel" formnovalidate>取消</button>
+          <button class="button button--primary" id="replace-submit-button" value="default" disabled>
+            執行代換
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--compact" id="confirm-dialog" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <header class="modal__header">
+          <div>
+            <p class="eyebrow">CONFIRM ACTION</p>
+            <h2 id="confirm-title">確認操作</h2>
+          </div>
+        </header>
+        <div class="modal__body">
+          <p id="confirm-message"></p>
+        </div>
+        <footer class="modal__footer">
+          <button class="button button--quiet" value="cancel">取消</button>
+          <button class="button button--danger" id="confirm-submit-button" value="confirm">確認</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <aside class="drawer" id="new-word-drawer" aria-labelledby="new-word-drawer-title" hidden>
+      <header class="drawer__header">
+        <div>
+          <p class="eyebrow">NEW WORD CANDIDATES</p>
+          <h2 id="new-word-drawer-title">潛在新詞</h2>
+        </div>
+        <button class="icon-button" id="close-new-word-drawer" type="button" aria-label="關閉潛在新詞面板">×</button>
+      </header>
+      <div class="drawer__body">
+        <p>來自訓練資料批次代換，可下載後再進行人工審核。</p>
+        <ol class="new-word-list" id="new-word-list"></ol>
+      </div>
+      <footer class="drawer__footer">
+        <button class="button button--quiet" id="clear-new-words-button" type="button">清空清單</button>
+        <button class="button button--primary" id="download-new-words-button" type="button">下載 TXT</button>
+      </footer>
+    </aside>
+    <button class="drawer-backdrop" id="drawer-backdrop" type="button" aria-label="關閉側邊面板" hidden></button>
+
+    <div class="loading-layer" id="loading-layer" aria-live="polite" hidden>
+      <div class="loading-layer__panel">
+        <span class="spinner" aria-hidden="true"></span>
+        <strong id="loading-title">正在處理檔案</strong>
+        <p id="loading-message">大型詞典可能需要幾秒鐘。</p>
+      </div>
+    </div>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <input id="dictionary-file-input" type="file" accept=".json,application/json" hidden />
+    <input id="training-file-input" type="file" accept=".txt,text/plain" hidden />
+
+    <dialog class="modal number-merge" id="number-merge-dialog" aria-labelledby="number-merge-title">
+      <header class="modal__header">
+        <div>
+          <h2 id="number-merge-title">數字樣板整併</h2>
+          <p id="number-file"></p>
+          <p id="number-revision-status" role="status" hidden></p>
+        </div>
+        <button class="button button--quiet" id="number-close" type="button">關閉</button>
+      </header>
+      <div class="modal__body">
+        <div class="number-controls" id="number-template-controls">
+          <label class="field" id="number-input-label">
+            <span>詞條樣板</span>
+            <input id="number-input" placeholder="@num個" autocomplete="off">
+          </label>
+          <div id="number-parts" class="number-parts" role="group" aria-label="詞條樣板" hidden>
+            <input id="number-prefix" aria-label="數字前文字" placeholder="前綴">
+            <button class="number-chip" id="number-chip" type="button" draggable="false"
+              aria-label="移除整顆 @number 標籤" title="數字標籤只能整顆移除">@number</button>
+            <input id="number-suffix" aria-label="數字後文字" placeholder="後綴">
+          </div>
+          <label class="field"><span>詞性</span>
+            <select id="number-pos"><option value="Neu">數量詞（Neu）</option><option value="Nd">時間詞（Nd）</option></select>
+          </label>
+          <button class="button button--primary" id="number-preview" type="button">預覽符合詞</button>
+        </div>
+        <p id="number-status" role="status" aria-live="polite"></p>
+        <section id="number-results" aria-label="符合詞" hidden>
+          <div id="number-selection-controls">
+            <p>套用整併時，勾選的原詞條會被移除，改用樣板。取消勾選只影響本次。設定「排除整併」會在後續整併中保留原詞條。</p>
+            <label class="check-field"><input id="number-select-eligible" type="checkbox"> 勾選所有可直接整併的詞條</label>
+          </div>
+          <ul id="number-candidates" class="number-candidates"></ul>
+          <div class="number-pagination" id="number-pagination">
+            <button class="button button--quiet" id="number-prev" type="button">上一頁</button>
+            <span id="number-page"></span>
+            <button class="button button--quiet" id="number-next" type="button">下一頁</button>
+          </div>
+          <label class="check-field" id="number-conflict" hidden><input id="number-change-pos" type="checkbox"> 更新既有樣板的詞性</label>
+        </section>
+        <details class="number-settings-panel" id="number-pattern-settings">
+          <summary>樣板與排除設定</summary>
+          <label class="field"><span>數字範圍</span>
+            <select id="number-format">
+              <option value="dotDecimal">整數與小數，例如 1,234.5</option>
+              <option value="integerOnly">僅整數，例如 1,234</option>
+              <option value="commaDecimal" hidden>舊版逗號小數設定</option>
+            </select>
+          </label>
+          <ul class="number-settings-list" id="number-saved" aria-label="已儲存樣板"></ul>
+          <div class="number-exclusions">
+            <label class="field"><span>完整詞</span><input id="number-exclude-word" placeholder="例如 百年好合"></label>
+            <label class="field"><span>排除方式</span>
+              <select id="number-exclude-mode">
+                <option value="merge">排除整併</option>
+                <option value="active">排除目前樣板的推論</option>
+                <option value="all">排除全部數字樣板的推論</option>
+              </select>
+            </label>
+            <label class="check-field" id="number-protect-row" hidden><input id="number-protect" type="checkbox"> 保留為完整詞</label>
+            <button class="button button--quiet" id="number-add-exclusion" type="button">新增排除</button>
+          </div>
+          <ul class="number-settings-list" id="number-exclusions" aria-label="排除清單"></ul>
+          <button class="button button--quiet" id="number-export" type="button" hidden>匯出修訂 JSON</button>
+        </details>
+        <section id="number-unit-panel" hidden aria-label="測量單位">
+          <p>加入重量、長度或體積的單位後，數字與單位會一起參與分詞。</p>
+          <div class="number-exclusions">
+            <label class="field"><span>單位名稱或縮寫</span><input id="number-unit-name" placeholder="例如 斤、kg、cm、mL、fl oz" autocomplete="off"></label>
+            <label class="field"><span>類別</span>
+              <select id="number-unit-category">
+                <option value="weight">重量</option><option value="length">長度</option><option value="volume">體積</option>
+              </select>
+            </label>
+            <button class="button button--primary" id="number-unit-save" type="button">加入單位</button>
+          </div>
+          <button class="button button--quiet" id="number-unit-cancel" type="button" hidden>取消編輯</button>
+          <details class="number-settings-panel" id="number-unit-catalog">
+            <summary>加入常用單位</summary>
+            <p>容易和普通文字混淆的縮寫預設不勾選。</p>
+            <div id="number-unit-catalog-groups"></div>
+            <p id="number-unit-catalog-count" role="status"></p>
+            <button class="button button--primary" id="number-unit-catalog-add" type="button" disabled>加入選取單位</button>
+          </details>
+          <p id="number-unit-empty">尚未登錄單位。</p>
+          <ul class="number-settings-list" id="number-unit-list" aria-label="已登錄單位"></ul>
+        </section>
+      </div>
+      <footer class="modal__footer">
+        <button class="button button--quiet" id="number-reset" type="button">重新開始</button>
+        <button class="button button--quiet" id="number-undo" type="button" hidden>撤銷整併</button>
+        <button class="button button--primary" id="number-apply" type="button" hidden>整併選取項目</button>
+        <button class="button button--quiet" id="number-save" type="button" hidden>重試儲存</button>
+      </footer>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

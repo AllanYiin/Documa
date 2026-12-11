@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::chunk::ChunkKind;
+use crate::number_patterns::with_adjacent_sign;
 use crate::segment::{SegKind, Segment};
 
 pub const PRE_EMAIL: &str = "pre.email";
@@ -22,6 +23,8 @@ pub const PRE_NUMBER: &str = "pre.number";
 pub const PRE_MIXED_DICT_ANCHOR: &str = "pre.mixed_dict_anchor";
 pub const POST_CHINESE_NUMERIC_TIME: &str = "post.chinese_numeric_time";
 pub const POST_NUMERAL_MEASURE: &str = "post.numeral_measure";
+pub const POST_NUMBER_PATTERN: &str = "post.number_pattern";
+pub const POST_MEASUREMENT_UNIT: &str = "post.measurement_unit";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuleBucket {
@@ -58,6 +61,24 @@ pub struct RuleTrace {
     pub action: RuleAction,
     pub byte_start: usize,
     pub byte_end: usize,
+}
+
+impl RuleTrace {
+    /// Identifies deterministic numeric tokens for consumers that count literal words.
+    pub fn generates_number(self) -> bool {
+        matches!(
+            self.rule_id,
+            PRE_CHINESE_TIME
+                | PRE_CHINESE_QUANTITY
+                | PRE_NUMERIC_TIME
+                | PRE_ORDINAL_PERIOD
+                | PRE_NUMBER
+                | POST_CHINESE_NUMERIC_TIME
+                | POST_NUMERAL_MEASURE
+                | POST_NUMBER_PATTERN
+                | POST_MEASUREMENT_UNIT
+        )
+    }
 }
 
 static KNOWN_RULES: &[RuleInfo] = &[
@@ -325,6 +346,8 @@ fn match_numeric_time(text: &str, hook: &PreHook, out: &mut Vec<PreMatch>) {
             .is_some_and(is_plain_alnum)
         {
             m.priority = 0;
+        } else {
+            m.byte_start = with_adjacent_sign(text, m.byte_start);
         }
     });
     out.retain(|m| m.rule_id != hook.id || m.priority > 0);
@@ -340,6 +363,8 @@ fn push_numeric_matches(re: &Regex, text: &str, hook: &PreHook, out: &mut Vec<Pr
     out[before..].iter_mut().for_each(|m| {
         if embedded_in_alnum(text, m.byte_start, m.byte_end) {
             m.priority = 0;
+        } else {
+            m.byte_start = with_adjacent_sign(text, m.byte_start);
         }
     });
     out.retain(|m| m.rule_id != hook.id || m.priority > 0);
@@ -624,7 +649,7 @@ mod tests {
         assert!(matched.contains(&(PRE_MODEL_IDENTIFIER, ChunkKind::Eng, "S-400".into())));
         assert!(matched.contains(&(PRE_MODEL_IDENTIFIER, ChunkKind::Eng, "F-35".into())));
         assert!(!matched.iter().any(|(_, _, text)| text == "A - B"));
-        assert!(!matched.iter().any(|(_, _, text)| text == "-400"));
+        assert!(matched.contains(&(PRE_NUMBER, ChunkKind::Num, "-400".into())));
         assert!(!matched.iter().any(|(_, _, text)| text == "123-456"));
     }
 

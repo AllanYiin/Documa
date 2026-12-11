@@ -1,0 +1,15 @@
+{
+  "name": "lingxi-dict-editor",
+  "private": true,
+  "version": "0.1.1",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build:wasm": "wasm-pack build ../../crates/lingxi-wasm --target web --release --out-dir pkg --no-pack && npm run stage:wasm",
+    "stage:wasm": "node stage-wasm.mjs",
+    "package:windows": "powershell -NoProfile -File desktop/build-windows.ps1",
+    "frequency": "node batch/frequency-job.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "migrate:emotions": "node batch/migrate-emotions.mjs"
+  }
+}

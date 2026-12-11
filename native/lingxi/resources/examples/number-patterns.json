@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "id": "number-patterns",
+  "domain": "quantities",
+  "priority": 0,
+  "enabled": true,
+  "entries": [{ "word": "百年好合", "pos": "VH" }],
+  "numberSettings": {
+    "numberFormat": "dotDecimal",
+    "numberPatterns": [
+      { "pattern": "[@number]個", "pos": "Neu", "enabled": true },
+      { "pattern": "[@number]年", "pos": "Nd", "enabled": true }
+    ],
+    "mergeExclusions": ["一切", "十分"],
+    "segmentationExclusions": [
+      { "word": "百年好合", "pattern": "[@number]年", "protectWhole": true }
+    ]
+  }
+}

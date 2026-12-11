@@ -6,6 +6,9 @@
 //! 資產檔格式：4 bytes magic + u16 LE version + u64 LE xxh3(payload) + payload。
 //! 通用資產維持 LXA2/version 2；量化 POS 使用 LXA3/version 3。
 
+use crate::number_patterns::{
+    NumberFormat, NumberPattern, NumberPatternSettings, SegmentationExclusion,
+};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// log 機率下限哨兵（對應舊版 C# 的 -3.14E+100），語意為「不可能」。
@@ -16,6 +19,8 @@ pub const MIN_LOG: f32 = -1.0e30;
 pub const ASSET_MAGIC: [u8; 4] = *b"LXA2";
 /// i16 定點量化 POS asset 的 magic。
 pub const QUANTIZED_POS_ASSET_MAGIC: [u8; 4] = *b"LXA3";
+const NUMBER_DICT_ASSET_MAGIC: [u8; 4] = *b"LXD3";
+const MEASUREMENT_DICT_ASSET_MAGIC: [u8; 4] = *b"LXD4";
 /// 資產格式版本，結構有不相容變更時遞增。
 pub const ASSET_VERSION: u16 = 2;
 /// POS 機率陣列改以 i16 定點儲存的資產版本。
@@ -71,6 +76,77 @@ pub struct DictModel {
     pub total_log: f32,
     /// 異體字正規化映射（如 体→體、臺→台）；僅含 UTF-8 等長對，維持 byte offset 不變。
     pub variant_map: Vec<(char, char)>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DictionaryAsset {
+    pub dictionary: DictModel,
+    pub number_settings: NumberPatternSettings,
+}
+
+// Postcard stores struct fields in order. Keep the previous layout for
+// dictionaries that were compiled before the measurement table existed.
+#[derive(Serialize, Deserialize)]
+struct NumberSettingsV3 {
+    number_format: NumberFormat,
+    number_patterns: Vec<NumberPattern>,
+    merge_exclusions: Vec<String>,
+    segmentation_exclusions: Vec<SegmentationExclusion>,
+}
+
+pub fn encode_dictionary_asset(asset: &DictionaryAsset) -> Vec<u8> {
+    let settings = &asset.number_settings;
+    if *settings == NumberPatternSettings::default() {
+        return encode_asset(&asset.dictionary);
+    }
+    if settings.measurement_units.is_empty() {
+        let legacy = NumberSettingsV3 {
+            number_format: settings.number_format,
+            number_patterns: settings.number_patterns.clone(),
+            merge_exclusions: settings.merge_exclusions.clone(),
+            segmentation_exclusions: settings.segmentation_exclusions.clone(),
+        };
+        return encode_versioned_asset(&(&asset.dictionary, legacy), NUMBER_DICT_ASSET_MAGIC, 3);
+    }
+    encode_versioned_asset(asset, MEASUREMENT_DICT_ASSET_MAGIC, 4)
+}
+
+pub fn decode_dictionary_asset(bytes: &[u8]) -> Result<DictionaryAsset, AssetError> {
+    let measurement_asset = bytes.starts_with(&MEASUREMENT_DICT_ASSET_MAGIC);
+    if !measurement_asset && !bytes.starts_with(&NUMBER_DICT_ASSET_MAGIC) {
+        return decode_asset(bytes).map(|dictionary| DictionaryAsset {
+            dictionary,
+            number_settings: Default::default(),
+        });
+    }
+    if bytes.len() < 14 {
+        return Err(AssetError::BadMagic);
+    }
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let expected_version = if measurement_asset { 4 } else { 3 };
+    if version != expected_version {
+        return Err(AssetError::BadVersion(version));
+    }
+    let payload = &bytes[14..];
+    let expected = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
+    if xxhash_rust::xxh3::xxh3_64(payload) != expected {
+        return Err(AssetError::BadHash);
+    }
+    if measurement_asset {
+        return postcard::from_bytes(payload).map_err(AssetError::Decode);
+    }
+    let (dictionary, legacy): (DictModel, NumberSettingsV3) =
+        postcard::from_bytes(payload).map_err(AssetError::Decode)?;
+    Ok(DictionaryAsset {
+        dictionary,
+        number_settings: NumberPatternSettings {
+            number_format: legacy.number_format,
+            number_patterns: legacy.number_patterns,
+            merge_exclusions: legacy.merge_exclusions,
+            segmentation_exclusions: legacy.segmentation_exclusions,
+            measurement_units: Vec::new(),
+        },
+    })
 }
 
 // ---------------------------------------------------------------------------
