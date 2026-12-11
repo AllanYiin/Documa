@@ -67,6 +67,9 @@ def sync_code_graph(
     enrichment_provider: Any = None,
     document_paths: Iterable[str] | None = None,
     languages: Iterable[str] | None = None,
+    scip_path: str | Path | None = None,
+    scip_commit: str | None = None,
+    source_manifest_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Incrementally synchronize one Python repository into its derived graph."""
 
@@ -94,6 +97,15 @@ def sync_code_graph(
         scope, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
     workspace_id = workspace_id_for_root(root_path)
+    precise_index = None
+    if any(value is not None for value in (scip_path, scip_commit, source_manifest_path)):
+        if not scip_path or not scip_commit or not source_manifest_path:
+            raise CodeGraphError("SCIP_OPTIONS_REQUIRED", "Provide the SCIP index, full commit ID, and source manifest together.")
+        from documa.codegraph.scip_store import prepare_scip_index, publish_scip_index
+
+        precise_index = prepare_scip_index(
+            root_path, scope, workspace_id, Path(scip_path), scip_commit, Path(source_manifest_path),
+        )
     workspace_node_id = stable_id("cws", workspace_id)
     path = index_path(workspace_id, store_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +142,7 @@ def sync_code_graph(
                         enriched = _apply_summary_enrichment(
                             connection, enrichment_provider
                         )
+                        scip_status = publish_scip_index(connection, precise_index) if precise_index else None
                     counts = graph_counts(connection)
                     return {
                         "status": "ok",
@@ -144,6 +157,7 @@ def sync_code_graph(
                         "unchanged": len(digests),
                         "deleted": 0,
                         "enriched": enriched,
+                        **({"scip": scip_status} if scip_status is not None else {}),
                         "coverage": graph_coverage(connection),
                         "duration_ms": round((time.monotonic() - started) * 1000, 3),
                         **counts,
@@ -323,6 +337,7 @@ def sync_code_graph(
                         },
                     )
                     archive_receipt_snapshot(connection, _metadata(connection))
+                    scip_status = publish_scip_index(connection, precise_index) if precise_index else None
                 counts = graph_counts(connection)
                 return {
                     "status": "ok" if not warnings else "warning",
@@ -338,6 +353,7 @@ def sync_code_graph(
                     "deleted": len(deleted_paths),
                     "warnings": warnings,
                     "enriched": enriched,
+                    **({"scip": scip_status} if scip_status is not None else {}),
                     "changes": change_counts,
                     "resolution": {
                         "mode": "full"

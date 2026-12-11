@@ -41,6 +41,31 @@ python -m documa.cli code-graph-query $workspace "PDF parser provider fallback" 
 
 `explore` 優先匹配精確符號、路徑和查詢詞，再沿圖查找關係。完整 JSON 工具回應預設上限為 2,000 tokens。`evidence` 預設最多三筆，原文片段包含來源位置與雜湊。`nextAction` 提供讀取完整證據的參數。`POSSIBLE` 邊須使用 `--include-possible` 選用，引用時應標示為候選。
 
+### 先看符號地圖，再按需讀證據
+
+`--view map` 回傳符號、簽章與必要關係，預設完整回應上限 600 tokens。可指定 `--scope-path` 將查詢縮小到一個或多個已同步的相對路徑，以 `--anchor-from-diff` 將宣告的 Git 變更作為查詢起點。
+
+```powershell
+python -m documa.cli code-graph-query $workspace "PDF parser provider fallback" --intent explore --view map --scope-path src/documa/adapters
+python -m documa.cli code-graph-query $workspace --intent callers --symbol documa.adapters.registry.adapter_for_source --view proof
+```
+
+`--view proof` 可查呼叫、影響、版本差異等意圖，預設完整回應上限 2,000 tokens。每頁優先保留相關符號、短原文與直接關係。`git_diff` 可用 proof 查明不同版本的來源與片段。一頁放不完時，保留原參數並加入 `--cursor` 續讀。來源重新同步後以原始問題重新查詢。兩個選用 view 都需要本機 tokenizer。
+
+### 匯入版本綁定的 TypeScript 精確索引
+
+安裝 `documa[code]` 後，可選用從已提交來源產生的 `scip-typescript` 索引。準備完整的 Git commit ID、二進位索引和來源清單。清單以 UTF-8 JSON 保存 `commit`、`index_sha256` 及 `files`，其中 `files` 的鍵是 repo 相對路徑，值各含 Git `blob` ID 與檔案 `sha256`。索引的本機專案根目錄必須在此 repo 內。 [SCIP 格式](https://github.com/scip-code/scip/blob/main/scip.proto) · [可重跑實索引測試](../../scripts/smoke_scip_index.py)
+
+```powershell
+$index = 'path-to-index.scip'
+$manifest = 'path-to-source-manifest.json'
+$commit = (git rev-parse HEAD).Trim()
+$result = documa code-graph-sync . --scip-path $index --scip-commit $commit --source-manifest-path $manifest | ConvertFrom-Json
+documa code-graph-query $result.workspace_id --symbol formatMeasurement --view proof --head-ref $commit
+```
+
+使用完整符號或明確的符號拼法可取得定義、引用與匯出位置。同名符號會標為歧義。若指定 `--head-ref`，原文從該 commit 讀取。預設查詢工作樹時，已變動的檔案不會沿用舊精確定位，查詢會標明缺口或回到現有 CodeGraph。讀回精確引用時再驗證原始 blob 和檔案雜湊。
+
 Git 比較可用本機 refs 或同步後的工作樹。`beforeImpact` 和 `afterImpact` 各自對應所在版本。若歷史索引超過版本快照預算，`coverage` 會標明可分析範圍。`diff` 意圖仍代表最近一次同步的索引差異。
 
 ```powershell

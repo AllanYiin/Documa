@@ -10,6 +10,7 @@ from documa.collections import registry as registry_store
 from documa.cli import main
 from documa.collections.sqlite_index import build_collection_index, search_collection, store_collection_health
 from documa.interfaces import call_documa_tool, list_documa_tools
+from documa.core.response_budget import compact_json
 from documa.core.ir import (
     BlockIR,
     BlockType,
@@ -31,6 +32,7 @@ def _write_document(
     *,
     status: str = "active",
     blocks: list[dict] | None = None,
+    metadata: dict | None = None,
 ) -> None:
     """Write a synthetic registry document.
 
@@ -76,6 +78,7 @@ def _write_document(
         source_name=source_name,
         pages=[PageIR(id=f"{document_id}-page", page_number=1, width=400, height=500, blocks=sources)],
         document_blocks=document_blocks,
+        metadata=metadata or {},
     )
 
     doc_dir = store / "documents" / document_id
@@ -485,6 +488,176 @@ class CollectionIndexTests(unittest.TestCase):
             self.assertEqual(payload["read_refs"], [
                 {"ir_path": "doc-target", "store_dir": str(store), "block_ids": ["target-block"]},
             ])
+
+    def test_compact_batch_shares_exact_evidence_and_respects_serialized_budget(self):
+        class Counter:
+            name = "test:utf8"
+
+            def count(self, text):
+                return len(text.encode("utf-8"))
+
+        counter = Counter()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / ".documa"
+            quote = "資本緩衝須計入原幣金額。"
+            for name in ("alpha", "beta"):
+                _write_document(store, f"doc-{name}", f"ir-{name}", f"{name}.md", quote)
+            registry_store.rebuild_index(store)
+            build_collection_index(store)
+            questions = [
+                {"question_id": "A", "query": "資本緩衝"},
+                {"question_id": "B", "query": "原幣金額"},
+                {"question_id": "C", "query": "missing"},
+            ]
+            with mock.patch("documa.core.token_counting.get_local_token_counter", return_value=counter):
+                with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                    code = main([
+                        "search-collection-batch", "--store-dir", str(store),
+                        "--questions-json", json.dumps(questions), "--response-profile", "compact",
+                        "--include-evidence", "--max-response-tokens", "8192",
+                    ])
+                payload = json.loads(stdout.getvalue())
+            self.assertEqual(code, 0, payload)
+            self.assertEqual([item["status"] for item in payload["items"]], ["hits", "hits", "no_hits"])
+            self.assertEqual(payload["items"][0]["refs"], payload["items"][1]["refs"])
+            self.assertEqual(len(payload["evidence"]), 2)
+            self.assertEqual(payload["quotes"], [{"id": "t1", "text": quote}])
+            for ref in payload["evidence"]:
+                self.assertEqual(ref["state"], "verified")
+                self.assertEqual(ref["span"], [0, len(quote)])
+                self.assertEqual(ref["quote_id"], "t1")
+            self.assertEqual(payload["budget"]["used"], counter.count(compact_json(payload)))
+            self.assertLessEqual(payload["budget"]["used"], 8192)
+
+    def test_compact_batch_continuation_is_bound_to_query_scope_and_generation(self):
+        class Counter:
+            name = "test:utf8"
+
+            def count(self, text):
+                return len(text.encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / ".documa"
+            blocks = [{"id": f"block-{i}", "body": f"calibration window variant {i}."} for i in range(3)]
+            _write_document(store, "doc-target", "ir-target", "target.md", "", blocks=blocks)
+            registry_store.rebuild_index(store)
+            build_collection_index(store)
+            args = {
+                "store_dir": str(store), "response_profile": "compact", "limit": 1,
+                "questions": [{"question_id": "A", "query": "calibration"}],
+            }
+
+            def call(**extra):
+                return call_documa_tool("documa_search_collection_batch", {**args, **extra})["structuredContent"]
+
+            with mock.patch("documa.core.token_counting.get_local_token_counter", return_value=Counter()):
+                one = call()
+                self.assertEqual(one["status"], "partial")
+                cursor = one["continuation"]["cursor"]
+                two = call(cursor=cursor)
+                self.assertNotEqual(one["evidence"][0]["block_id"], two["evidence"][0]["block_id"])
+                self.assertEqual(call(cursor=cursor, limit=2)["code"], "INVALID_CURSOR")
+                corrupt = ("A" if cursor[0] != "A" else "B") + cursor[1:]
+                self.assertEqual(call(cursor=corrupt)["code"], "INVALID_CURSOR")
+                self.assertEqual(build_collection_index(store)["status"], "ok")
+                self.assertEqual(call(cursor=cursor)["code"], "STALE_CURSOR")
+
+    def test_topic_route_expands_across_documents_with_original_evidence(self):
+        class Counter:
+            name = "test:utf8"
+
+            def count(self, text):
+                return len(text.encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / ".documa"
+            main_quote = "Original calibration offset rises below the frost threshold."
+            linked = f"{main_quote}\n\n[field measurement](field.md)"
+            field_quote = "The offset falls below the frost threshold."
+            _write_document(store, "doc-author", "ir-author", "author.md", "", metadata={"author": "Casey"}, blocks=[
+                {"id": "author-a", "title": "Calibration offset", "body": linked, "keywords": ["calibration", "offset"]},
+                {"id": "author-b", "title": "Dry calibration", "body": "Calibration offset varied under dry conditions.",
+                 "keywords": ["calibration", "offset"]},
+            ])
+            _write_document(store, "doc-copy", "ir-copy", "copy.md", "", blocks=[
+                {"id": "copy-a", "body": linked, "keywords": ["calibration", "offset"]},
+            ])
+            _write_document(store, "doc-field", "ir-field", "field.md", "",
+                            metadata={"authors": ["Casey"], "published_at": "2026-01-01"}, blocks=[
+                {"id": "field-a", "title": "Offset measurement", "body": field_quote, "keywords": ["offset"]},
+            ])
+            _write_document(store, "doc-single", "ir-single", "single.md", "", blocks=[
+                {"id": "one", "body": "The instrument has one serial number.", "keywords": ["serial"]},
+            ])
+            registry_store.rebuild_index(store)
+            self.assertEqual(build_collection_index(store)["status"], "ok")
+            args = {"store_dir": str(store), "response_profile": "compact", "max_response_tokens": 8192, "include_evidence": True}
+            questions = [
+                {"question_id": "compare", "query": "calibration"},
+                {"question_id": "condition", "query_groups": [["calibration"], ["frost"]]},
+                {"question_id": "alias", "query": "offset"},
+                {"question_id": "copy", "query": "original calibration"},
+                {"question_id": "single", "query": "serial"},
+                {"question_id": "absent", "query": "unsampled"},
+            ]
+
+            def tool(route, **values):
+                return call_documa_tool("documa_search_collection_batch", {
+                    **args, "questions": questions, "route": route, **values,
+                })["structuredContent"]
+
+            with mock.patch("documa.core.token_counting.get_local_token_counter", return_value=Counter()):
+                self.assertEqual(tool("topics")["warnings"], [{"code": "TOPIC_INDEX_UNAVAILABLE"}])
+            with mock.patch("documa.core.token_counting.get_local_token_counter", side_effect=AssertionError("model counter called")):
+                with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                    code = main(["index-collection", "--store-dir", str(store), "--build-topics"])
+                built = json.loads(stdout.getvalue())
+            self.assertEqual(code, 0, built)
+            self.assertEqual(built["topics"]["state"], "ready")
+            self.assertGreater(built["topics"]["references"], 0)
+
+            def sources(response):
+                by_ref = {row["id"]: row["document_id"] for row in response["evidence"]}
+                return {item["question_id"]: set(by_ref[ref] for ref in item["refs"]) for item in response["items"]}
+
+            with mock.patch("documa.core.token_counting.get_local_token_counter", return_value=Counter()):
+                plain = tool("lexical")
+                topical = tool("topics")
+                scoped = tool("topics", document_ids=["doc-author", "doc-copy"])
+                filtered = tool("topics", filters={"page": 2})
+                self.assertNotIn("doc-field", sources(plain)["compare"])
+                self.assertEqual(sources(topical)["compare"], {"doc-author", "doc-field"})
+                self.assertIn("doc-field", sources(topical)["condition"])
+                self.assertIn("doc-field", sources(topical)["copy"])
+                self.assertEqual(sources(topical)["single"], {"doc-single"})
+                self.assertEqual(sources(topical)["absent"], set())
+                self.assertNotIn("doc-field", sources(scoped)["compare"])
+                self.assertEqual(scoped["items"][0]["coverage"]["candidate_sources"], 1)
+                self.assertTrue(all(not values for values in sources(filtered).values()))
+                self.assertIn(field_quote, {entry["text"] for entry in topical["quotes"]})
+                compare = topical["items"][0]
+                self.assertEqual(compare["coverage"]["candidate_sources"], 2)
+                self.assertEqual(set(compare["coverage"]["gaps"]), {"duplicate_source_content", "shared_author"})
+                self.assertEqual(compare["topics"][0]["witness_count"], 2)
+                with mock.patch("sys.stdout", new_callable=StringIO) as stdout:
+                    code = main(["delete-document", "doc-field", "--store-dir", str(store), "--yes"])
+                removed = json.loads(stdout.getvalue())
+                self.assertEqual(code, 0, removed)
+                self.assertEqual(removed["index_update"]["status"], "ok", removed)
+                after = tool("topics")
+                self.assertNotIn("doc-field", sources(after)["compare"])
+                self.assertNotIn("warnings", after)
+                from documa.interfaces.tools import ingest_document_tool
+
+                replacement = Path(tmp) / "replacement.md"
+                replacement.write_text("# Offset\n\nThe offset stays zero in dry conditions.", encoding="utf-8")
+                ingested = ingest_document_tool(str(replacement), store_dir=str(store), keyword_provider="ngram")
+                self.assertEqual(ingested["status"], "ok", ingested)
+                after_ingest = tool("topics")
+                self.assertIn(ingested["document_id"], sources(after_ingest)["compare"])
+                self.assertNotIn("warnings", after_ingest)
+                self.assertEqual(build_collection_index(store, build_topics=False)["topics"]["state"], "disabled")
+                self.assertEqual(tool("topics")["warnings"], [{"code": "TOPIC_INDEX_UNAVAILABLE"}])
 
     def test_cjk_subphrase_queries_match_indexed_blocks(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -7,6 +7,7 @@ import re
 import sqlite3
 from uuid import uuid4
 from collections import OrderedDict
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -369,8 +370,11 @@ def _insert_document_rows(
 def build_collection_index(
     store_dir: str | Path = registry_store.DEFAULT_STORE_DIR,
     collection_id: str = DEFAULT_COLLECTION_ID,
+    *,
+    build_topics: bool | None = None,
 ) -> ToolPayload:
     """Rebuild the local collection index from active registry documents."""
+    from documa.collections.topics import refresh_collection_topics
 
     store = Path(store_dir)
     now = _now_iso()
@@ -396,6 +400,7 @@ def build_collection_index(
             block_count = 0
             for entry in entries:
                 block_count += _insert_document_rows(conn, store, collection_id, entry, now)
+            topics = refresh_collection_topics(conn, store, collection_id, enabled=build_topics)
             conn.commit()
     except (OSError, sqlite3.Error, KeyError, ValueError, json.JSONDecodeError) as exc:
         return {"status": "error", "code": "COLLECTION_INDEX_BUILD_FAILED", "message": str(exc)}
@@ -407,6 +412,7 @@ def build_collection_index(
         "document_count": len(entries),
         "block_count": block_count,
         "index_version": INDEX_VERSION,
+        **({"topics": topics} if topics is not None else {}),
     }
 
 
@@ -577,6 +583,8 @@ def upsert_document_index(
     version is outdated (repair path: build_collection_index), or when the
     indexed content hash already matches the entry.
     """
+    from documa.collections.topics import refresh_collection_topics
+
     store = Path(store_dir)
     if not entry or not entry.get("document_id"):
         return {"status": "error", "code": "REGISTRY_ENTRY_INVALID", "message": "A registry entry with document_id is required."}
@@ -606,6 +614,7 @@ def upsert_document_index(
             _delete_document_rows(conn, collection_id, document_id)
             block_count = _insert_document_rows(conn, store, collection_id, entry, now)
             conn.execute("UPDATE collections SET updated_at = ?, generation = ? WHERE collection_id = ?", (now, uuid4().hex, collection_id))
+            refresh_collection_topics(conn, store, collection_id)
             conn.commit()
     except (OSError, sqlite3.Error, KeyError, ValueError, json.JSONDecodeError) as exc:
         return {"status": "error", "code": "COLLECTION_INDEX_UPSERT_FAILED", "message": str(exc), "document_id": document_id}
@@ -618,6 +627,8 @@ def remove_document_index(
     collection_id: str = DEFAULT_COLLECTION_ID,
 ) -> ToolPayload:
     """Drop one document's rows from the collection index (delete/supersede)."""
+    from documa.collections.topics import refresh_collection_topics
+
     store = Path(store_dir)
     if not registry_document_id:
         return {"status": "error", "code": "REGISTRY_ENTRY_INVALID", "message": "registry_document_id is required."}
@@ -629,6 +640,7 @@ def remove_document_index(
             _init_schema(conn)
             _delete_document_rows(conn, collection_id, registry_document_id)
             conn.execute("UPDATE collections SET updated_at = ?, generation = ? WHERE collection_id = ?", (now, uuid4().hex, collection_id))
+            refresh_collection_topics(conn, store, collection_id)
             conn.commit()
     except (OSError, sqlite3.Error) as exc:
         return {"status": "error", "code": "COLLECTION_INDEX_REMOVE_FAILED", "message": str(exc), "document_id": registry_document_id}
@@ -939,6 +951,37 @@ def _registry_generation(store: Path) -> str:
         return "empty"
 
 
+def collection_snapshot(store: Path, collection_id: str) -> tuple[str, str] | None:
+    """Read the collection and registry versions without initializing a database."""
+    path = index_path(store)
+    if not path.is_file():
+        return None
+    before = _registry_generation(store)
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = _collection_row(conn, collection_id)
+    if row is None or row["index_version"] not in {"4", INDEX_VERSION}:
+        return None
+    if before != _registry_generation(store):
+        raise SearchFilterError("The collection changed during the query.", code="STALE_CURSOR")
+    generation = row["generation"] if "generation" in row.keys() else None
+    if generation is None:
+        # v4 lacks generations. Its published index timestamp and registry
+        # revision are stable across WAL creation, cleanup and read checkpoints.
+        generation = f'{row["index_version"]}:{row["created_at"]}:{row["updated_at"]}'
+    return generation, before
+
+
+@contextmanager
+def collection_read_transaction(store: Path):
+    """Use one SQLite snapshot for all queries in a compact batch."""
+    with closing(_connect(store)) as conn:
+        _init_schema(conn)
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        yield conn
+
+
 def search_collection(
     store_dir: str | Path = registry_store.DEFAULT_STORE_DIR,
     query: str = "",
@@ -955,6 +998,10 @@ def search_collection(
     include_paging_state: bool = False,
     allow_any_term: bool = True,
     query_groups: list[list[str]] | None = None,
+    stable_order: bool = False,
+    explain_groups: bool = True,
+    keep_duplicate_sources: bool = False,
+    _connection: sqlite3.Connection | None = None,
 ) -> ToolPayload:
     """Search the local collection index and return citation-ready block hits.
 
@@ -1055,10 +1102,11 @@ def search_collection(
             else None
         )
         active_entries = _active_registry_entry_map(store)
-        with _connect(store) as conn:
-            _init_schema(conn)
+        with (nullcontext(_connection) if _connection is not None else _connect(store)) as conn:
+            if _connection is None:
+                _init_schema(conn)
             indexed = None
-            if predicate is not None or retriever is not None or groups:
+            if predicate is not None or retriever is not None or groups or stable_order:
                 if not conn.in_transaction:
                     conn.execute("BEGIN")
             if predicate is not None or retriever is not None:
@@ -1134,7 +1182,7 @@ def search_collection(
             fetch_budget = offset + limit + 1
             if external:
                 fetch_limit = retrievers.CANDIDATE_LIMIT + _FLAT_RERANK_SLACK
-            elif predicate is not None:
+            elif predicate is not None or stable_order:
                 # Filtered ranking and duplicate suppression use one stable set
                 # across pages, then apply output limits in the same order.
                 fetch_limit = -1
@@ -1170,8 +1218,9 @@ def search_collection(
                 group_by_document=group_by_document, fingerprint=fingerprint,
                 include_paging_state=include_paging_state, match_mode=match_mode,
                 external=external, diagnostics=diagnostics,
+                keep_duplicate_sources=keep_duplicate_sources,
             )
-            if groups:
+            if groups and explain_groups:
                 _explain_query_groups(
                     conn, groups, rows, payload["results"], grouped=group_by_document
                 )
@@ -1210,6 +1259,7 @@ def _collection_results(
     match_mode: str,
     external: list[sqlite3.Row],
     diagnostics: dict[str, Any] | None,
+    keep_duplicate_sources: bool = False,
 ) -> ToolPayload:
     if external:
         lexical = [
@@ -1329,7 +1379,7 @@ def _collection_results(
     # (same content hash) are suppressed and navigation/boilerplate regions are
     # demoted before the page is cut.
     scored: list[tuple[float, sqlite3.Row]] = []
-    seen_hashes: set[str] = set()
+    seen_hashes: set[tuple[str, str]] = set()
     for row in rows:
         doc_id = row["registry_document_id"]
         active_entry = active_entries.get(doc_id)
@@ -1339,10 +1389,11 @@ def _collection_results(
         ):
             continue
         dedupe_key = str(row["dedupe_key"] or "")
-        if dedupe_key and dedupe_key in seen_hashes:
+        scoped_key = (doc_id if keep_duplicate_sources else "", dedupe_key)
+        if dedupe_key and scoped_key in seen_hashes:
             continue
         if dedupe_key:
-            seen_hashes.add(dedupe_key)
+            seen_hashes.add(scoped_key)
         scored.append((_row_region_score(row), row))
     scored.sort(
         key=lambda item: (

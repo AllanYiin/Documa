@@ -23,10 +23,17 @@ def _terms(text: str) -> set[str]:
     return terms - _STOP_WORDS
 
 
-def rank_entries(connection: sqlite3.Connection, query: str, *, limit: int) -> list[str]:
+def rank_entries(
+    connection: sqlite3.Connection,
+    query: str,
+    *,
+    limit: int,
+    scoped_paths: set[str] | None = None,
+    preferred_paths: set[str] | None = None,
+) -> list[str]:
     """Prefer identifier matches and rare term coverage. Keep candidate files distinct."""
     terms = _terms(query)
-    if not terms:
+    if not terms and not preferred_paths:
         return []
     query_path = query.strip().replace("\\", "/").casefold()
     asks_for_supporting_code = bool(terms & _SUPPORTING_TERMS)
@@ -37,6 +44,9 @@ def rank_entries(connection: sqlite3.Connection, query: str, *, limit: int) -> l
         SELECT node_id,kind,qualified_name,display_name,source_locator,start_line,signature,summary,docstring
         FROM nodes WHERE source_locator IS NOT NULL AND kind != 'workspace'
     """):
+        locator = row["source_locator"]
+        if scoped_paths is not None and locator not in scoped_paths:
+            continue
         scores: dict[str, int] = {}
         for field, weight in (
             ("display_name", 7), ("qualified_name", 5), ("source_locator", 4),
@@ -44,7 +54,7 @@ def rank_entries(connection: sqlite3.Connection, query: str, *, limit: int) -> l
         ):
             for term in terms & _terms(row[field] or ""):
                 scores.setdefault(term, weight)
-        if not scores:
+        if not scores and not (preferred_paths and locator in preferred_paths):
             continue
         frequencies.update(scores.keys())
         candidates.append((row, scores))
@@ -59,7 +69,8 @@ def rank_entries(connection: sqlite3.Connection, query: str, *, limit: int) -> l
             score *= 0.55
         if row["kind"] == "document_block":
             score *= 1.45 if asks_for_documentation else 0.65
-        return (not exact, -score, -len(matches), locator, row["start_line"] or 0, row["node_id"])
+        preferred = bool(preferred_paths and locator in preferred_paths)
+        return (not exact, not preferred, -score, -len(matches), locator, row["start_line"] or 0, row["node_id"])
 
     entries: list[str] = []
     secondary: list[str] = []

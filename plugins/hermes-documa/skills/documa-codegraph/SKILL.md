@@ -13,7 +13,7 @@ Use Documa's repository graph as navigation and the source file as evidence.
 1. Confirm that `documa_code_context` is visible and that the repository has a synchronized workspace id. If the graph is missing, synchronize the explicit repository root through the admin tool or `documa code-graph-sync <root>`; do not scan unrelated directories.
 2. Use `explore` for a question without a known symbol, `tour` for a source-located walkthrough, or `git_diff` with `base_ref` and `head_ref` for change review. Use `lookup`, `dependencies`, `callers`, `callees`, `trace`, `impact`, `cycles`, `overview`, and `diff` for their existing graph operations.
 3. Prefer an exact node id or qualified symbol in `symbols`. Use `targets` for trace endpoints. Keep `max_hops=2` unless the requested chain genuinely requires more.
-4. Call `documa_code_context`. It returns a bounded proof path and reads up to three source-hash verified evidence blocks in one call.
+4. Call `documa_code_context`. When its schema offers `view`, use `map` to locate symbols and `proof` to read verifiable source. Follow the continuation for omitted results. The legacy view contains up to three verified evidence blocks.
 5. Treat `EXACT` and `RESOLVED` edges as hard navigation. Leave `include_possible=false` by default; when enabled, label `POSSIBLE` paths as candidates rather than facts.
 6. Report the direct answer, the evidence locators/spans and hashes actually read, then the uncertainty receipt. Dynamic dispatch, reflection, star imports, monkey patches, and unresolved calls are explicit limits, not proof of no dependency.
 

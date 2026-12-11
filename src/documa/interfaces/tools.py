@@ -2348,8 +2348,9 @@ def ingest_document_tool(
 def index_collection_tool(
     store_dir: str = registry_store.DEFAULT_STORE_DIR,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
+    build_topics: bool | None = None,
 ) -> ToolPayload:
-    return collection_index.build_collection_index(store_dir=store_dir, collection_id=collection_id)
+    return collection_index.build_collection_index(store_dir=store_dir, collection_id=collection_id, build_topics=build_topics)
 
 
 def search_collection_tool(
@@ -2500,12 +2501,30 @@ def search_collection_batch_tool(
     questions: Any,
     store_dir: str = registry_store.DEFAULT_STORE_DIR,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
-    limit: int = 3,
+    limit: int | None = None,
     document_ids: list[str] | None = None,
+    response_profile: str = "legacy",
+    route: str | None = None,
+    filters: dict[str, Any] | None = None,
+    include_evidence: bool | None = None,
+    max_response_tokens: int | None = None,
+    cursor: str | None = None,
 ) -> ToolPayload:
     """Run bounded, independently identified lexical searches with shared read refs."""
+    if response_profile not in ("legacy", "compact"):
+        return {"status": "error", "code": "INVALID_RESPONSE_PROFILE", "message": "Use legacy or compact."}
+    compact = response_profile == "compact"
+    if not compact and any(option is not None for option in (route, filters, include_evidence, max_response_tokens, cursor)):
+        return {
+            "status": "error", "code": "UNSUPPORTED_OPTION_COMBINATION",
+            "message": "These options require response_profile=compact.",
+        }
+    if route not in (None, "lexical", "topics"):
+        return {"status": "error", "code": "INVALID_COLLECTION_ROUTE", "message": "Use lexical or topics."}
     if not isinstance(questions, list) or not 1 <= len(questions) <= 20:
         return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Provide 1 to 20 questions."}
+    if limit is None:
+        limit = 2 if compact else 3
     if type(limit) is not int or not 1 <= limit <= 5:
         return {"status": "error", "code": "BATCH_QUESTIONS_INVALID", "message": "Limit must be between 1 and 5 per question."}
     seen: set[str] = set()
@@ -2524,6 +2543,26 @@ def search_collection_batch_tool(
                 "message": "Provide distinct question_id values and query strings of at most 512 characters.",
             }
         seen.add(question["question_id"].strip())
+
+    if compact:
+        from documa.interfaces.compact_collection import compact_collection_batch
+
+        response_limit = 2400 if max_response_tokens is None else max_response_tokens
+        if type(response_limit) is not int or not 256 <= response_limit <= 8192:
+            return {
+                "status": "error", "code": "INVALID_RESPONSE_BUDGET",
+                "message": "Use a response budget between 256 and 8192 tokens.",
+            }
+        counter = token_counting.get_local_token_counter()
+        if counter is None:
+            return _token_counter_unavailable_payload()
+        return compact_collection_batch(
+            questions, store=Path(store_dir).resolve(), collection_id=collection_id,
+            document_ids=document_ids, filters=filters, limit=limit,
+            include_evidence=bool(include_evidence), response_limit=response_limit,
+            cursor=cursor, counter=counter, route=route or "lexical",
+            load_document=lambda document_id: _load_document_or_error(document_id, store_dir),
+        )
 
     started = perf_counter()
     items = []
@@ -2879,6 +2918,9 @@ def sync_code_graph_tool(
     store_dir: str = ".documa",
     document_paths: list[str] | None = None,
     languages: list[str] | None = None,
+    scip_path: str | None = None,
+    scip_commit: str | None = None,
+    source_manifest_path: str | None = None,
 ) -> ToolPayload:
     from documa.codegraph import CodeGraphError, sync_code_graph
 
@@ -2892,6 +2934,9 @@ def sync_code_graph_tool(
             store_dir=store_dir,
             document_paths=document_paths,
             languages=languages,
+            scip_path=scip_path,
+            scip_commit=scip_commit,
+            source_manifest_path=source_manifest_path,
         )
     except CodeGraphError as exc:
         return {"status": "error", "code": exc.code, "message": str(exc)}
@@ -2916,18 +2961,23 @@ def query_code_graph_tool(
     max_response_tokens: int | None = None,
     base_ref: str = "HEAD",
     head_ref: str = "worktree",
+    view: str = "legacy",
+    scope_paths: list[str] | None = None,
+    anchor_from_diff: bool = False,
+    cursor: str | None = None,
 ) -> ToolPayload:
     from documa.codegraph import CodeGraphError, code_context, query_code_graph
 
     try:
-        if intent in {"explore", "tour"}:
+        if intent in {"explore", "tour"} or view != "legacy" or scope_paths is not None or anchor_from_diff or cursor is not None:
             return {"status": "ok", **code_context(
                 workspace_id, query or "", intent=intent, symbols=symbols, targets=targets,
                 max_hops=max_hops, max_nodes=max_nodes, max_evidence_blocks=max_evidence_blocks,
                 include_possible=include_possible, expected_generation=expected_generation,
                 max_response_tokens=max_response_tokens, max_navigation_tokens=max_navigation_tokens,
                 max_navigation_bytes=max_navigation_bytes, token_counter=token_counting.get_local_token_counter(),
-                store_dir=store_dir,
+                store_dir=store_dir, base_ref=base_ref, head_ref=head_ref, view=view,
+                scope_paths=scope_paths, anchor_from_diff=anchor_from_diff, cursor=cursor,
             )}
         return {
             "status": "ok",
@@ -3011,6 +3061,10 @@ def code_context_tool(
     max_response_tokens: int | None = None,
     base_ref: str = "HEAD",
     head_ref: str = "worktree",
+    view: str = "legacy",
+    scope_paths: list[str] | None = None,
+    anchor_from_diff: bool = False,
+    cursor: str | None = None,
 ) -> ToolPayload:
     from documa.codegraph import CodeGraphError, code_context
 
@@ -3031,7 +3085,15 @@ def code_context_tool(
                 max_response_tokens=max_response_tokens,
                 base_ref=base_ref,
                 head_ref=head_ref,
-                token_counter=(token_counting.get_local_token_counter() if intent in {"explore", "tour"} else token_counting.get_token_counter()),
+                view=view,
+                scope_paths=scope_paths,
+                anchor_from_diff=anchor_from_diff,
+                cursor=cursor,
+                token_counter=(
+                    token_counting.get_local_token_counter()
+                    if view != "legacy" or intent in {"explore", "tour"}
+                    else token_counting.get_token_counter()
+                ),
                 store_dir=store_dir,
             ),
         }

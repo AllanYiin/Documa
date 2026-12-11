@@ -247,6 +247,8 @@ def query_code_graph(
     store_dir: str | Path = ".documa",
     base_ref: str = "HEAD",
     head_ref: str = "worktree",
+    _scoped_paths: set[str] | None = None,
+    _git_path_prefixes: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Return a bounded proof-carrying repository graph slice."""
 
@@ -260,7 +262,7 @@ def query_code_graph(
         from documa.codegraph.git_review import git_diff_context
 
         return git_diff_context(workspace_id, base_ref=base_ref, head_ref=head_ref, expected_generation=expected_generation,
-                                max_nodes=max_nodes, max_hops=max_hops, store_dir=store_dir)
+                                max_nodes=max_nodes, max_hops=max_hops, store_dir=store_dir, path_prefixes=_git_path_prefixes)
     connection = open_code_graph(workspace_id, store_dir)
     try:
         metadata = _metadata(connection)
@@ -284,10 +286,21 @@ def query_code_graph(
                 if intent == "tour" and not query and not selector_values:
                     seed_ids = tour_entries(connection, min(max_nodes, 3))
                 else:
-                    seed_ids = rank_entries(connection, query or "", limit=1 if intent == "tour" else min(max_nodes, 3))
+                    seed_ids = rank_entries(
+                        connection, query or "", limit=1 if intent == "tour" else min(max_nodes, 3),
+                        scoped_paths=_scoped_paths,
+                    )
         else:
             seed_ids = _find_nodes(connection, selector_values, query)
         target_ids = _find_nodes(connection, list(dict.fromkeys(targets or [])))
+        allowed_ids = None
+        if _scoped_paths is not None:
+            allowed_ids = {
+                row["node_id"] for row in connection.execute("SELECT node_id,source_locator FROM nodes")
+                if row["source_locator"] in _scoped_paths
+            }
+            seed_ids = [node_id for node_id in seed_ids if node_id in allowed_ids]
+            target_ids = [node_id for node_id in target_ids if node_id in allowed_ids]
         if intent == "trace" and (not seed_ids or not target_ids):
             raise CodeGraphError("CODE_GRAPH_TRACE_ENDPOINTS_REQUIRED", "Trace requires resolvable source and target symbols.")
 
@@ -344,6 +357,11 @@ def query_code_graph(
                 else:
                     edge_types, direction = TRACE_EDGE_TYPES | {CodeEdgeType.CONTAINS.value}, "outgoing"
                 eligible = _eligible_edges(connection, edge_types, include_possible)
+                if allowed_ids is not None:
+                    eligible = [
+                        edge for edge in eligible
+                        if edge["source_node_id"] in allowed_ids and edge["target_node_id"] in allowed_ids
+                    ]
                 if intent == "tour":
                     eligible.sort(key=lambda edge: (edge["start_line"] or 0, edge["start_column"] or 0, edge["edge_id"]))
                 selected_ids, paths, edge_rows = _traverse(
@@ -354,6 +372,8 @@ def query_code_graph(
                     max_nodes=max_nodes,
                     targets=set(target_ids) if intent == "trace" else None,
                 )
+        if allowed_ids is not None:
+            selected_ids = [node_id for node_id in selected_ids if node_id in allowed_ids]
         if selected_ids:
             placeholders = ",".join("?" for _ in selected_ids)
             rows_by_id = {
@@ -525,7 +545,7 @@ def _code_evidence_receipt(
     unavailable_reason: str | None = None,
     evidence_changed: bool = False,
 ) -> EvidenceReceipt:
-    historical = block.get("evidenceKind") == "git"
+    historical = block.get("evidenceKind") == "git" or str(block.get("blockId", "")).startswith("scip:")
     span = block.get("sourceSpan") or {}
     locator = {
         "kind": "git_lines" if historical else "worktree",
@@ -658,7 +678,7 @@ def read_code_evidence(
         )
         by_id = {str(row["node_id"]): row for row in rows}
         historical = {
-            block_id for block_id in requested if block_id.startswith("git-proof:")
+            block_id for block_id in requested if block_id.startswith(("git-proof:", "scip:"))
         }
         missing = [
             block_id
@@ -698,9 +718,12 @@ def read_code_evidence(
                         "CODE_GRAPH_STALE",
                         "Synchronize the repository scope before reading Git evidence.",
                     )
-                block = read_historical_evidence(
-                    root, _json(metadata["scope"]), block_id
-                )
+                if block_id.startswith("scip:"):
+                    from documa.codegraph.scip_store import read_scip_evidence
+
+                    block = read_scip_evidence(connection, root, _json(metadata["scope"]), block_id)
+                else:
+                    block = read_historical_evidence(root, _json(metadata["scope"]), block_id)
                 if index_digest:
                     block["evidence_receipt"] = _code_evidence_receipt(
                         block,
@@ -1086,9 +1109,33 @@ def code_context(
     store_dir: str | Path = ".documa",
     base_ref: str = "HEAD",
     head_ref: str = "worktree",
+    view: str = "legacy",
+    scope_paths: list[str] | None = None,
+    anchor_from_diff: bool = False,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     """One-call agent workflow: bounded navigation plus verified source evidence."""
 
+    if view != "legacy":
+        from documa.codegraph.compact import compact_code_context
+        from documa.core.token_counting import get_local_token_counter
+
+        if token_counter is None:
+            token_counter = get_local_token_counter()
+        if token_counter is None:
+            raise CodeGraphError("TOKEN_COUNTER_UNAVAILABLE", "A local tokenizer is required for compact views.")
+        response_limit = max_response_tokens if max_response_tokens is not None else (600 if view == "map" else 2000)
+        return compact_code_context(
+            workspace_id, query, intent=intent, view=view, store=Path(store_dir).resolve(),
+            counter=token_counter, response_limit=response_limit, scope_paths=scope_paths,
+            anchor_from_diff=anchor_from_diff, cursor=cursor, symbols=symbols, targets=targets,
+            max_hops=max_hops, max_nodes=max_nodes, max_evidence_blocks=max_evidence_blocks,
+            include_possible=include_possible, expected_generation=expected_generation,
+            total_max_tokens=total_max_tokens, total_max_bytes=total_max_bytes,
+            base_ref=base_ref, head_ref=head_ref,
+        )
+    if scope_paths is not None or cursor is not None or anchor_from_diff:
+        raise CodeGraphError("UNSUPPORTED_OPTION_COMBINATION", "These options require view=map or view=proof.")
     response_limit = 2000 if max_response_tokens is None else max_response_tokens
     if intent == "explore":
         if token_counter is None:

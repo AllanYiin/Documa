@@ -307,12 +307,12 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     if args.command == "code-graph-query":
-        if args.format == "markdown" and args.intent != "tour":
+        if args.format == "markdown" and (args.intent != "tour" or args.view != "legacy"):
             return _emit_json(
                 {
                     "status": "error",
                     "code": "CODE_GRAPH_FORMAT_INVALID",
-                    "message": "Markdown output requires --intent tour.",
+                    "message": "Markdown output requires --intent tour in the legacy view.",
                 },
                 exit_code=1,
             )
@@ -320,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.format == "markdown" and payload.get("status") == "ok":
             sys.stdout.write(render_tour_markdown(payload))
             return 0
-        return _emit_json(payload, exit_code=0 if payload.get("status") == "ok" else 1)
+        return _emit_json(payload, exit_code=0 if payload.get("status") in {"ok", "partial"} else 1)
 
     if args.command == "diff":
         from documa.quality.ir_diff import diff_documents

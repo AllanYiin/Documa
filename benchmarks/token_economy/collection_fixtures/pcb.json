@@ -1,0 +1,30 @@
+{
+  "questions": [
+    {"question_id": "1", "query_groups": [["through via", "through hole vias"], ["PCB"]]},
+    {"question_id": "2", "query_groups": [["reference answer", "silkscreen"], ["VOUT", "connector"]]},
+    {"question_id": "3", "query_groups": [["rigid flex", "flexible PCB"], ["product", "applications"]]},
+    {"question_id": "9", "query_groups": [["FR-4"], ["common", "thermal conductivity"]]},
+    {"question_id": "10", "query_groups": [["relative"], ["permittivity"]]},
+    {"question_id": "11", "query_groups": [["dielectric loss", "loss tangent", "dielectric dissipation"], ["FR-4", "PCB"]]},
+    {"question_id": "12", "query_groups": [["glass transition", "glass transition temperature"], ["PCB", "FR-4"]]},
+    {"question_id": "13", "query_groups": [["thermal expansion", "CTE"], ["PCB", "FR-4"]]},
+    {"question_id": "14", "query_groups": [["metal layer", "copper layer"], ["thickness"]]},
+    {"question_id": "15", "query_groups": [["surface roughness", "copper roughness"], ["loss", "attenuation"]]},
+    {"question_id": "16", "query_groups": [["dielectric thickness", "dielectric layer thickness"], ["impedance"]]},
+    {"question_id": "H1", "query_groups": [["legalized routing", "linear programming"], ["PCB"]]},
+    {"question_id": "H2", "query_groups": [["post-route", "meander"], ["length matching", "trace length"]]},
+    {"question_id": "H3", "query_groups": [["decoupling capacitor", "decoupling capacitors"], ["self resonance", "self resonant"]]}
+  ],
+  "evidence": {
+    "1": {"source": "methodical-pdn-decoupling-ga.pdf", "block_suffix": "p3_b10", "quote": "through hole vias that reach the bottom side of the PCB"},
+    "2": {"source": "pcb-bench.pdf", "block_suffix": "p37_table2", "quote": "marked with +12 V, -12 V, VOUT, and GND", "kind": "table_cell", "row": 3, "column": 2, "state": "structure_uncertain"},
+    "9": {"source": "four-layer-pcb-thermal-steady-state.pdf", "block_suffix": "p3_para2", "quote": "thermal conductivity of the FR-4 core is significantly lower"},
+    "10": {"source": "iterative-ga-board-decoupling.pdf", "block_suffix": "p6_b4", "quote": "nominal relative dielectric permittivity εr = 4.3"},
+    "11": {"source": "hierarchical-ga-pdn-via-capacitor.pdf", "block_suffix": "p11_b6", "quote": "the dielectric loss tangent are not included"},
+    "14": {"source": "fem-circuit-ir-drop.pdf", "block_suffix": "p2_b52", "quote": "h is the thickness of the metal layer"},
+    "16": {"source": "hierarchical-ga-pdn-via-capacitor.pdf", "block_suffix": "p11_b6", "quote": "tolerance of the dielectric thickness"},
+    "H1": {"source": "legalized-routing-linear-programming.pdf", "block_suffix": "p1_b25", "quote": "legalized routing algorithm based on linear programming"},
+    "H2": {"source": "post-route-meander-alleviation.pdf", "block_suffix": "p1_b5", "quote": "mismatch of arrival times even with the same physical wire length"}
+  },
+  "no_hits": ["3", "12", "13", "15", "H3"]
+}

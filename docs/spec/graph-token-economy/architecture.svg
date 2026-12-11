@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 398" role="img" aria-labelledby="title desc">
+  <title id="title">Documa 圖譜取證架構</title>
+  <desc id="desc">文件與程式碼透過版本化本機索引，進入共用預算與證據層。結構化結果可留在本機或交給宿主模型做選用綜合。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#476481"/>
+    </marker>
+  </defs>
+  <rect width="1040" height="398" fill="#f8fafc"/>
+  <g font-family="Microsoft JhengHei, Noto Sans TC, system-ui, sans-serif" fill="#142942">
+    <text x="32" y="44" font-size="26" font-weight="700">本機索引與按需取證</text>
+    <g fill="#ffffff" stroke="#7b93ad" stroke-width="1.5">
+      <rect x="32" y="84" width="194" height="86" rx="10"/>
+      <rect x="32" y="230" width="194" height="86" rx="10"/>
+      <rect x="269" y="84" width="207" height="86" rx="10"/>
+      <rect x="269" y="230" width="207" height="86" rx="10"/>
+      <rect x="786" y="84" width="222" height="86" rx="10"/>
+      <rect x="786" y="230" width="222" height="86" rx="10"/>
+    </g>
+    <rect x="523" y="133" width="214" height="134" rx="11" fill="#eaf1fb" stroke="#326197" stroke-width="1.8"/>
+    <g font-size="17" font-weight="700">
+      <text x="48" y="117">文件集合</text>
+      <text x="48" y="263">程式庫與 Git 版本</text>
+      <text x="285" y="117">文件索引與主題導引</text>
+      <text x="285" y="263">符號圖與精確索引</text>
+      <text x="540" y="169">預算與證據查核</text>
+      <text x="803" y="117">本機結果</text>
+      <text x="803" y="263">宿主模型（選用）</text>
+    </g>
+    <g font-size="14" fill="#374e67">
+      <text x="48" y="143">DocumentIR 與原文</text>
+      <text x="48" y="289">工作樹、commit、SCIP</text>
+      <text x="285" y="143">章節、關鍵詞、來源世代</text>
+      <text x="285" y="289">定義、引用、版本定位</text>
+      <text x="540" y="196">短證據、來源位置與雜湊</text>
+      <text x="540" y="221">完整回應上限與續讀</text>
+      <text x="803" y="143">Python、CLI、結構化取證</text>
+      <text x="803" y="289">MCP／函式呼叫後進行綜合</text>
+      <text x="32" y="366">來源驗證在本機完成。宿主只接收當次任務需要的結果。</text>
+    </g>
+  </g>
+  <g fill="none" stroke="#476481" stroke-width="2.2" marker-end="url(#arrow)">
+    <path d="M226 126H269"/>
+    <path d="M226 272H269"/>
+    <path d="M476 126H503V169H523"/>
+    <path d="M476 272H503V230H523"/>
+    <path d="M737 169H761V126H786"/>
+    <path d="M737 230H761V272H786"/>
+  </g>
+</svg>

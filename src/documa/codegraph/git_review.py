@@ -163,7 +163,7 @@ def _rename_worktree(changes: list[GitChange], before: dict[str, bytes], root: P
 
 def git_diff_context(
     workspace_id: str, *, base_ref: str, head_ref: str, expected_generation: str | None,
-    max_nodes: int, max_hops: int, store_dir: str | Path,
+    max_nodes: int, max_hops: int, store_dir: str | Path, path_prefixes: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     from documa.codegraph.service import query_code_graph, read_code_evidence
 
@@ -182,9 +182,14 @@ def git_diff_context(
         head = head_ref if head_ref == "worktree" else git_commit(root, head_ref)
         if head == "worktree" and _freshness(active, metadata)["state"] != "fresh":
             raise CodeGraphError("CODE_GRAPH_STALE", "Synchronize the working tree index before Git comparison.")
-        changes = [change for change in git_changes(root, base, head) if any(
-            name and _in_scope(scope, name) for name in (change.before, change.after)
-        )]
+        changes = [
+            change for change in git_changes(root, base, head) if any(
+                name and _in_scope(scope, name) and (
+                    not path_prefixes or any(name == prefix or name.startswith(prefix + "/") for prefix in path_prefixes)
+                )
+                for name in (change.before, change.after)
+            )
+        ]
         if not changes:
             return {"workspaceId": workspace_id, "generation": generation, "intent": "git_diff", "base": base, "head": head, "changes": []}
 

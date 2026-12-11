@@ -1,0 +1,19 @@
+{
+  "documents": {
+    "sensor-en.md": "# Calibration\n\nThe calibration window lasts 12 seconds at 25 °C.\n\nThe controller records the calibration start time locally.",
+    "sensor-zh.md": "# 量測環境\n\n校準量測需在室溫進行，並記錄實際溫度。\n\n測量期間持續記錄環境數據。",
+    "shipping.md": "# Shipping\n\nThe delivery window is measured in business days."
+  },
+  "questions": [
+    {"question_id": "window", "query_groups": [["calibration"], ["window"]]},
+    {"question_id": "duration", "query_groups": [["calibration"], ["12 seconds"]]},
+    {"question_id": "環境", "query_groups": [["校準"], ["室溫"]]},
+    {"question_id": "missing", "query_groups": [["warranty"]]}
+  ],
+  "evidence": {
+    "window": {"source": "sensor-en.md", "quote": "The calibration window lasts 12 seconds at 25 °C."},
+    "duration": {"source": "sensor-en.md", "quote": "The calibration window lasts 12 seconds at 25 °C."},
+    "環境": {"source": "sensor-zh.md", "quote": "校準量測需在室溫進行，並記錄實際溫度。"}
+  },
+  "no_hits": ["missing"]
+}

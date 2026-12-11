@@ -148,7 +148,10 @@ def clear_code_graph(
             connection = _connect(path)
             try:
                 with connection:
+                    from documa.codegraph.scip_store import clear_scip_indexes
+
                     connection.execute("BEGIN IMMEDIATE")
+                    clear_scip_indexes(connection)
                     for table in (
                         "edges",
                         "structural_edges",

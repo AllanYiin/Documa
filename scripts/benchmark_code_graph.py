@@ -88,7 +88,17 @@ def _timed(function):
     return result, time.perf_counter() - started
 
 
-def _query_sample(root: Path, store: Path, suite: Path, intent: str) -> dict:
+def _query_sample(
+    root: Path,
+    store: Path,
+    suite: Path,
+    intent: str,
+    *,
+    warmups: int = 0,
+    samples: int = 1,
+    view: str = "legacy",
+    compare_view: str | None = None,
+) -> dict:
     cases = json.loads(suite.read_text(encoding="utf-8"))
     counter = TiktokenCounter("o200k_base")
     documents = [path for case in cases if case["mode"] == "cross_source" for path in case["expected"]]
@@ -99,21 +109,61 @@ def _query_sample(root: Path, store: Path, suite: Path, intent: str) -> dict:
         missing = sorted(path for path in expected if not (root / path).is_file())
         if missing:
             raise ValueError(f"{case['id']}: expected locator missing: {missing}")
-        result, elapsed = _timed(
-            lambda: code_context(
-                sync["workspace_id"],
-                case["query"],
-                intent="dependencies" if intent == "lookup" and case["mode"] == "dependency" else intent,
-                symbols=[case["symbol"]] if "symbol" in case else None,
-                store_dir=store,
-                token_counter=counter,
-            )
-        )
-        ranked_nodes = result["nodes"][:3]
-        locators = list(dict.fromkeys(node["sourceLocator"] for node in ranked_nodes if node.get("sourceLocator")))
-        evidence = result["evidence"]["blocks"]
-        evidence_locators = [block["sourceLocator"] for block in evidence]
-        serialized = json.dumps({"status": "ok", **result}, ensure_ascii=False, separators=(",", ":"))
+        arguments = {
+            "workspace_id": sync["workspace_id"],
+            "query": case["query"],
+            "intent": "dependencies" if intent == "lookup" and case["mode"] == "dependency" else intent,
+            "store_dir": str(store),
+        }
+        if "symbol" in case:
+            arguments["symbols"] = [case["symbol"]]
+        def query(selected_view):
+            extra = {"view": selected_view} if selected_view != "legacy" else {}
+            result = code_context(**arguments, **extra, token_counter=counter)
+            if result.get("status") == "error":
+                raise RuntimeError(f"{case['id']}: {result.get('code')}: {result.get('message')}")
+            return result
+
+        views = (view, compare_view) if compare_view and compare_view != view else (view,)
+        for _ in range(warmups):
+            for selected_view in views:
+                query(selected_view)
+        timings = {selected_view: [] for selected_view in views}
+        outputs = {}
+        for sample in range(samples):
+            order = views if sample % 2 == 0 else views[::-1]
+            for selected_view in order:
+                result, elapsed = _timed(lambda: query(selected_view))
+                timings[selected_view].append(round(elapsed, 6))
+                outputs[selected_view] = result
+
+        def describe_view(selected_view):
+            result = outputs[selected_view]
+            if selected_view == "legacy":
+                ranked = result["nodes"][:3]
+                locators = list(dict.fromkeys(node["sourceLocator"] for node in ranked if node.get("sourceLocator")))
+                evidence_locators = [block["sourceLocator"] for block in result["evidence"]["blocks"]]
+                first_symbol = ranked[0]["qualifiedName"] if ranked else None
+                sent = arguments
+            else:
+                ranked = result.get("entries", [])[:3]
+                locators = list(dict.fromkeys(node["path"] for node in ranked if node.get("path")))
+                evidence_locators = [block["path"] for block in result.get("evidence", []) if block.get("text")]
+                first_symbol = ranked[0]["symbol"] if ranked else None
+                sent = {**arguments, "view": selected_view}
+            serialized = json.dumps({"status": "ok", **result}, ensure_ascii=False, separators=(",", ":"))
+            return {
+                "top3": locators,
+                "hit": bool(expected.intersection(locators)),
+                "exactHit": bool(case.get("symbol") and first_symbol == case["symbol"]),
+                "evidenceHit": bool(expected.intersection(evidence_locators)),
+                "evidenceLocators": evidence_locators,
+                "seconds": timings[selected_view][-1],
+                "samplesSeconds": timings[selected_view],
+                "calls": 1,
+                "tokens": counter.count(serialized),
+                "argumentTokens": counter.count(json.dumps(sent, ensure_ascii=False, separators=(",", ":"))),
+            }
 
         def rg_read():
             completed = subprocess.run(
@@ -137,15 +187,9 @@ def _query_sample(root: Path, store: Path, suite: Path, intent: str) -> dict:
             "id": case["id"],
             "mode": case["mode"],
             "expected": sorted(expected),
-            "graph": {
-                "top3": locators,
-                "hit": bool(expected.intersection(locators)),
-                "exactHit": bool(case.get("symbol") and ranked_nodes and ranked_nodes[0]["qualifiedName"] == case["symbol"]),
-                "evidenceHit": bool(expected.intersection(evidence_locators)),
-                "seconds": round(elapsed, 6),
-                "calls": 1,
-                "tokens": counter.count(serialized),
-            },
+            "graph": describe_view(view),
+            **({"comparedGraph": describe_view(views[1])} if len(views) > 1 else {}),
+            **({"publicAlias": case["public_alias"]} if "public_alias" in case else {}),
             "rgRead": {
                 "top3": rg_paths,
                 "hit": bool(expected.intersection(rg_paths)),
@@ -163,7 +207,16 @@ def _query_sample(root: Path, store: Path, suite: Path, intent: str) -> dict:
         ),
         "responseBudget": all(case["graph"]["tokens"] <= 2000 for case in stage2),
     }
-    return {"intent": intent, "tokenizer": counter.name, "coldMs": sync["duration_ms"], "cases": results, "stage2Gates": gates}
+    return {
+        "intent": intent,
+        "view": view,
+        **({"compareView": views[1]} if len(views) > 1 else {}),
+        "tokenizer": counter.name,
+        "coldMs": sync["duration_ms"],
+        "warmupsPerQuery": warmups,
+        "cases": results,
+        "stage2Gates": gates,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -180,15 +233,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--query-suite", type=Path, help="Measure repository queries instead of the synthetic scale gate.")
     parser.add_argument("--repository", type=Path, default=Path.cwd())
     parser.add_argument("--query-intent", choices=("lookup", "explore"), default="lookup")
+    parser.add_argument("--query-warmups", type=int, default=0)
+    parser.add_argument("--query-samples", type=int, default=1)
+    parser.add_argument("--query-view", choices=("legacy", "map", "proof"), default="legacy")
+    parser.add_argument("--compare-query-view", choices=("legacy", "map", "proof"))
     parser.add_argument("--check-query-quality", action="store_true", help="Require the Stage 2 explore gates.")
     args = parser.parse_args(argv)
     if args.lines < 1 or args.files < 1:
         parser.error("--lines and --files must be positive")
+    if args.query_warmups < 0 or args.query_samples < 1:
+        parser.error("--query-warmups must be nonnegative and --query-samples must be positive")
 
     with tempfile.TemporaryDirectory(prefix="documa-codegraph-benchmark-", dir=args.scratch_dir) as temp_dir:
         root = Path(temp_dir)
         if args.query_suite is not None:
-            report = _query_sample(args.repository.resolve(), root, args.query_suite, args.query_intent)
+            report = _query_sample(
+                args.repository.resolve(), root, args.query_suite, args.query_intent,
+                warmups=args.query_warmups, samples=args.query_samples, view=args.query_view,
+                compare_view=args.compare_query_view,
+            )
             sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             return int(args.check_query_quality and not all(report["stage2Gates"].values()))
         actual_lines, changed_file = _write_corpus(root, args.lines, args.files)

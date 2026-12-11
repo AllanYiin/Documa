@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from argparse import SUPPRESS
+from argparse import BooleanOptionalAction, SUPPRESS
 from typing import Any
 
 from documa.core.search_filters import BLOCK_TYPES, DOC_REGIONS
@@ -1960,6 +1960,10 @@ INDEX_COLLECTION = ToolSpec(
         "properties": {
             "store_dir": {"type": "string", "default": ".documa"},
             "collection_id": {"type": "string", "default": "default"},
+            "build_topics": {
+                "type": ["boolean", "null"],
+                "description": "Build or disable the optional local topics index. Omit to retain its setting.",
+            },
         },
     },
     output_schema={
@@ -1971,6 +1975,7 @@ INDEX_COLLECTION = ToolSpec(
             "document_count": {"type": "integer"},
             "block_count": {"type": "integer"},
             "index_version": {"type": "string"},
+            "topics": {"type": "object"},
         },
         "required": ["status"],
     },
@@ -1989,6 +1994,7 @@ INDEX_COLLECTION = ToolSpec(
             CliArgument(
                 "collection_id", ("--collection-id",), "Collection identifier."
             ),
+            CliArgument("build_topics", ("--build-topics",), options={"action": BooleanOptionalAction, "default": None}),
         ),
         before="block-demo",
         order=11,
@@ -2157,8 +2163,8 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
     name="documa_search_collection_batch",
     title="Search a collection for multiple questions",
     description=(
-        "Search 1–20 questions in input order with strict lexical matching. Returns "
-        "per-question outcomes and timing, plus deduplicated read_blocks arguments."
+        "Search 1–20 questions in input order. Use compact for a shared response budget, "
+        "optional verified excerpts and resumable results."
     ),
     input_schema={
         "type": "object",
@@ -2177,8 +2183,17 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
             },
             "store_dir": {"type": "string", "default": ".documa"},
             "collection_id": {"type": "string", "default": "default"},
-            "limit": {"type": "integer", "default": 3, "minimum": 1, "maximum": 5},
+            "limit": {
+                "type": ["integer", "null"], "minimum": 1, "maximum": 5,
+                "description": "Defaults to 3 in legacy mode and 2 in compact mode.",
+            },
             "document_ids": SEARCH_COLLECTION.input_schema["properties"]["document_ids"],
+            "response_profile": {"type": "string", "enum": ["legacy", "compact"], "default": "legacy"},
+            "route": {"type": ["string", "null"], "description": "Compact route: lexical (default) or topics."},
+            "filters": SEARCH_COLLECTION.input_schema["properties"]["filters"],
+            "include_evidence": {"type": ["boolean", "null"], "description": "Attach verified excerpts in compact mode."},
+            "max_response_tokens": {"type": ["integer", "null"], "minimum": 256, "maximum": 8192},
+            "cursor": {"type": ["string", "null"], "description": "Compact continuation for the same query."},
         },
         "required": ["questions"],
     },
@@ -2187,6 +2202,9 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
         "properties": {
             "status": {"type": "string"}, "items": {"type": "array"},
             "read_refs": {"type": "array"}, "elapsed_ms": {"type": "number"},
+            "snapshot": {"type": "object"}, "evidence": {"type": "array"}, "quotes": {"type": "array"},
+            "continuation": {"type": "object"}, "budget": {"type": "object"},
+            "warnings": {"type": "array"},
         },
         "required": ["status"],
     },
@@ -2204,8 +2222,15 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
             CliArgument("collection_id", ("--collection-id",)),
             CliArgument("limit", ("--limit",)),
             CliArgument("document_ids", ("--document-id",), options={"action": "append"}),
+            CliArgument("response_profile", ("--response-profile",)),
+            CliArgument("route", ("--route",)),
+            CliArgument("filters", ("--filters-json",), decode_json=True),
+            CliArgument("include_evidence", ("--include-evidence",), options={"action": "store_true", "default": None}),
+            CliArgument("max_response_tokens", ("--max-response-tokens",)),
+            CliArgument("cursor", ("--cursor",)),
         ),
         order=14,
+        success_statuses=("ok", "partial"),
     ),
 )
 
@@ -2706,6 +2731,9 @@ SYNC_CODE_GRAPH = ToolSpec(
                 "type": ["array", "null"],
                 "items": {"type": "string", "enum": ["python", "rust"]},
             },
+            "scip_path": {"type": ["string", "null"], "description": "Optional local TypeScript SCIP index."},
+            "scip_commit": {"type": ["string", "null"], "description": "Full Git object ID for the SCIP sources."},
+            "source_manifest_path": {"type": ["string", "null"], "description": "Local digest manifest for the SCIP sources."},
             "store_dir": {"type": "string", "default": ".documa"},
         },
         "required": ["root"],
@@ -2740,12 +2768,23 @@ SYNC_CODE_GRAPH = ToolSpec(
                 ("--language",),
                 options={"action": "append", "choices": ["python", "rust"]},
             ),
+            CliArgument("scip_path", ("--scip-path",)),
+            CliArgument("scip_commit", ("--scip-commit",)),
+            CliArgument("source_manifest_path", ("--source-manifest-path",)),
         ),
         before="code-graph-watch",
         order=3,
         success_statuses=("ok", "warning"),
     ),
 )
+
+
+_CODE_GRAPH_VIEWS = {
+    "view": {"type": "string", "enum": ["legacy", "map", "proof"], "default": "legacy"},
+    "scope_paths": {"type": ["array", "null"], "items": {"type": "string"}},
+    "anchor_from_diff": {"type": "boolean", "default": False},
+    "cursor": {"type": ["string", "null"], "description": "Continuation for the same compact CodeGraph query."},
+}
 
 
 QUERY_CODE_GRAPH = ToolSpec(
@@ -2798,6 +2837,7 @@ QUERY_CODE_GRAPH = ToolSpec(
             "base_ref": {"type": "string", "default": "HEAD"},
             "head_ref": {"type": "string", "default": "worktree"},
             "store_dir": {"type": "string", "default": ".documa"},
+            **_CODE_GRAPH_VIEWS,
         },
         "required": ["workspace_id"],
     },
@@ -2834,10 +2874,14 @@ QUERY_CODE_GRAPH = ToolSpec(
             CliArgument(
                 "max_response_tokens",
                 ("--max-response-tokens",),
-                "Limit the full explore response.",
+                "Limit the full explore or compact response.",
             ),
             CliArgument("base_ref", ("--base-ref",)),
             CliArgument("head_ref", ("--head-ref",)),
+            CliArgument("view", ("--view",)),
+            CliArgument("scope_paths", ("--scope-path",), options={"action": "append"}),
+            CliArgument("anchor_from_diff", ("--anchor-from-diff",), options={"action": "store_true"}),
+            CliArgument("cursor", ("--cursor",)),
             CliArgument(
                 "format",
                 ("--format",),
@@ -2948,6 +2992,7 @@ CODE_CONTEXT = ToolSpec(
             "base_ref": {"type": "string", "default": "HEAD"},
             "head_ref": {"type": "string", "default": "worktree"},
             "store_dir": {"type": "string", "default": ".documa"},
+            **_CODE_GRAPH_VIEWS,
         },
         "required": ["workspace_id", "query"],
     },

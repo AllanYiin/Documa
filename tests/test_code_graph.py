@@ -45,6 +45,58 @@ class SummaryProvider:
         return f"Derived summary for {node['qualifiedName']}"
 
 
+def test_compact_code_proof_preserves_public_alias_and_callsite(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    for name, source in {
+        "engine": "def parse(value):\n    return value + 1\n",
+        "public": "from engine import parse as prepare\n",
+        "runner": "from engine import parse\n\ndef run():\n    return parse(1)\n",
+    }.items():
+        (repository / f"{name}.py").write_text(source, encoding="utf-8")
+    store = tmp_path / "store"
+    graph = sync_code_graph(repository, store_dir=store)
+    options = {"store_dir": store, "token_counter": WordCounter()}
+    workspace = graph["workspace_id"]
+    proof = code_context(workspace, "", view="proof", symbols=["public.prepare"], **options)
+    assert proof["entries"][0]["symbol"] == "engine.parse"
+    assert proof["relations"][0]["symbol"] == "public.prepare"
+    assert any(block["kind"] == "import" and block["path"] == "public.py" for block in proof["evidence"])
+    calls = code_context(workspace, "", intent="callers", view="proof", symbols=["engine.parse"], **options)
+    call = next(block for block in calls["evidence"] if block["kind"] == "callsite")
+    assert call["text"].strip() == "return parse(1)"
+    assert call["source_hash"]
+    scoped = code_context(workspace, "parse", view="map", scope_paths=["engine.py"], **options)
+    assert scoped["entries"]
+    assert {entry["path"] for entry in scoped["entries"]} == {"engine.py"}
+    assert "evidence" not in scoped
+
+
+def test_compact_code_cursor_and_response_budget(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    for index in range(8):
+        (repository / f"module{index}.py").write_text(f"def parser{index}(value):\n    return value\n", encoding="utf-8")
+    store = tmp_path / "store"
+    workspace = sync_code_graph(repository, store_dir=store)["workspace_id"]
+    counter = TiktokenCounter()
+    options = {
+        "view": "map", "symbols": [f"module{i}.parser{i}" for i in range(8)],
+        "max_hops": 0, "token_counter": counter, "max_response_tokens": 380, "store_dir": store,
+    }
+    first = code_context(workspace, "", **options)
+    assert first["status"] == "partial"
+    assert first["budget"]["used"] == counter.count(json.dumps(first, ensure_ascii=False, separators=(",", ":"))) <= 380
+    cursor = first["continuation"]["cursor"]
+    second = code_context(workspace, "", cursor=cursor, **options)
+    assert {entry["id"] for entry in first["entries"]}.isdisjoint(entry["id"] for entry in second["entries"])
+    (repository / "module0.py").write_text("def parser0(value):\n    return value + 1\n", encoding="utf-8")
+    sync_code_graph(repository, store_dir=store)
+    with pytest.raises(CodeGraphError) as raised:
+        code_context(workspace, "", cursor=cursor, **options)
+    assert raised.value.code == "STALE_CURSOR"
+
+
 def test_graph_sync_validates_configuration_before_creating_an_index(tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
@@ -631,7 +683,7 @@ def test_cargo_and_pyo3_index_at_normal_entry_points(tmp_path: Path):
     assert evidence[1]["evidenceKind"] == "registration" and "wrap_pyfunction!(take" in evidence[1]["body"]
 
 
-def test_git_diff_maps_commits_and_worktree_and_rereads_deleted_symbols(tmp_path: Path):
+def test_git_diff_maps_commits_and_worktree_and_rereads_deleted_symbols(tmp_path: Path, monkeypatch):
     root = tmp_path / "repo"
     root.mkdir()
     store = tmp_path / ".documa"
@@ -686,6 +738,28 @@ def test_git_diff_maps_commits_and_worktree_and_rereads_deleted_symbols(tmp_path
         "claim_id": "historical", "refs": [{"receipt": receipt, "store_dir": str(store)}],
     }])
     assert revalidated["items"][0]["evidence_state"] == "valid"
+
+    counter = WordCounter()
+    from documa.core import token_counting
+
+    monkeypatch.setattr(token_counting, "get_local_token_counter", lambda: counter)
+    exit_code, bounded = _run_cli([
+        "code-graph-query", workspace, "--intent", "git_diff", "--base-ref", base, "--head-ref", head,
+        "--store-dir", str(store), "--view", "proof", "--scope-path", "service.py",
+    ])
+    assert exit_code == 0, bounded
+    assert len(bounded["changes"]) == 1
+    change = bounded["changes"][0]
+    assert change["before"]["revision"] == base and change["after"]["revision"] == head
+    assert "return 0" in change["before"]["evidence"][0]["text"]
+    assert "return 1" in change["after"]["evidence"][0]["text"]
+    assert bounded["budget"]["used"] == counter.count(json.dumps(bounded, ensure_ascii=False, separators=(",", ":")))
+    anchored = code_context(
+        workspace, "", view="map", anchor_from_diff=True, scope_paths=["new.py"],
+        base_ref=head, token_counter=counter, store_dir=store,
+    )
+    assert anchored["entries"]
+    assert {entry["path"] for entry in anchored["entries"]} == {"new.py"}
 
     working = query_code_graph(workspace, intent="git_diff", store_dir=store)
     assert working["base"] == head and working["head"] == "worktree"

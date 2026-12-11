@@ -44,6 +44,34 @@ documa read-blocks <document-id> --store-dir research/documa --id <block-id> --c
 
 回應保留題序和 `hits`、`no_hits`、`error` 狀態。`read_refs` 是按文件去重的 `documa_read_blocks` 參數，呼叫端可挑出各題需要的區塊。每題的 `search_ms` 是檢索耗時，`completed_ms` 從批次起點計算。批次在所有查詢完成後回傳。首筆可引用證據的耗時從宿主開始查詢計到回讀及核對完成。
 
+### 共用預算的批次取證
+
+要限制整批回應時，設定 `response_profile=compact`。預設整批 2,400 tokens、每題 2 筆候選。任何候選尚未放入本頁時附續讀碼。`limited` 表示有候選留待續讀，`no_hits` 表示查詢無候選。可指定共用 metadata filters，過舊的索引需要重建後才可使用需要新版索引的條件。
+
+```powershell
+$questions = '[{"question_id":"q1","query":"relative permittivity"}]'
+documa search-collection-batch --questions-json $questions --response-profile compact --include-evidence --max-response-tokens 2400
+```
+
+加上 `include_evidence=true` 時，回應按原文位置提供短引文。`items[].refs` 對應 `evidence[].id`，證據上的 `quote_id` 對應 `quotes[].id`。同樣的文字只傳一次，各來源保留自己的位置。`located` 的原文可用 `documa_read_blocks` 回讀。需要續讀時將 `continuation.cursor` 與相同參數一併送回。集合更新後，從原問題重新查詢。精簡模式以預先載入的本機 tokenizer 計算最終工具回應。
+
+### 選用本機主題導航
+
+`index-collection --build-topics` 從集合已有的章節、關鍵詞和明示參照建立主題索引。已啟用的集合會在文件增刪或重建時更新主題資料。要停用，執行 `index-collection --no-build-topics`。
+
+```powershell
+documa index-collection --build-topics
+documa search-collection-batch --questions-json $questions --response-profile compact --route topics --include-evidence
+```
+
+主題路由會先查精確候選，再依有來源位置的共現或本機文件連結擴充。標為 `co_occurs_in_block` 或 `explicit_ref` 的結果是補讀候選，使用 `quotes` 查核是否支持結論。相同原文只算一個獨立來源。作者和出版日期有明確來源欄位時才採用。查詢條件同時約束主題見證和回傳原文。索引不可用時附上 `TOPIC_INDEX_UNAVAILABLE`，並在同一範圍使用詞彙查詢。
+
+### 選用綜合試點
+
+具備原生串流、硬性輸入和輸出限制及請求用量回條的宿主，可選用 `documa.interfaces.topic_synthesis.synthesize_collection`。每次最多 2 輪、每輪最多 3 個採用的主題，整批最多 6 筆原文。原文去重後上限 4,000 tokens，由宿主控制的輸入與輸出上限分別為 8,000 和 1,000 tokens。
+
+呼叫需明示 `requested=True`，並提供具 `count_input_tokens` 與 `stream` 的 `SynthesisHost`。先消費 `evidence` 事件，再以宿主的原生串流呈現 `delta`。最後的 `result` 提供完成狀態及實際用量。使用者取消時傳入查詢取消狀態的函式，讓宿主停止生成。缺少宿主能力時，使用已核對的本機證據。這個模式維持試點，預設代理工作流使用一般取證。
+
 ## 核對引用片段
 
 `documa_verify_citation_fragments` 可在一次讀取同一份 IR 後檢查多個短引文。CLI 對應 `verify-citation-fragments <ir-or-document-id> --checks-json`。每項檢查回傳獨立狀態、可取得的實體區塊與頁面資訊。
