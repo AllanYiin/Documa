@@ -22,6 +22,30 @@ impl Default for DirectOcrOptions {
     }
 }
 
+/// Select the geometry policy for direct-image OCR.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum OcrImageScope {
+    /// A single image covers nearly the entire page and the page has no native text.
+    #[default]
+    FullPage,
+    /// A single qualifying image lies entirely on the page, clear of native text and other images.
+    Region,
+}
+
+impl OcrImageScope {
+    /// Construct options with the default coverage for this scope unless it is overridden.
+    #[must_use]
+    pub fn options(self, min_page_coverage: Option<f64>) -> DirectOcrOptions {
+        DirectOcrOptions {
+            min_page_coverage: min_page_coverage.unwrap_or(match self {
+                Self::FullPage => 0.9,
+                Self::Region => 0.05,
+            }),
+            ..DirectOcrOptions::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -200,9 +224,22 @@ impl PdfDocument {
         options: DirectOcrOptions,
         selection: &crate::PageSelection,
     ) -> PdfResult<DirectOcrAnalysis> {
+        self.analyze_direct_ocr_scoped(options, selection, OcrImageScope::FullPage)
+    }
+
+    /// Collect candidates with the given image scope and the existing retained-image limit.
+    ///
+    /// # Errors
+    /// Returns parser, option or resource limit errors.
+    pub fn analyze_direct_ocr_scoped(
+        &self,
+        options: DirectOcrOptions,
+        selection: &crate::PageSelection,
+        scope: OcrImageScope,
+    ) -> PdfResult<DirectOcrAnalysis> {
         let mut pages = Vec::new();
         let mut retained = 0_usize;
-        for page in self.direct_ocr_pages_selected(options, selection)? {
+        for page in self.direct_ocr_pages_scoped(options, selection, scope)? {
             let page = page?;
             let bytes = page
                 .candidate
@@ -241,6 +278,22 @@ impl PdfDocument {
         options: DirectOcrOptions,
         selection: &crate::PageSelection,
     ) -> PdfResult<DirectOcrPageProducer> {
+        self.direct_ocr_pages_scoped(options, selection, OcrImageScope::FullPage)
+    }
+
+    /// Lazily analyze selected pages under the given image scope.
+    ///
+    /// Region OCR only reads isolated image pixels. If native text overlaps the image,
+    /// the image is rejected.
+    ///
+    /// # Errors
+    /// Returns selection, option or page-tree errors; later page errors are yielded.
+    pub fn direct_ocr_pages_scoped(
+        &self,
+        options: DirectOcrOptions,
+        selection: &crate::PageSelection,
+        scope: OcrImageScope,
+    ) -> PdfResult<DirectOcrPageProducer> {
         if !options.min_page_coverage.is_finite()
             || !(0.0..=1.0).contains(&options.min_page_coverage)
         {
@@ -263,6 +316,7 @@ impl PdfDocument {
                 true,
             ),
             options,
+            scope,
             done: false,
         })
     }
@@ -273,6 +327,7 @@ pub struct DirectOcrPageProducer {
     document: PdfDocument,
     text_pages: crate::text::TextPageProducer,
     options: DirectOcrOptions,
+    scope: OcrImageScope,
     done: bool,
 }
 
@@ -287,7 +342,8 @@ impl Iterator for DirectOcrPageProducer {
             self.done = true;
             return None;
         };
-        let result = page.and_then(|page| analyze_page(&self.document, page, self.options));
+        let result =
+            page.and_then(|page| analyze_page(&self.document, page, self.options, self.scope));
         if result.is_err() {
             self.done = true;
         }
@@ -299,43 +355,61 @@ impl std::iter::FusedIterator for DirectOcrPageProducer {}
 
 fn analyze_page(
     document: &PdfDocument,
-    extracted: crate::text::ExtractedPage,
+    mut extracted: crate::text::ExtractedPage,
     options: DirectOcrOptions,
+    scope: OcrImageScope,
 ) -> PdfResult<DirectOcrPage> {
-    let page = extracted.source_page;
+    let paths = extracted.vector_paths.take();
+    let page = &extracted.source_page;
     let reject = |reason| Ok(rejected(page.index, reason));
-    if extracted
-        .page
-        .text
-        .chars()
-        .filter(|ch| !ch.is_whitespace())
-        .count()
-        > options.max_native_text_chars
+    if scope == OcrImageScope::FullPage
+        && extracted
+            .page
+            .text
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .count()
+            > options.max_native_text_chars
     {
         return reject(DirectOcrReason::NativeTextPresent);
     }
-    let paths = extracted.vector_paths.transpose()?.unwrap_or_default();
+    let paths = paths.transpose()?.unwrap_or_default();
     if let Some(reason) = paths.direct_ocr_rejection {
         return reject(reason);
     }
     if paths.image_placement_error.is_some() {
         return reject(DirectOcrReason::InvalidImagePlacement);
     }
-    let mut placements = paths
-        .image_placements
-        .into_iter()
-        .filter(|placement| !placement.artifact);
-    let Some(placement) = placements.next() else {
-        return reject(DirectOcrReason::NoPaintedImage);
-    };
-    if placements.next().is_some() {
-        return reject(DirectOcrReason::MultiplePaintedImages);
-    }
     let bounds = page.geometry.layout_bounds;
-    let coverage = visible_quad_area(placement.quad, bounds) / (bounds.width() * bounds.height());
-    if coverage < options.min_page_coverage || coverage <= 0.0 {
-        return reject(DirectOcrReason::ImageDoesNotCoverPage);
-    }
+    let (placement, coverage) = match scope {
+        OcrImageScope::FullPage => {
+            let mut placements = paths
+                .image_placements
+                .iter()
+                .filter(|image| !image.artifact);
+            let Some(placement) = placements.next() else {
+                return reject(DirectOcrReason::NoPaintedImage);
+            };
+            if placements.next().is_some() {
+                return reject(DirectOcrReason::MultiplePaintedImages);
+            }
+            let coverage = page_coverage(placement.quad, bounds);
+            if coverage < options.min_page_coverage || coverage <= 0.0 {
+                return reject(DirectOcrReason::ImageDoesNotCoverPage);
+            }
+            (placement, coverage)
+        }
+        OcrImageScope::Region => {
+            match select_region(
+                &extracted,
+                &paths.image_placements,
+                options.min_page_coverage,
+            )? {
+                Ok(selected) => selected,
+                Err(reason) => return reject(reason),
+            }
+        }
+    };
     let Some(object) = placement.object else {
         return reject(DirectOcrReason::ImageResourceMissing);
     };
@@ -345,7 +419,7 @@ fn analyze_page(
     let image = crate::images::extract_image(
         document,
         page.index,
-        placement.resource_name,
+        placement.resource_name.clone(),
         Some(object),
         &stream,
     )?;
@@ -377,7 +451,7 @@ fn analyze_page(
         reason,
         candidate: Some(DirectOcrCandidate {
             page_index: page.index,
-            placement_id: placement.id,
+            placement_id: placement.id.clone(),
             object_id: image.object_id,
             resource_name: image.resource_name.clone(),
             page_coverage: coverage.min(1.0),
@@ -385,6 +459,62 @@ fn analyze_page(
             image,
         }),
     })
+}
+
+fn select_region<'a>(
+    extracted: &crate::text::ExtractedPage,
+    placements: &'a [crate::LayoutImagePlacement],
+    minimum_coverage: f64,
+) -> PdfResult<Result<(&'a crate::LayoutImagePlacement, f64), DirectOcrReason>> {
+    let bounds = extracted.source_page.geometry.layout_bounds;
+    let mut selected = None;
+    let mut rejection = DirectOcrReason::NoPaintedImage;
+    for placement in placements.iter().filter(|image| !image.artifact) {
+        rejection = DirectOcrReason::ImageDoesNotCoverPage;
+        if placement.bbox.x0 < bounds.x0
+            || placement.bbox.y0 < bounds.y0
+            || placement.bbox.x1 > bounds.x1
+            || placement.bbox.y1 > bounds.y1
+        {
+            continue;
+        }
+        let coverage = page_coverage(placement.quad, bounds);
+        if coverage <= 0.0 || coverage < minimum_coverage {
+            continue;
+        }
+        if selected.is_some() {
+            return Ok(Err(DirectOcrReason::MultiplePaintedImages));
+        }
+        selected = Some((placement, coverage));
+    }
+    let Some((placement, coverage)) = selected else {
+        return Ok(Err(rejection));
+    };
+    if placements.iter().any(|other| {
+        other.paint_ordinal != placement.paint_ordinal
+            && visible_quad_area(other.quad, placement.bbox) > 0.0
+    }) {
+        return Ok(Err(DirectOcrReason::MultiplePaintedImages));
+    }
+    for (glyph, geometry) in extracted
+        .glyphs
+        .iter()
+        .zip(&extracted.glyph_layout_geometry)
+    {
+        if !glyph.unicode.chars().any(|ch| !ch.is_whitespace()) {
+            continue;
+        }
+        let (_, _, glyph_quad) =
+            crate::layout_ir::project_glyph_geometry(&extracted.source_page, glyph, geometry)?;
+        if visible_quad_area(placement.quad, glyph_quad.bounding_box()?) > 0.0 {
+            return Ok(Err(DirectOcrReason::NativeTextPresent));
+        }
+    }
+    Ok(Ok((placement, coverage)))
+}
+
+fn page_coverage(quad: Quad, bounds: BBox) -> f64 {
+    visible_quad_area(quad, bounds) / (bounds.width() * bounds.height())
 }
 
 fn supported_samples(image: &ExtractedImage) -> bool {
