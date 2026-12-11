@@ -2,6 +2,8 @@
 
 Status: Stage 0 through Stage 6D and Stage 7.2 implemented. Development of Stage 7.4 was approved after the single-reviewer pilot. Stage 7.5 uses the [public annotation workflow](public-gold.md). The full quality cutover remains NO-GO.
 
+P0–P2 development specifications: [technical requirements](p0-p1/technical-spec.md), [plain-language requirements](p0-p1/non-technical-spec.md), and the [Codex implementation plan](p0-p1/codex-plan.md).
+
 This program replaces the PDF-aware part of Documa's PyMuPDF adapter with the
 shared Rust `pdf-core`. It does not move document-level semantics, chunking,
 search, citation presentation, or LLM decisions into Rust.
