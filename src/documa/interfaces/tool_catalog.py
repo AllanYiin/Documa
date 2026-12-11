@@ -252,8 +252,9 @@ VERIFY_CITATIONS = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "ir_path": {"type": "string"},
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "block_ids": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["ir_path", "block_ids"],
@@ -309,8 +310,9 @@ VERIFY_CITATION_FRAGMENTS = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "ir_path": {"type": "string"},
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "checks": {
                 "type": "array", "minItems": 1, "maxItems": 30,
                 "items": {
@@ -343,6 +345,7 @@ VERIFY_CITATION_FRAGMENTS = ToolSpec(
         command="verify-citation-fragments",
         help="Check exact text fragments, table cells, and formula locators.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("ir_path", help="IR JSON path or registry document id."),
             CliArgument("checks", ("--checks-json",), "JSON array of fragment checks.", decode_json=True),
             CliArgument("store_dir", ("--store-dir",)),
@@ -396,6 +399,7 @@ _VERIFICATION_REFERENCE = {
                         "chunk_id",
                         "workspace_id",
                         "store_dir",
+                        "store_path",
                     )
                 },
                 "receipt": {"anyOf": [_VERIFICATION_RECEIPT, {"type": "null"}]},
@@ -1167,8 +1171,9 @@ READ_BLOCK = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "ir_path": {"type": "string"},
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_id": {"type": "string"},
             "include_children": {"type": "boolean", "default": False},
@@ -1203,6 +1208,7 @@ READ_BLOCK = ToolSpec(
         command="block",
         help="Inspect or read a Documa document block.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             *_BLOCK_REFERENCE_ARGUMENTS,
             CliArgument(
                 "read",
@@ -1240,8 +1246,9 @@ READ_BLOCKS = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "ir_path": {"type": "string"},
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "include_evidence_receipt": _INCLUDE_EVIDENCE_RECEIPT,
             "block_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
             "total_max_tokens": {"type": "integer", "minimum": 1, "default": 800},
@@ -1276,6 +1283,7 @@ READ_BLOCKS = ToolSpec(
         command="read-blocks",
         help="Batch-read evidence blocks under one token budget.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("ir_path", help="Path to documa.ir.json or a registry document id."),
             CliArgument("store_dir", ("--store-dir",), "Registry directory for document ids."),
             CliArgument(
@@ -1351,6 +1359,7 @@ SEARCH_BLOCKS = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "filters": _SEARCH_METADATA_FILTERS,
             "cursor": _SEARCH_CURSOR,
             "ir_path": {"type": "string"},
@@ -1431,6 +1440,7 @@ SEARCH_BLOCKS = ToolSpec(
         command="search-blocks",
         help="Search Documa document blocks.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("ir_path", help="Path to documa.ir.json."),
             CliArgument(
                 "query", ("--query",), "Lexical query.", options={"default": None}
@@ -1790,8 +1800,9 @@ INGEST = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "source": {"type": "string"},
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "lang": {"type": "string", "default": "auto"},
             "max_chars": {"type": "integer", "minimum": 1, "default": 1200},
             "ocr": {"type": "boolean", "default": False},
@@ -1834,6 +1845,7 @@ INGEST = ToolSpec(
         command="ingest",
         help="Ingest a document into the local store; returns a stable document_id.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument(
                 "source", help="Path to the source document.", options={"nargs": "?"}
             ),
@@ -1883,7 +1895,8 @@ LIST_DOCUMENTS = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
+            "store_dir": {"type": ["string", "null"]},
         },
     },
     output_schema={
@@ -1904,6 +1917,7 @@ LIST_DOCUMENTS = ToolSpec(
         command="list-documents",
         help="List documents in the local store.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("store_dir", ("--store-dir",), "Document store directory."),
         ),
         before="delete-document",
@@ -1922,7 +1936,8 @@ INSPECT_STORE = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
+            "store_dir": {"type": ["string", "null"]},
         },
     },
     output_schema={
@@ -1943,10 +1958,84 @@ INSPECT_STORE = ToolSpec(
         command="inspect-store",
         help="Report local document store health.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("store_dir", ("--store-dir",), "Document store directory."),
         ),
         order=2,
         success_statuses=("ok", "warning"),
+    ),
+)
+
+
+PACK_COLLECTION = ToolSpec(
+    name="documa_pack_collection",
+    title="Pack a Collection into one file",
+    description="Import a legacy directory Collection into a new, verified SQLite file.",
+    input_schema={"type": "object", "properties": {
+        "source_store_dir": {"type": "string"},
+        "output": {"type": "string"},
+        "collection_id": {"type": "string", "default": "default"},
+        "source_root": {"type": "string"},
+    }, "required": ["source_store_dir", "output"]},
+    output_schema={"type": "object", "required": ["status"]},
+    annotations={"readOnlyHint": False},
+    handler_name="pack_collection_tool",
+    profiles=frozenset({"admin"}),
+    cli_mapping=CliMapping(
+        command="pack-collection",
+        help="Pack a legacy Collection into a new file.",
+        arguments=(
+            CliArgument("source_store_dir", ("--source-store-dir",)),
+            CliArgument("output", ("--output",)),
+            CliArgument("collection_id", ("--collection-id",)),
+            CliArgument("source_root", ("--source-root",), "Optional root for collecting original files."),
+        ),
+    ),
+)
+
+
+EXPORT_COLLECTION_IR = ToolSpec(
+    name="documa_export_collection_ir",
+    title="Export an IR document from a packed Collection",
+    description="Reassemble the original IR JSON for a document in a packed Collection.",
+    input_schema={"type": "object", "properties": {
+        "store_path": {"type": "string"},
+        "document_id": {"type": "string"},
+    }, "required": ["store_path", "document_id"]},
+    output_schema={"type": "object", "required": ["status"]},
+    annotations={"readOnlyHint": True},
+    handler_name="export_collection_ir_tool",
+    profiles=frozenset({"admin"}),
+    cli_mapping=CliMapping(
+        command="export-collection-ir",
+        help="Print a complete IR from a packed Collection.",
+        arguments=(
+            CliArgument("store_path", ("--store-path",)),
+            CliArgument("document_id", ("--document-id",)),
+        ),
+    ),
+)
+
+
+SNAPSHOT_COLLECTION = ToolSpec(
+    name="documa_snapshot_collection",
+    title="Create a portable Collection snapshot",
+    description="Create and validate a transaction-consistent Collection copy at a new path.",
+    input_schema={"type": "object", "properties": {
+        "store_path": {"type": "string"},
+        "output": {"type": "string"},
+    }, "required": ["store_path", "output"]},
+    output_schema={"type": "object", "required": ["status"]},
+    annotations={"readOnlyHint": False},
+    handler_name="snapshot_collection_tool",
+    profiles=frozenset({"admin"}),
+    cli_mapping=CliMapping(
+        command="snapshot-collection",
+        help="Publish a portable snapshot to a new file.",
+        arguments=(
+            CliArgument("store_path", ("--store-path",)),
+            CliArgument("output", ("--output",)),
+        ),
     ),
 )
 
@@ -1958,7 +2047,8 @@ INDEX_COLLECTION = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
+            "store_dir": {"type": ["string", "null"]},
             "collection_id": {"type": "string", "default": "default"},
             "build_topics": {
                 "type": ["boolean", "null"],
@@ -1990,6 +2080,7 @@ INDEX_COLLECTION = ToolSpec(
         command="index-collection",
         help="Build the local collection search index.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("store_dir", ("--store-dir",), "Document store directory."),
             CliArgument(
                 "collection_id", ("--collection-id",), "Collection identifier."
@@ -2017,6 +2108,7 @@ SEARCH_COLLECTION = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "filters": _SEARCH_METADATA_FILTERS,
             "cursor": _SEARCH_CURSOR,
             "retriever": {"type": ["string", "null"], "description": "Opt in to a host-approved candidate retriever."},
@@ -2031,7 +2123,7 @@ SEARCH_COLLECTION = ToolSpec(
                 "default": True,
                 "description": "Allow the lexical any-term fallback (match_mode=any_term) when nothing matches all terms. An explicitly selected retriever still supplies its own candidates.",
             },
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "collection_id": {"type": "string", "default": "default"},
             "limit": {"type": "integer", "default": 20, "minimum": 1, "maximum": 100},
             "offset": {"type": "integer", "minimum": 0, "default": 0},
@@ -2087,6 +2179,7 @@ SEARCH_COLLECTION = ToolSpec(
     mcp_parameters=(
         "query",
         "store_dir",
+        "store_path",
         "collection_id",
         "limit",
         "offset",
@@ -2108,6 +2201,7 @@ SEARCH_COLLECTION = ToolSpec(
         command="search-collection",
         help="Search all active documents in the local collection index.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("store_dir", ("--store-dir",), "Document store directory."),
             CliArgument(
                 "collection_id", ("--collection-id",), "Collection identifier."
@@ -2169,6 +2263,7 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
     input_schema={
         "type": "object",
         "properties": {
+            "store_path": {"type": "string", "description": "Path to a packed Collection."},
             "questions": {
                 "type": "array", "minItems": 1, "maxItems": 20,
                 "items": {
@@ -2181,7 +2276,7 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
                     "required": ["question_id"],
                 },
             },
-            "store_dir": {"type": "string", "default": ".documa"},
+            "store_dir": {"type": ["string", "null"]},
             "collection_id": {"type": "string", "default": "default"},
             "limit": {
                 "type": ["integer", "null"], "minimum": 1, "maximum": 5,
@@ -2217,6 +2312,7 @@ SEARCH_COLLECTION_BATCH = ToolSpec(
         command="search-collection-batch",
         help="Search several questions against a local collection.",
         arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
             CliArgument("questions", ("--questions-json",), "JSON array of questions.", decode_json=True),
             CliArgument("store_dir", ("--store-dir",)),
             CliArgument("collection_id", ("--collection-id",)),
@@ -3037,6 +3133,9 @@ TOOL_SPECS = (
     LIST_DOCUMENTS,
     INSPECT_STORE,
     INDEX_COLLECTION,
+    PACK_COLLECTION,
+    EXPORT_COLLECTION_IR,
+    SNAPSHOT_COLLECTION,
     SEARCH_COLLECTION,
     SEARCH_COLLECTION_BATCH,
     VALIDATE_IR,

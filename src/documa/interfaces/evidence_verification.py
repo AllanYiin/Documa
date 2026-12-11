@@ -18,6 +18,7 @@ from documa.interfaces.tools import (
     _block_id_prefix,
     _ensure_document_blocks,
     _load_document_with_receipt,
+    _select_store,
 )
 
 
@@ -29,6 +30,7 @@ _REF_KEYS = {
     "chunk_id",
     "workspace_id",
     "store_dir",
+    "store_path",
 }
 _STATES = {
     "fresh": "valid",
@@ -63,6 +65,8 @@ def _ref(value: Any) -> dict[str, Any]:
     receipt = value.get("receipt")
     if any(not _is_text(item) for key, item in value.items() if key != "receipt"):
         raise ValueError("Evidence paths and identifiers must be non-empty strings.")
+    if "store_path" in value and ("store_dir" in value or "workspace_id" in value):
+        raise ValueError("A packed Collection reference cannot include a directory store or a Code Graph workspace.")
     if receipt is not None:
         if (
             not isinstance(receipt, dict)
@@ -86,7 +90,7 @@ def _ref(value: Any) -> dict[str, Any]:
             ):
                 raise ValueError(f"The evidence receipt contains an invalid {name}.")
         if receipt["source_kind"] == "codegraph" and any(
-            key in value for key in ("ir_path", "chunk_id", "current_ir_path")
+            key in value for key in ("ir_path", "chunk_id", "current_ir_path", "store_path")
         ):
             raise ValueError(
                 "A Code Graph receipt cannot be paired with a document locator."
@@ -182,8 +186,14 @@ def _document_ref(ref: dict[str, Any]) -> dict[str, Any]:
         ir_path = previous["source_id"]
     if ir_path is None:
         return _response(ref, "unknown", "document_path_required")
+
+    def observe(path):
+        if ref.get("store_path") is not None:
+            return _select_store(ref["store_path"]).document_evidence(path)
+        return _load_document_with_receipt(path, True, store_dir)
+
     try:
-        document, evidence = _load_document_with_receipt(ir_path, True, store_dir)
+        document, evidence = observe(ir_path)
     except FileNotFoundError:
         return _response(ref, "missing", "document_missing")
     except (OSError, ValueError, KeyError, RuntimeError):
@@ -212,9 +222,7 @@ def _document_ref(ref: dict[str, Any]) -> dict[str, Any]:
     if current_path is None:
         return _compare(ref, original, prior_verified=prior_verified)
     try:
-        current_document, current_evidence = _load_document_with_receipt(
-            current_path, True, store_dir
-        )
+        current_document, current_evidence = observe(current_path)
     except FileNotFoundError:
         return _response(ref, "missing", "document_missing")
     except (OSError, ValueError, KeyError, RuntimeError):

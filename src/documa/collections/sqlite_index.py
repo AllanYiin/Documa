@@ -19,6 +19,7 @@ from documa.collections import registry as registry_store
 from documa.core import doc_regions, snippet_windows
 from documa.core.query import parse_query
 from documa.core.search_filters import (
+    BlockMetadata,
     SearchFilterError, SearchFilters, decode_search_cursor, encode_search_cursor,
     paging_fingerprint, parse_search_filters,
 )
@@ -79,10 +80,11 @@ def _connect(store_dir: str | Path, *, readonly: bool = False) -> sqlite3.Connec
     return conn
 
 
-def _init_schema(conn: sqlite3.Connection) -> None:
+def _init_schema(conn: sqlite3.Connection, *, wal: bool = True) -> None:
+    if wal:
+        conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(
         """
-        PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS collections (
           collection_id TEXT PRIMARY KEY,
           index_version TEXT NOT NULL,
@@ -210,15 +212,19 @@ def _citation_string(source_name: str, citation_meta: dict[str, Any]) -> str:
     return f"[{source_name}, {label}]" if label else f"[{source_name}]"
 
 
-def _record_rows(store: Path, collection_id: str, entry: dict[str, Any], now: str) -> tuple[list[dict[str, Any]], int]:
+def _record_rows(
+    store: Path, collection_id: str, entry: dict[str, Any], now: str, *, document=None,
+) -> tuple[list[dict[str, Any]], int]:
     """Build block rows for one registry document; also returns its page count."""
-    document, _ = _load_document(store, entry)
+    if document is None:
+        document, _ = _load_document(store, entry)
     page_citations = ensure_page_citation_map(document)
     metadata = DocumentSearchMetadata(document)
     by_id = {block.id: block for block in document.document_blocks}
+    text_by_id = block_text_by_id(document)
     rows = []
     for block in document.document_blocks:
-        body = document_block_text(document, block)
+        body = document_block_text(document, block, text_by_id=text_by_id)
         heading_path = _block_path(block.id, by_id)
         citation_meta = page_citation_metadata(block.page_refs, page_citations)
         keywords = _keywords(block)
@@ -294,13 +300,15 @@ def _insert_document_rows(
     collection_id: str,
     entry: dict[str, Any],
     now: str,
+    *,
+    prepared: tuple[list[dict[str, Any]], int] | None = None,
 ) -> int:
     """Insert one registry document's documents/blocks/blocks_fts rows.
 
     Shared by the full rebuild and the incremental upsert; returns the number
     of block rows inserted.
     """
-    rows, page_count = _record_rows(store, collection_id, entry, now)
+    rows, page_count = prepared if prepared is not None else _record_rows(store, collection_id, entry, now)
     conn.execute(
         """
         INSERT INTO documents(
@@ -827,12 +835,24 @@ def _provider_rows(
     active: dict[str, dict[str, Any]],
     predicate: SearchFilters | None,
     provider: str,
+    *,
+    packed=None,
 ) -> tuple[list[sqlite3.Row], dict[str, Any]]:
     scope = set(scoped_ids)
     request = retrievers.RetrievalRequest(
         query, collection_id, generation, tuple(sorted(scope))
     )
-    candidates, reason = retrievers.request_candidates(provider, request, filters=predicate)
+    late_verification = False
+
+    def inspect(actual):
+        nonlocal late_verification
+        from documa.collections.local_vectors import ExactVectorRetriever
+
+        late_verification = type(actual) is ExactVectorRetriever and actual.store == packed.path.resolve()
+
+    candidates, reason = retrievers.request_candidates(
+        provider, request, filters=predicate, inspect_provider=inspect if packed is not None else None,
+    )
     diagnostics = {
         "provider": provider,
         "mode": "lexical",
@@ -842,6 +862,7 @@ def _provider_rows(
     if reason:
         return [], {**diagnostics, "reason": reason}
     identities = []
+    packed_blocks: dict[str, set[str]] = {}
     for candidate in candidates:
         if isinstance(candidate, retrievers.RetrievalCandidate) and all(
             isinstance(value, str) and value
@@ -849,6 +870,8 @@ def _provider_rows(
         ):
             if candidate.generation == generation and (not scope or candidate.document_id in scope):
                 identities.append((candidate.document_id, candidate.block_id))
+                if packed is not None and not late_verification:
+                    packed_blocks.setdefault(candidate.document_id, set()).add(candidate.block_id)
     indexed = {}
     if identities:
         distinct = list(dict.fromkeys(identities))
@@ -859,10 +882,13 @@ def _provider_rows(
                 f"""
                 WITH requested(document_id, block_id) AS (VALUES {value_rows})
                 SELECT blocks.*, documents.content_hash AS indexed_content_hash,
-                       documents.block_count AS doc_block_count, documents.page_count AS doc_page_count
+                       documents.block_count AS doc_block_count, documents.page_count AS doc_page_count,
+                       filters.physical_pages_json, filters.doc_region, filters.confidence,
+                       filters.languages_json, filters.ocr
                 FROM requested JOIN blocks ON blocks.collection_id = ?
                   AND blocks.registry_document_id = requested.document_id AND blocks.block_id = requested.block_id
                 JOIN documents USING (collection_id, registry_document_id)
+                LEFT JOIN block_filter_metadata AS filters ON filters.source_rowid = blocks.rowid
                 """,
                 (*[part for identity in distinct for part in identity], collection_id),
             )
@@ -900,13 +926,30 @@ def _provider_rows(
             or row["ir_document_id"] != candidate.source_id
         ):
             continue
+        if packed is not None:
+            if late_verification:
+                if predicate is not None and (row["physical_pages_json"] is None or not predicate.matches(BlockMetadata(
+                    pages=tuple(json.loads(row["physical_pages_json"])), block_type=row["block_type"],
+                    doc_region=row["doc_region"], confidence=row["confidence"],
+                    languages=tuple(json.loads(row["languages_json"])),
+                    ocr=None if row["ocr"] is None else bool(row["ocr"]),
+                ))):
+                    continue
+            else:
+                if candidate.document_id not in loaded:
+                    loaded[candidate.document_id] = _packed_candidate_document(
+                        packed, conn, candidate.document_id, sorted(packed_blocks[candidate.document_id]),
+                    )
+                if not _packed_candidate_matches(loaded[candidate.document_id], row, predicate):
+                    continue
+            seen.add(identity)
+            accepted.append(row)
+            continue
         if candidate.document_id not in loaded:
             try:
                 relative = Path(PurePosixPath(entry["ir_path"]))
                 root = store.resolve()
-                if relative.anchor or not (root / relative).resolve().is_relative_to(
-                    root
-                ):
+                if relative.anchor or not (root / relative).resolve().is_relative_to(root):
                     continue
                 doc, _ = _load_document(store, entry)
             except (OSError, TypeError, KeyError, ValueError):
@@ -936,9 +979,51 @@ def _provider_rows(
     )
     if accepted:
         diagnostics["mode"] = "hybrid"
+        if late_verification:
+            diagnostics["_verify_packed_page"] = True
     else:
         diagnostics["reason"] = "no_verified_candidates"
     return accepted, diagnostics
+
+
+def _packed_candidate_document(packed, conn, document_id: str, ids: list[str]):
+    try:
+        doc = packed.read_document_at(conn, document_id, ids)
+        return doc, DocumentSearchMetadata(doc), block_text_by_id(doc)
+    except (OSError, TypeError, KeyError, ValueError, sqlite3.Error):
+        return None
+
+
+def _packed_candidate_matches(loaded, row: sqlite3.Row, predicate: SearchFilters | None) -> bool:
+    if loaded is None:
+        return False
+    doc, metadata, text_by_id = loaded
+    block = metadata.blocks.get(row["block_id"])
+    return (
+        doc.id == row["ir_document_id"] and block is not None
+        and (predicate is None or predicate.matches(metadata.block(block)))
+        and document_block_text(doc, block, text_by_id=text_by_id) == row["body"]
+    )
+
+
+def _unverified_packed_hits(packed, conn, payload, candidates, verified, predicate):
+    by_identity = {(row["registry_document_id"], row["block_id"]): row for row in candidates}
+    needed: dict[str, list[str]] = {}
+    hits = set()
+    for result in payload["results"]:
+        for hit in result.get("top_blocks", [result]):
+            identity = (result["registry_document_id"], hit["block_id"])
+            if identity not in by_identity or identity in hits:
+                continue
+            hits.add(identity)
+            if identity not in verified:
+                needed.setdefault(identity[0], []).append(identity[1])
+    for document_id, block_ids in needed.items():
+        loaded = _packed_candidate_document(packed, conn, document_id, block_ids)
+        for block_id in block_ids:
+            identity = (document_id, block_id)
+            verified[identity] = _packed_candidate_matches(loaded, by_identity[identity], predicate)
+    return {identity for identity in hits if not verified[identity]}
 
 
 def _fused_rows(
@@ -1084,6 +1169,8 @@ def search_collection(
     explain_groups: bool = True,
     keep_duplicate_sources: bool = False,
     _connection: sqlite3.Connection | None = None,
+    _packed=None,
+    _packed_generation: str | None = None,
 ) -> ToolPayload:
     """Search the local collection index and return citation-ready block hits.
 
@@ -1149,7 +1236,7 @@ def search_collection(
             "has_more": False,
             "results": [],
         }
-    if not index_path(store).exists():
+    if _packed is None and not index_path(store).exists():
         return {
             "status": "error",
             "code": "COLLECTION_INDEX_NOT_FOUND",
@@ -1177,11 +1264,11 @@ def search_collection(
     diagnostics = None
     try:
         registry_generation = (
-            _registry_generation(store)
+            (_packed_generation if _packed is not None else _registry_generation(store))
             if predicate is not None or retriever is not None
             else None
         )
-        active_entries = _active_registry_entry_map(store)
+        active_entries = _active_registry_entry_map(store) if _packed is None else None
         connection = nullcontext(_connection) if _connection is not None else closing(_connect(store, readonly=True))
         with connection as conn:
             indexed = None
@@ -1216,6 +1303,14 @@ def search_collection(
                     and "generation" in indexed.keys()
                     and indexed["generation"]
                 ):
+                    if _packed is not None:
+                        active_entries = {
+                            row["registry_document_id"]: {"content_hash": row["content_hash"]}
+                            for row in conn.execute(
+                                "SELECT registry_document_id, content_hash FROM documents WHERE collection_id=?",
+                                (collection_id,),
+                            )
+                        }
                     external, diagnostics = _provider_rows(
                         conn,
                         store,
@@ -1226,6 +1321,7 @@ def search_collection(
                         active_entries,
                         predicate,
                         retriever,
+                        packed=_packed,
                     )
                 else:
                     diagnostics = {
@@ -1310,17 +1406,34 @@ def search_collection(
             with closing(matches):
                 candidates = chain((first_match,), matches) if first_match is not None else iter(())
                 rows = candidates if narrow else list(candidates)
-                payload = _collection_results(
-                    rows, active_entries, units, collection_id=collection_id, limit=limit,
-                    offset=offset, fetch_budget=fetch_budget, per_document_limit=per_document_limit,
-                    group_by_document=group_by_document, fingerprint=fingerprint,
-                    include_paging_state=include_paging_state, match_mode=match_mode,
-                    external=external, diagnostics=diagnostics,
-                    keep_duplicate_sources=keep_duplicate_sources,
-                    display_connection=conn if narrow else None,
-                )
+                verify_page = diagnostics is not None and diagnostics.pop("_verify_packed_page", False)
+                verified = {}
+                while True:
+                    payload = _collection_results(
+                        rows, active_entries, units, collection_id=collection_id, limit=limit,
+                        offset=offset, fetch_budget=fetch_budget, per_document_limit=per_document_limit,
+                        group_by_document=group_by_document, fingerprint=fingerprint,
+                        include_paging_state=include_paging_state, match_mode=match_mode,
+                        external=external, diagnostics=diagnostics,
+                        keep_duplicate_sources=keep_duplicate_sources,
+                        display_connection=conn if narrow else None,
+                    )
+                    if not verify_page or not external:
+                        break
+                    invalid = _unverified_packed_hits(_packed, conn, payload, external, verified, predicate)
+                    if not invalid:
+                        break
+                    external = [row for row in external if (row["registry_document_id"], row["block_id"]) not in invalid]
+                    rows = [row for row in rows if (row["registry_document_id"], row["block_id"]) not in invalid]
+                    diagnostics["accepted"] = len(external)
+                    diagnostics["discarded"] += len(invalid)
+                    if not external:
+                        return {
+                            "status": "error", "code": "COLLECTION_IR_CORRUPTED",
+                            "message": "Selected vector evidence could not be verified; inspect or rebuild the Collection.",
+                        }
                 if (
-                    predicate is not None or retriever is not None
+                    _packed is None and (predicate is not None or retriever is not None)
                 ) and registry_generation != _registry_generation(store):
                     raise SearchFilterError(
                         "The collection registry changed during the search. Restart without a cursor.",
@@ -1366,14 +1479,17 @@ def _display_rows(
     return [by_id[identity] for identity in ids]
 
 
-def _active_match(row: sqlite3.Row, active_entries: dict[str, dict[str, Any]]) -> bool:
+def _active_match(row: sqlite3.Row, active_entries: dict[str, dict[str, Any]] | None) -> bool:
+    if active_entries is None:
+        # A packed index and its active document rows publish in one transaction.
+        return True
     entry = active_entries.get(row["registry_document_id"])
     return entry is not None and entry.get("content_hash") == row["indexed_content_hash"]
 
 
 def _rank_flat_candidates(
     rows: Iterable[sqlite3.Row],
-    active_entries: dict[str, dict[str, Any]],
+    active_entries: dict[str, dict[str, Any]] | None,
     *,
     keep_duplicate_sources: bool,
     fetch_budget: int | None = None,
@@ -1410,7 +1526,7 @@ def _rank_flat_candidates(
 
 def _collection_results(
     rows: Iterable[sqlite3.Row],
-    active_entries: dict[str, dict[str, Any]],
+    active_entries: dict[str, dict[str, Any]] | None,
     units: list[str],
     *,
     collection_id: str,

@@ -159,8 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
         "document_id", help="Registry document id (doc-...)."
     )
     delete_document_cmd.add_argument(
-        "--store-dir", default=".documa", help="Document store directory."
+        "--store-dir", help="Document store directory."
     )
+    delete_document_cmd.add_argument("--store-path", help="Packed Collection file.")
     delete_document_cmd.add_argument(
         "--yes", action="store_true", help="Confirm deletion."
     )
@@ -338,9 +339,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ingest":
         if args.rebuild_index:
+            if args.store_path is not None:
+                return _emit_json(
+                    {"status": "error", "code": "COLLECTION_INDEX_REQUIRED",
+                     "message": "The packed Collection commits index changes with ingestion."}, exit_code=1,
+                )
             from documa.collections.registry import rebuild_index
 
-            payload = rebuild_index(store_dir=args.store_dir)
+            payload = rebuild_index(store_dir=args.store_dir or ".documa")
             return _emit_json(
                 payload, exit_code=0 if payload.get("status") == "ok" else 1
             )
@@ -361,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
             store_dir=args.store_dir,
             yes=args.yes,
             update_index=not args.no_update_index,
+            store_path=args.store_path,
         )
         return _emit_json(payload, exit_code=0 if payload.get("status") == "ok" else 1)
 

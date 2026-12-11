@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="492" viewBox="0 0 940 492" role="img" aria-labelledby="title description">
+  <title id="title">Documa 單檔 Collection 資料流</title>
+  <desc id="description">從舊目錄匯入並查核資料，發布 SQLite 單檔。查詢先從索引選候選，再按區塊回讀原文。資料庫備份建立可搬移快照。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#3b5265"/>
+    </marker>
+  </defs>
+  <rect width="940" height="492" rx="16" fill="#f5f8fa"/>
+  <g fill="none" stroke="#3b5265" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M272 66 H359"/>
+    <path d="M470 102 V128"/>
+    <path d="M690 176 H737"/>
+    <path d="M163 337 H272"/>
+    <path d="M595 237 V296"/>
+    <path d="M665 337 H730"/>
+  </g>
+  <g fill="#fff" stroke="#9cafbb" stroke-width="1.5">
+    <rect x="68" y="32" width="204" height="70" rx="10"/>
+    <rect x="360" y="32" width="220" height="70" rx="10"/>
+    <rect x="249" y="129" width="441" height="110" rx="10" fill="#e8f3ef" stroke="#44806b"/>
+    <rect x="738" y="141" width="166" height="70" rx="10"/>
+    <rect x="34" y="303" width="128" height="70" rx="10"/>
+    <rect x="273" y="303" width="173" height="70" rx="10"/>
+    <rect x="516" y="303" width="149" height="70" rx="10"/>
+    <rect x="731" y="303" width="172" height="70" rx="10"/>
+  </g>
+  <g fill="none" stroke="#3b5265" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M445 337 H515"/>
+    <path d="M440 239 V302"/>
+  </g>
+  <g fill="#193143" text-anchor="middle" font-family="Microsoft JhengHei, PingFang TC, Noto Sans CJK TC, sans-serif">
+    <g font-size="19" font-weight="700">
+      <text x="170" y="62">舊集合目錄</text>
+      <text x="470" y="62">匯入與保真核對</text>
+      <text x="469" y="161">單檔 Collection</text>
+      <text x="821" y="169">可搬移快照</text>
+      <text x="98" y="333">查詢條件</text>
+      <text x="359" y="333">索引候選與排名</text>
+      <text x="590" y="333">按區塊回讀</text>
+      <text x="817" y="333">原文與引用</text>
+    </g>
+    <g font-size="15" fill="#3b5265">
+      <text x="170" y="85">文件目錄、IR</text>
+      <text x="470" y="85">驗證完成後發布新檔</text>
+      <text x="469" y="192">集合與世代、權威 IR 片段、資產定位</text>
+      <text x="469" y="219">詞彙索引、單文件搜尋資料、選用向量</text>
+      <text x="821" y="193">一致副本</text>
+      <text x="98" y="356">範圍與頁碼</text>
+      <text x="359" y="356">核對有效修訂</text>
+      <text x="590" y="356">依原文位置查驗</text>
+      <text x="817" y="356">頁碼、座標、來源</text>
+      <text x="470" y="435">來源原件可於匯入時包入。依語意搜尋需使用對應的本機模型。</text>
+    </g>
+  </g>
+</svg>

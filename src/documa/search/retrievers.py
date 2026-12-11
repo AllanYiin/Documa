@@ -9,7 +9,7 @@ from importlib.metadata import distribution
 from itertools import islice
 from queue import Empty, Queue
 from threading import BoundedSemaphore, RLock, Thread
-from typing import Any, Iterable, Protocol
+from typing import Any, Callable, Iterable, Protocol
 
 from documa.core.search_filters import SearchFilters
 
@@ -170,6 +170,7 @@ def _request_timeout(name: str) -> float:
 
 def request_candidates(
     name: str, request: RetrievalRequest, *, filters: SearchFilters | None = None,
+    inspect_provider: Callable[[Retriever], None] | None = None,
 ) -> tuple[list[RetrievalCandidate], str | None]:
     """Bound candidate observation and preserve the caller's deadline on a stuck provider."""
     if not _WORKERS.acquire(blocking=False):
@@ -183,6 +184,8 @@ def request_candidates(
             if provider is None:
                 completed.put(([], "retriever_unavailable"))
                 return
+            if inspect_provider is not None:
+                inspect_provider(provider)
             ranked = (
                 provider.retrieve_filtered(request, filters)
                 if isinstance(provider, FilteredLocalRetriever) else provider.retrieve(request)

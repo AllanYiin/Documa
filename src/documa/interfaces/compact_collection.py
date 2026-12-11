@@ -101,10 +101,13 @@ def _fragment(document: DocumentIR, block_id: str, terms: set[str]):
     return result, quote if result["state"] == "verified" else None, {}
 
 
-def _fill_quotes(payload, questions, load_document, counter, limit, truncated):
+def _fill_quotes(payload, questions, load_document, counter, limit, truncated, *, load_blocks=None):
     documents = {}
     quotes = {}
     terms = {}
+    needed = {}
+    for ref in payload["evidence"]:
+        needed.setdefault(ref["document_id"], []).append(ref["block_id"])
     for item, question in zip(payload["items"], questions, strict=True):
         for ref in item["refs"]:
             terms.setdefault(ref, set()).update(_units(question))
@@ -113,7 +116,9 @@ def _fill_quotes(payload, questions, load_document, counter, limit, truncated):
     for ref in payload["evidence"]:
         doc_id = ref["document_id"]
         if doc_id not in documents:
-            documents[doc_id] = load_document(doc_id)
+            documents[doc_id] = (
+                load_blocks(doc_id, needed[doc_id]) if load_blocks is not None else load_document(doc_id)
+            )
         document = documents[doc_id]
         if isinstance(document, DocumentIR):
             checked, quote, headers = _fragment(document, ref["block_id"], terms[ref["id"]])
@@ -159,18 +164,30 @@ def compact_collection_batch(
     counter: TokenCounter,
     load_document: Callable[[str], Any],
     route: str = "lexical",
+    packed=None,
 ) -> dict[str, Any]:
     try:
-        snapshot = collection_snapshot(store, collection_id)
+        def read_snapshot():
+            if packed is None:
+                return collection_snapshot(store, collection_id), None
+            with packed.connection() as connection:
+                connection.execute("BEGIN")
+                actual_collection, revision, key = packed.continuation_context(connection)
+                if actual_collection != collection_id:
+                    return None, None
+                return (revision, actual_collection), key
+
+        snapshot, cursor_key = read_snapshot()
         if snapshot is None:
             return _error("COLLECTION_INDEX_NOT_FOUND", "Build or refresh this collection before querying.")
         generation = request_digest(snapshot)[:24]
         request = request_digest([
-            str(store), collection_id, questions, document_ids, filters, limit, include_evidence, response_limit, route,
+            str(store) if packed is None else snapshot[0].partition(":")[0],
+            collection_id, questions, document_ids, filters, limit, include_evidence, response_limit, route,
         ])
         offsets = [0] * len(questions)
         if cursor is not None:
-            state = open_cursor(store, cursor)
+            state = open_cursor(store, cursor, key=cursor_key)
             if state.get("v") != 1 or state.get("q") != request:
                 return _error("INVALID_CURSOR", "Continue with the same collection and query parameters.")
             if state.get("g") != generation:
@@ -178,7 +195,12 @@ def compact_collection_batch(
             offsets = state["p"]
 
         results = []
-        with collection_read_transaction(store) as connection:
+        with (collection_read_transaction(store) if packed is None else packed.connection()) as connection:
+            if packed is not None:
+                connection.execute("BEGIN")
+                actual_collection, revision, _ = packed.continuation_context(connection)
+                if snapshot != (revision, actual_collection):
+                    return _error("STALE_CURSOR", "Collection data changed. Restart the query.")
             for question, offset in zip(questions, offsets, strict=True):
                 query = question.get("query", "")
                 groups = question.get("query_groups")
@@ -187,7 +209,13 @@ def compact_collection_batch(
                 elif route == "topics":
                     result = search_collection_topics(
                         connection, store, collection_id, query, limit=limit, offset=offset,
-                        filters=filters, document_ids=document_ids, query_groups=groups,
+                        filters=filters, document_ids=document_ids, query_groups=groups, packed=packed,
+                    )
+                elif packed is not None:
+                    result = packed.search_at(
+                        connection, query=query, collection_id=collection_id, limit=limit, offset=offset,
+                        filters=filters, document_ids=document_ids, allow_any_term=False, query_groups=groups,
+                        stable_order=True, explain_groups=False, keep_duplicate_sources=True,
                     )
                 else:
                     result = search_collection(
@@ -256,7 +284,9 @@ def compact_collection_batch(
             if pending and count:
                 next_offsets = tuple(old + delta for old, delta in zip(offsets, used, strict=True))
                 if next_offsets not in cursors:
-                    cursors[next_offsets] = seal_cursor(store, {"v": 1, "g": generation, "q": request, "p": next_offsets})
+                    cursors[next_offsets] = seal_cursor(
+                        store, {"v": 1, "g": generation, "q": request, "p": next_offsets}, key=cursor_key,
+                    )
                 payload["continuation"] = {"cursor": cursors[next_offsets], "question_ids": pending}
             return payload, bool(pending)
 
@@ -285,8 +315,11 @@ def compact_collection_batch(
             low = 1
         payload, truncated = page(low)
         if include_evidence:
-            _fill_quotes(payload, questions, load_document, counter, response_limit, truncated)
-        if snapshot != collection_snapshot(store, collection_id):
+            _fill_quotes(
+                payload, questions, load_document, counter, response_limit, truncated,
+                load_blocks=packed.read_document if packed is not None else None,
+            )
+        if snapshot != read_snapshot()[0]:
             return _error("STALE_CURSOR", "Collection data changed. Restart the query.")
     except SearchFilterError as exc:
         return _error(exc.code, str(exc))

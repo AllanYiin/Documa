@@ -231,6 +231,23 @@ class DocumentEvidence:
         )
 
 
+def observe_packed_document_evidence(
+    document: DocumentIR, document_id: str, observed_source: str | None,
+) -> DocumentEvidence:
+    snapshot = document.metadata.get("evidence_snapshot")
+    if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
+        return DocumentEvidence(document, None, source_id=document_id, unavailable_reason="snapshot_unavailable")
+    digest = normalize_digest(snapshot.get("source_digest"))
+    settings = snapshot.get("settings")
+    index = normalize_digest(snapshot.get("index_digest"))
+    observed_index = _index_digest(document, digest, settings) if digest and isinstance(settings, dict) else None
+    return DocumentEvidence(
+        document, digest, normalize_digest(observed_source), index, observed_index,
+        snapshot.get("generated_at") if isinstance(snapshot.get("generated_at"), str) else None,
+        "source_missing" if observed_source is None else None, document_id,
+    )
+
+
 def observe_document_evidence(
     document: DocumentIR,
     ir_path: Path,

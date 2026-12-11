@@ -1,5 +1,7 @@
 # 選用集合檢索器
 
+整合單檔的遷移、查詢和備份操作見 [單檔 Collection](collection-store.md)。
+
 `search-collection` 預設保留 lexical 搜尋。宿主可登記候選檢索器，再在查詢提供 `--retriever NAME`。Python、MCP 和 function calling 使用 `retriever` 參數。
 
 ## 從查詢候選讀取原文

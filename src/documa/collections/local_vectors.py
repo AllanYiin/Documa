@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
@@ -135,14 +135,17 @@ def _initialize_vector_store(conn: sqlite3.Connection) -> None:
 
 def _lexical_blocks(store: Path, collection: str):
     from documa.collections import sqlite_index
+    from documa.collections.collection_store import _header
 
-    before = sqlite_index.collection_snapshot(store, collection)
-    if before is None:
+    packed = store.is_file()
+    before = None if packed else sqlite_index.collection_snapshot(store, collection)
+    if before is None and not packed:
         raise ValueError("Build the collection index before building vectors")
-    active = sqlite_index._active_registry_entry_map(store)
-    with closing(_readonly(sqlite_index.index_path(store))) as conn:
+    active = {} if packed else sqlite_index._active_registry_entry_map(store)
+    with closing(_readonly(store if packed else sqlite_index.index_path(store))) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
+        header = _header(conn) if packed else None
         index = sqlite_index._collection_row(conn, collection)
         if index is None or index["index_version"] != sqlite_index.INDEX_VERSION:
             raise ValueError("Rebuild the collection index before building vectors")
@@ -159,6 +162,8 @@ def _lexical_blocks(store: Path, collection: str):
             """,
             (collection,),
         ).fetchall()
+        if header is not None:
+            return (index["generation"], header["uuid"]), rows
     if sqlite_index.collection_snapshot(store, collection) != before or any(
         (entry := active.get(row["registry_document_id"])) is None
         or entry.get("content_hash") != row["content_hash"]
@@ -185,14 +190,21 @@ class ExactVectorRetriever(FilteredLocalRetriever):
     def __init__(self, store: Path, encoder: LocalEncoder):
         self.store = store.resolve()
         self.encoder = encoder
-        self._path = self.store / _DB_NAME
+        self._packed = self.store.is_file()
+        self._path = self.store if self._packed else self.store / _DB_NAME
         self._lock = RLock()
         self._cached: _VectorSnapshot | None = None
 
     def build(self, collection_id: str = "default") -> dict[str, Any]:
         from documa.collections.sqlite_index import collection_snapshot
+        from documa.collections.collection_store import CollectionStore
 
-        with FileLock(str(self._path) + ".lock", timeout=5):
+        guard = nullcontext() if self._packed else FileLock(str(self._path) + ".lock", timeout=5)
+        with guard:
+            if self._packed:
+                metadata = CollectionStore.open(self.store).inspect()
+                if collection_id == "default":
+                    collection_id = metadata["collection_id"]
             version, blocks = _lexical_blocks(self.store, collection_id)
             scope = (collection_id, self.encoder.signature)
             with closing(sqlite3.connect(self._path)) as conn:
@@ -228,9 +240,17 @@ class ExactVectorRetriever(FilteredLocalRetriever):
                         elif existing != content:
                             metadata_changes.append((*content, *scope, *key))
                 embedded = list(_encoded_passages(self.encoder, [text for _, text in new_texts]))
-                if collection_snapshot(self.store, collection_id) != version:
+                if not self._packed and collection_snapshot(self.store, collection_id) != version:
                     raise ValueError("The collection changed during vector construction; retry the build")
                 with conn:
+                    if self._packed:
+                        conn.execute("BEGIN IMMEDIATE")
+                        generation = conn.execute(
+                            "SELECT generation FROM collections WHERE collection_id=?", (collection_id,)
+                        ).fetchone()
+                        identity = conn.execute("SELECT uuid FROM packed_header").fetchone()
+                        if generation is None or identity is None or (generation[0], identity[0]) != version:
+                            raise ValueError("The Collection changed before committing its vectors")
                     conn.executemany(
                         "DELETE FROM vector_blocks WHERE collection_id=? AND model=? "
                         "AND document_id=? AND block_id=? AND segment=?",
@@ -275,6 +295,10 @@ class ExactVectorRetriever(FilteredLocalRetriever):
             scope = (collection_id, self.encoder.signature)
             with closing(_readonly(self._path)) as conn:
                 conn.execute("BEGIN")
+                if self._packed and not conn.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='vector_snapshots'"
+                ).fetchone():
+                    return None
                 index = conn.execute(
                     "SELECT generation, dimensions FROM vector_snapshots WHERE collection_id=? AND model=?", scope,
                 ).fetchone()
@@ -342,13 +366,15 @@ def main() -> int:
     from documa.search.e5 import E5Encoder
 
     parser = argparse.ArgumentParser(description="Build an opt-in local vector snapshot of a Documa collection")
-    parser.add_argument("--store-dir", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--store-dir", type=Path)
+    source.add_argument("--store-path", type=Path)
     parser.add_argument("--collection-id", default="default")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     args = parser.parse_args()
     try:
-        retriever = ExactVectorRetriever(args.store_dir, E5Encoder(args.model, args.tokenizer))
+        retriever = ExactVectorRetriever(args.store_path or args.store_dir, E5Encoder(args.model, args.tokenizer))
         payload = retriever.build(args.collection_id)
     except (ImportError, KeyError, OSError, RuntimeError, ValueError, Timeout, sqlite3.Error) as exc:
         payload = {"status": "error", "code": "VECTOR_BUILD_FAILED", "message": str(exc)}

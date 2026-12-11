@@ -34,14 +34,15 @@ def _cursor_key(store: Path, *, create: bool) -> bytes:
     return key
 
 
-def seal_cursor(store: Path, state: dict[str, Any]) -> str:
-    key = _cursor_key(store, create=True)
+def seal_cursor(store: Path, state: dict[str, Any], *, key: bytes | None = None) -> str:
+    if key is None:
+        key = _cursor_key(store, create=True)
     data = compact_json(state).encode("utf-8")
     signature = hmac.digest(key, data, "sha256")
     return base64.urlsafe_b64encode(signature + data).decode("ascii").rstrip("=")
 
 
-def open_cursor(store: Path, cursor: str) -> dict[str, Any]:
+def open_cursor(store: Path, cursor: str, *, key: bytes | None = None) -> dict[str, Any]:
     if not isinstance(cursor, str) or not 1 <= len(cursor) <= 2048:
         raise ValueError("The continuation is invalid.")
     try:
@@ -50,7 +51,7 @@ def open_cursor(store: Path, cursor: str) -> dict[str, Any]:
         if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != cursor:
             raise ValueError("The continuation is invalid.")
         signature, data = decoded[:32], decoded[32:]
-        expected = hmac.digest(_cursor_key(store, create=False), data, "sha256")
+        expected = hmac.digest(key if key is not None else _cursor_key(store, create=False), data, "sha256")
         if not hmac.compare_digest(signature, expected):
             raise ValueError("The continuation is invalid.")
         state = json.loads(data)

@@ -152,13 +152,10 @@ def ingest_document(
     """Parse + process a document into the store and register a document_id.
 
     Locking protocol: a quick locked dedup check, then the expensive
-    parse/pipeline OUTSIDE the lock, then a locked reload-recheck-commit.
-    Two processes ingesting the same content race harmlessly: the document
-    directory is content-addressed, so both write identical bytes and the
-    second commit turns into a dedup hit.
+    parse/pipeline OUTSIDE the registry lock, then a locked reload-recheck-commit.
+    The content-addressed output has its own lock: identical ingests must not
+    replace the same IR while another process is reading or publishing it.
     """
-    from documa.pipeline.document_processing import process_document
-
     source_path = Path(source)
     if not source_path.is_file():
         return {"status": "error", "code": "SOURCE_NOT_FOUND", "message": f"Source file not found: {source}"}
@@ -166,6 +163,27 @@ def ingest_document(
     store = Path(store_dir)
     content_hash = compute_content_hash(source_path)
     document_id = document_id_for_hash(content_hash)
+    locks = store / ".ingest-locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(locks / f"{document_id}.lock"), timeout=lock_timeout):
+            return _ingest_document_under_lock(
+                source_path, store, content_hash, document_id, lang, max_chars, ocr, pdf_provider,
+                office_provider, keyword_provider, lock_timeout,
+            )
+    except Timeout:
+        return {
+            "status": "error", "code": "LOCK_TIMEOUT", "document_id": document_id,
+            "message": "Another process is ingesting this document. Retry when that ingest finishes.",
+        }
+
+
+def _ingest_document_under_lock(
+    source_path: Path, store: Path, content_hash: str, document_id: str, lang: str, max_chars: int,
+    ocr: bool, pdf_provider: str, office_provider: str, keyword_provider: str, lock_timeout: float,
+) -> ToolPayload:
+    from documa.pipeline.document_processing import process_document
+
 
     try:
         with _registry_write_lock(store, lock_timeout):

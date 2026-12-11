@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 from collections import OrderedDict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
@@ -16,6 +18,7 @@ from documa.adapters.base import ParseOptions
 from documa.adapters.registry import adapter_for_source
 from documa.collections import registry as registry_store
 from documa.collections import sqlite_index as collection_index
+from documa.collections.collection_store import CollectionStore, CollectionStoreError
 from documa.collections.email_collection import MailboxIngestionOptions, ingest_mailbox_collection
 from documa.core import snippet_windows
 from documa.core.errors import DocumaError
@@ -1046,6 +1049,23 @@ def inspect_block_tool(
     }
 
 
+def _select_store(store_path: str, store_dir: str | None = None, *, read_only: bool = True) -> CollectionStore:
+    if store_dir is not None:
+        raise CollectionStoreError("COLLECTION_PATH_CONFLICT", "Specify either store_path or store_dir")
+    # The operation verifies the header on the same connection it uses for
+    # its snapshot, including when a file has been replaced since selection.
+    return CollectionStore(Path(store_path), read_only=read_only)
+
+
+def _packed_read(
+    store: CollectionStore, document_id: str, ids: list[str], *,
+    children: bool = False, full: bool = False, receipt: bool = False,
+):
+    if receipt:
+        return store.document_evidence(document_id)
+    return store.read_document(document_id, ids, children=children, full=full), None
+
+
 def read_block_tool(
     ir_path: str,
     block_id: str,
@@ -1054,12 +1074,21 @@ def read_block_tool(
     max_tokens: int | None = None,
     start: int = 0,
     include_evidence_receipt: bool = False,
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     try:
-        document, evidence = _load_document_with_receipt(
-            ir_path, include_evidence_receipt, store_dir
-        )
+        if store_path is not None:
+            document, evidence = _packed_read(
+                _select_store(store_path, store_dir), ir_path, [block_id],
+                children=include_children, receipt=include_evidence_receipt,
+            )
+        else:
+            document, evidence = _load_document_with_receipt(
+                ir_path, include_evidence_receipt, store_dir or registry_store.DEFAULT_STORE_DIR,
+            )
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         return {"status": "error", "message": str(exc)}
     return _read_document_block(
@@ -1216,41 +1245,7 @@ def _caption_links(document: DocumentIR) -> dict[str, list[str]]:
     return links
 
 
-def read_blocks_tool(
-    ir_path: str,
-    block_ids: list[str] | str,
-    total_max_tokens: int = 800,
-    per_block_max_tokens: int | None = None,
-    context_mode: str = "none",
-    include_evidence_receipt: bool = False,
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
-) -> ToolPayload:
-    """Read several evidence blocks under one exact shared token budget."""
-    if isinstance(block_ids, str):
-        block_ids = [part.strip() for part in block_ids.split(",") if part.strip()]
-    block_ids = list(dict.fromkeys(block_ids))
-    if not block_ids:
-        return {
-            "status": "error",
-            "code": "BLOCK_IDS_REQUIRED",
-            "message": "Provide at least one block id.",
-        }
-    mode = context_mode.casefold()
-    if mode not in {"none", "auto", "neighbors", "children", "related"}:
-        return {
-            "status": "error",
-            "code": "INVALID_CONTEXT_MODE",
-            "message": f"Unknown context_mode: {context_mode}",
-        }
-    counter = token_counting.get_token_counter()
-    if counter is None:
-        return _token_counter_unavailable_payload()
-    try:
-        document, evidence = _load_document_with_receipt(
-            ir_path, include_evidence_receipt, store_dir
-        )
-    except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
-        return {"status": "error", "message": str(exc)}
+def _select_read_blocks(document: DocumentIR, block_ids: list[str], mode: str):
     _ensure_document_blocks(document)
     by_id = _block_index(document)
     prefix = _block_id_prefix(document)
@@ -1270,16 +1265,7 @@ def read_blocks_tool(
     for block_id in block_ids:
         block = by_id.get(_canonical_block_id(block_id, prefix, by_id))
         if block is None:
-            payload = {
-                "status": "error",
-                "code": "UNKNOWN_BLOCK_ID",
-                "message": f"Unknown block_id: {block_id}",
-            }
-            if evidence:
-                return _error_with_evidence_receipt(
-                    payload, evidence.receipt(block_id, None, [], []), max_tokens=total_max_tokens,
-                )
-            return payload
+            return expanded, block_id
         add(block.id)
         if mode == "related":
             neighbors = _block_neighbor_metadata(block, ordered, positions)
@@ -1322,6 +1308,73 @@ def read_blocks_tool(
                 add(neighbors["next"])
 
     expanded.update(context_ids)
+    return expanded, None
+
+
+def read_blocks_tool(
+    ir_path: str,
+    block_ids: list[str] | str,
+    total_max_tokens: int = 800,
+    per_block_max_tokens: int | None = None,
+    context_mode: str = "none",
+    include_evidence_receipt: bool = False,
+    store_dir: str | None = None,
+    store_path: str | None = None,
+) -> ToolPayload:
+    """Read several evidence blocks under one exact shared token budget."""
+    if isinstance(block_ids, str):
+        block_ids = [part.strip() for part in block_ids.split(",") if part.strip()]
+    block_ids = list(dict.fromkeys(block_ids))
+    if not block_ids:
+        return {
+            "status": "error",
+            "code": "BLOCK_IDS_REQUIRED",
+            "message": "Provide at least one block id.",
+        }
+    mode = context_mode.casefold()
+    if mode not in {"none", "auto", "neighbors", "children", "related"}:
+        return {
+            "status": "error",
+            "code": "INVALID_CONTEXT_MODE",
+            "message": f"Unknown context_mode: {context_mode}",
+        }
+    counter = token_counting.get_token_counter()
+    if counter is None:
+        return _token_counter_unavailable_payload()
+    try:
+        if store_path is not None:
+            packed = _select_store(store_path, store_dir)
+            if not include_evidence_receipt and mode in {"auto", "neighbors", "related"}:
+                document = packed.read_document_context(
+                    ir_path, lambda structure: _select_read_blocks(structure, block_ids, mode)[0],
+                    relations=mode == "related",
+                )
+                evidence = None
+            else:
+                document, evidence = _packed_read(
+                    packed, ir_path, block_ids, children=mode == "children", receipt=include_evidence_receipt,
+                )
+        else:
+            document, evidence = _load_document_with_receipt(
+                ir_path, include_evidence_receipt, store_dir or registry_store.DEFAULT_STORE_DIR,
+            )
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
+        return {"status": "error", "message": str(exc)}
+    expanded, missing = _select_read_blocks(document, block_ids, mode)
+    if missing is not None:
+        block_id = missing
+        payload = {
+            "status": "error",
+            "code": "UNKNOWN_BLOCK_ID",
+            "message": f"Unknown block_id: {block_id}",
+        }
+        if evidence:
+            return _error_with_evidence_receipt(
+                payload, evidence.receipt(block_id, None, [], []), max_tokens=total_max_tokens,
+            )
+        return payload
     text_by_id = block_text_by_id(document)
     budget = max(1, int(total_max_tokens))
     remaining = budget
@@ -1418,6 +1471,7 @@ def search_blocks_tool(
     max_results_per_branch: int | None = None,
     filters: dict[str, Any] | None = None,
     cursor: str | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     try:
         predicate = parse_search_filters(filters)
@@ -1430,11 +1484,25 @@ def search_blocks_tool(
         return {"status": "error", "code": exc.code, "message": str(exc)}
     query_spec = parse_query(query, any_of)
     try:
-        target = _resolve_document_path(ir_path)
-        initial = target.stat() if predicate is not None else None
-        candidate_index = sidecar_path(target)
-        projection = load_document_projection(target, candidate_index, query_spec.units)
-        document = projection.document if projection is not None else load_document(target)
+        packed_snapshot = None
+        candidate_index = None
+        initial = None
+        packed = None
+        if store_path is not None:
+            packed = _select_store(store_path)
+            before = packed.inspect()
+            projection = packed.document_projection(ir_path, query_spec.units)
+            document = projection.document
+            after = packed.inspect()
+            packed_snapshot = f"{before['index_generation']}:{projection.source_digest}"
+            if before != after:
+                raise CollectionStoreError("SEARCH_CURSOR_INVALID", "Collection changed while searching")
+        else:
+            target = _resolve_document_path(ir_path)
+            initial = target.stat() if predicate is not None else None
+            candidate_index = sidecar_path(target)
+            projection = load_document_projection(target, candidate_index, query_spec.units)
+            document = projection.document if projection is not None else load_document(target)
         if initial is not None:
             latest = target.stat()
             if (
@@ -1453,7 +1521,9 @@ def search_blocks_tool(
                     "code": "SEARCH_CURSOR_INVALID",
                     "message": "The document index changed while reading. Restart without a cursor.",
                 }
-    except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, json.JSONDecodeError, KeyError, ValueError, sqlite3.Error) as exc:
         return {"status": "error", "message": str(exc)}
     _ensure_document_blocks(document)
     page_citations = ensure_page_citation_map(document)
@@ -1499,14 +1569,18 @@ def search_blocks_tool(
     route_index_path: str | None = None
     if predicate is None and effective_granularity in {"leaf", "mixed"} and raw_terms:
         try:
-            route_rows = route_sections(
-                candidate_index,
-                raw_terms,
-                source_generation=projection.source_digest if projection is not None else source_digest(document),
-                scope_block_id=scope_block_id,
-            )
+            if packed is not None:
+                route_rows = packed.route_sections(
+                    ir_path, raw_terms, scope_block_id, generation=before["index_generation"],
+                )
+            elif candidate_index is not None:
+                route_rows = route_sections(
+                    candidate_index, raw_terms,
+                    source_generation=projection.source_digest if projection is not None else source_digest(document),
+                    scope_block_id=scope_block_id,
+                )
             if route_rows:
-                route_index_path = str(candidate_index)
+                route_index_path = store_path if packed is not None else str(candidate_index)
                 if (
                     sum(
                         1
@@ -1519,7 +1593,9 @@ def search_blocks_tool(
                         *(descendant_ids(row["block_id"], by_id) for row in route_rows)
                     )
                     scoped_ids.intersection_update(routed_ids)
-        except OSError:
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (OSError, sqlite3.Error, KeyError, ValueError):
             route_rows = []
     profile, legacy_verbosity = _normalized_response_profile(
         response_profile, verbosity
@@ -1539,7 +1615,7 @@ def search_blocks_tool(
     if predicate is not None:
         try:
             fingerprint = paging_fingerprint(
-                f"{document.id}:{initial.st_ino}:{initial.st_mtime_ns}:{initial.st_ctime_ns}:{initial.st_size}",
+                packed_snapshot or f"{document.id}:{initial.st_ino}:{initial.st_mtime_ns}:{initial.st_ctime_ns}:{initial.st_size}",
                 predicate,
                 {
                     "query": query,
@@ -2284,23 +2360,47 @@ def source_window_tool(
 
 
 def verify_citations_tool(
-    ir_path: str, block_ids: list[str] | str, store_dir: str = registry_store.DEFAULT_STORE_DIR
+    ir_path: str, block_ids: list[str] | str, store_dir: str | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     if isinstance(block_ids, str):
         block_ids = [part.strip() for part in block_ids.split(",") if part.strip()]
-    document = _load_document_or_error(ir_path, store_dir)
+    if store_path is not None:
+        try:
+            document = _select_store(store_path, store_dir).read_document(ir_path, block_ids)
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            return {"status": "error", "code": "COLLECTION_IR_CORRUPTED", "message": str(exc)}
+    else:
+        document = _load_document_or_error(ir_path, store_dir or registry_store.DEFAULT_STORE_DIR)
     if isinstance(document, dict):
         return document
     return citation.verify_citations(document, block_ids)
 
 
 def verify_citation_fragments_tool(
-    ir_path: str, checks: Any, store_dir: str = registry_store.DEFAULT_STORE_DIR
+    ir_path: str, checks: Any, store_dir: str | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     """Check several exact excerpts, table cells, or formula locators in one IR."""
-    from documa.interfaces.citation_fragments import check_fragments
+    from documa.interfaces.citation_fragments import _validated_checks, check_fragments
 
-    document = _load_document_or_error(ir_path, store_dir)
+    if store_path is not None:
+        try:
+            checks = _validated_checks(checks)
+        except ValueError as exc:
+            return {"status": "error", "code": "CITATION_FRAGMENTS_INVALID", "message": str(exc)}
+        try:
+            document = _select_store(store_path, store_dir).read_document(
+                ir_path, [check["block_id"] for check in checks],
+            )
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            return {"status": "error", "code": "COLLECTION_IR_CORRUPTED", "message": str(exc)}
+    else:
+        document = _load_document_or_error(ir_path, store_dir or registry_store.DEFAULT_STORE_DIR)
     if isinstance(document, dict):
         return document
     return check_fragments(document, checks)
@@ -2315,7 +2415,7 @@ def verify_evidence_tool(items: list[dict[str, Any]]) -> ToolPayload:
 
 def ingest_document_tool(
     source: str,
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
     lang: str = "auto",
     max_chars: int = 1200,
     ocr: bool = False,
@@ -2323,7 +2423,37 @@ def ingest_document_tool(
     pdf_provider: str = "auto",
     office_provider: str = "auto",
     keyword_provider: str = "lingxi",
+    store_path: str | None = None,
 ) -> ToolPayload:
+    if store_path is not None:
+        try:
+            packed = _select_store(store_path, store_dir, read_only=False)
+            if not update_index:
+                raise CollectionStoreError("COLLECTION_INDEX_REQUIRED", "Packed ingestion commits its search index")
+            before = packed.inspect()
+            with TemporaryDirectory(prefix="documa-packed-ingest-") as scratch:
+                result = registry_store.ingest_document(
+                    source, store_dir=scratch, lang=lang, max_chars=max_chars, ocr=ocr,
+                    pdf_provider=pdf_provider, office_provider=office_provider, keyword_provider=keyword_provider,
+                )
+                if result.get("status") != "ok":
+                    return result
+                location = Path(result["ir_path"])
+                entry = registry_store.get_entry(scratch, result["document_id"])
+                if entry is None:
+                    raise CollectionStoreError("COLLECTION_IR_CORRUPTED", "Ingest did not produce a document entry")
+                assets = {p.relative_to(location.parent).as_posix(): p.read_bytes()
+                          for p in (location.parent / "assets").rglob("*") if p.is_file()}
+                return packed.put_document(
+                    {**entry, "ir_path": ""}, json.loads(location.read_bytes()), before["generation"],
+                    assets=assets, source_bytes=Path(source).read_bytes() if before["includes_originals"] else None,
+                    routing_path=location.with_name("documa.search.idx"),
+                )
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            return {"status": "error", "code": "COLLECTION_WRITE_FAILED", "message": str(exc)}
+    store_dir = store_dir or registry_store.DEFAULT_STORE_DIR
     result = registry_store.ingest_document(
         source,
         store_dir=store_dir,
@@ -2351,17 +2481,63 @@ def ingest_document_tool(
     return result
 
 
+def pack_collection_tool(
+    source_store_dir: str, output: str, collection_id: str = "default", source_root: str | None = None,
+) -> ToolPayload:
+    from documa.collections.collection_store import pack_collection
+
+    try:
+        return pack_collection(source_store_dir, output, collection_id=collection_id, source_root=source_root)
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        return {"status": "error", "code": "COLLECTION_IMPORT_FAILED", "message": str(exc)}
+
+
+def export_collection_ir_tool(store_path: str, document_id: str) -> ToolPayload:
+    try:
+        return {"status": "ok", "document": CollectionStore.open(store_path).export_ir(document_id)}
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
+        return {"status": "error", "code": "COLLECTION_IR_CORRUPTED", "message": str(exc)}
+
+
+def snapshot_collection_tool(store_path: str, output: str) -> ToolPayload:
+    try:
+        return CollectionStore.open(store_path).snapshot(output)
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return {"status": "error", "code": "COLLECTION_SNAPSHOT_FAILED", "message": str(exc)}
+
+
 def index_collection_tool(
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
     build_topics: bool | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
-    return collection_index.build_collection_index(store_dir=store_dir, collection_id=collection_id, build_topics=build_topics)
+    if store_path is not None:
+        try:
+            packed = _select_store(store_path, store_dir, read_only=build_topics is None)
+            if collection_id != collection_index.DEFAULT_COLLECTION_ID and collection_id != packed.inspect()["collection_id"]:
+                raise CollectionStoreError("COLLECTION_INDEX_NOT_FOUND", f"Unknown Collection: {collection_id}")
+            if build_topics is None:
+                return packed.inspect()
+            return packed.rebuild_topics(build_topics)
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            return {"status": "error", "code": "COLLECTION_WRITE_FAILED", "message": str(exc)}
+    return collection_index.build_collection_index(
+        store_dir=store_dir or registry_store.DEFAULT_STORE_DIR, collection_id=collection_id, build_topics=build_topics,
+    )
 
 
 def search_collection_tool(
     query: str = "",
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
     limit: int = 20,
     offset: int = 0,
@@ -2375,6 +2551,7 @@ def search_collection_tool(
     retriever: str | None = None,
     allow_any_term: bool = True,
     query_groups: Any = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     collection_profile = response_profile.casefold()
     if collection_profile not in {"nav", "evidence"}:
@@ -2383,8 +2560,7 @@ def search_collection_tool(
             "code": "INVALID_RESPONSE_PROFILE",
             "message": f"Unknown response_profile: {response_profile}",
         }
-    payload = collection_index.search_collection(
-        store_dir=store_dir,
+    options = dict(
         query=query,
         collection_id=collection_id,
         limit=limit,
@@ -2399,6 +2575,18 @@ def search_collection_tool(
         allow_any_term=allow_any_term,
         query_groups=query_groups,
     )
+    if store_path is not None:
+        try:
+            if collection_id == collection_index.DEFAULT_COLLECTION_ID:
+                options.pop("collection_id")
+            payload = _select_store(store_path, store_dir).search(**options)
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            return {"status": "error", "code": "COLLECTION_SEARCH_FAILED", "message": str(exc)}
+    else:
+        store_dir = store_dir or registry_store.DEFAULT_STORE_DIR
+        payload = collection_index.search_collection(store_dir=store_dir, **options)
     fingerprint = payload.pop("paging_fingerprint", None)
     paging = (
         (fingerprint, payload["offset"], payload["has_more"])
@@ -2477,7 +2665,11 @@ def search_collection_tool(
                 for row in results
             ]
     if recommended is not None:
-        if store_dir != registry_store.DEFAULT_STORE_DIR:
+        if store_path is not None:
+            for action in recommended["actions"]:
+                action["arguments"]["store_path"] = store_path
+                action["arguments"].pop("store_dir", None)
+        elif store_dir != registry_store.DEFAULT_STORE_DIR:
             for action in recommended["actions"]:
                 action["arguments"]["store_dir"] = store_dir
         payload["recommended_next"] = recommended
@@ -2505,7 +2697,7 @@ def search_collection_tool(
 
 def search_collection_batch_tool(
     questions: Any,
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
     collection_id: str = collection_index.DEFAULT_COLLECTION_ID,
     limit: int | None = None,
     document_ids: list[str] | None = None,
@@ -2515,8 +2707,19 @@ def search_collection_batch_tool(
     include_evidence: bool | None = None,
     max_response_tokens: int | None = None,
     cursor: str | None = None,
+    store_path: str | None = None,
 ) -> ToolPayload:
     """Run bounded, independently identified lexical searches with shared read refs."""
+    packed = None
+    if store_path is not None:
+        try:
+            packed = _select_store(store_path, store_dir)
+            if collection_id == collection_index.DEFAULT_COLLECTION_ID:
+                collection_id = packed.inspect()["collection_id"]
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+    else:
+        store_dir = store_dir or registry_store.DEFAULT_STORE_DIR
     if response_profile not in ("legacy", "compact"):
         return {"status": "error", "code": "INVALID_RESPONSE_PROFILE", "message": "Use legacy or compact."}
     compact = response_profile == "compact"
@@ -2563,11 +2766,12 @@ def search_collection_batch_tool(
         if counter is None:
             return _token_counter_unavailable_payload()
         return compact_collection_batch(
-            questions, store=Path(store_dir).resolve(), collection_id=collection_id,
+            questions, store=Path(store_path or store_dir).resolve(), collection_id=collection_id,
             document_ids=document_ids, filters=filters, limit=limit,
             include_evidence=bool(include_evidence), response_limit=response_limit,
             cursor=cursor, counter=counter, route=route or "lexical",
             load_document=lambda document_id: _load_document_or_error(document_id, store_dir),
+            packed=packed,
         )
 
     started = perf_counter()
@@ -2583,7 +2787,7 @@ def search_collection_batch_tool(
             result = search_collection_tool(
                 query, store_dir=store_dir, collection_id=collection_id, limit=limit,
                 document_ids=document_ids, allow_any_term=False, query_groups=groups,
-                max_response_tokens=0,
+                max_response_tokens=0, store_path=store_path,
             )
         finished = perf_counter()
         candidates = result.get("results", [])
@@ -2605,23 +2809,47 @@ def search_collection_batch_tool(
         "status": "ok",
         "items": items,
         "read_refs": [
-            {"ir_path": document_id, "block_ids": list(blocks), "store_dir": store_dir}
+            {"ir_path": document_id, "block_ids": list(blocks),
+             **({"store_path": store_path} if store_path is not None else {"store_dir": store_dir})}
             for document_id, blocks in read_refs.items()
         ],
         "elapsed_ms": round((perf_counter() - started) * 1000, 3),
     }
 
 
-def list_documents_tool(store_dir: str = registry_store.DEFAULT_STORE_DIR) -> ToolPayload:
-    return registry_store.list_documents(store_dir=store_dir)
+def list_documents_tool(store_dir: str | None = None, store_path: str | None = None) -> ToolPayload:
+    if store_path is not None:
+        try:
+            return _select_store(store_path, store_dir).list_documents()
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+    return registry_store.list_documents(store_dir=store_dir or registry_store.DEFAULT_STORE_DIR)
 
 
 def delete_document_tool(
     document_id: str,
-    store_dir: str = registry_store.DEFAULT_STORE_DIR,
+    store_dir: str | None = None,
     yes: bool = False,
     update_index: bool = True,
+    store_path: str | None = None,
 ) -> ToolPayload:
+    if store_path is not None:
+        try:
+            packed = _select_store(store_path, store_dir, read_only=not yes)
+            if not yes:
+                return {
+                    "status": "confirm_required", "document_id": document_id,
+                    "message": "Pass yes=true to remove the document from the active Collection.",
+                    "would_remove": [],
+                }
+            if not update_index:
+                raise CollectionStoreError("COLLECTION_INDEX_REQUIRED", "Packed deletion commits its search index")
+            return packed.delete_document(document_id)
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            return {"status": "error", "code": "COLLECTION_WRITE_FAILED", "message": str(exc)}
+    store_dir = store_dir or registry_store.DEFAULT_STORE_DIR
     result = registry_store.delete_document(document_id, store_dir=store_dir, yes=yes)
     # Only after a confirmed delete: drop the document's index rows so search
     # stays coherent without a full rebuild.
@@ -2631,8 +2859,13 @@ def delete_document_tool(
     return result
 
 
-def inspect_store_tool(store_dir: str = registry_store.DEFAULT_STORE_DIR) -> ToolPayload:
-    return registry_store.store_health(store_dir=store_dir)
+def inspect_store_tool(store_dir: str | None = None, store_path: str | None = None) -> ToolPayload:
+    if store_path is not None:
+        try:
+            return _select_store(store_path, store_dir).inspect()
+        except CollectionStoreError as exc:
+            return {"status": "error", "code": exc.code, "message": str(exc)}
+    return registry_store.store_health(store_dir=store_dir or registry_store.DEFAULT_STORE_DIR)
 
 
 def validate_ir_tool(ir_path: str) -> ToolPayload:

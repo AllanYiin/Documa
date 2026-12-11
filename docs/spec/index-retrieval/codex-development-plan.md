@@ -1,5 +1,7 @@
 # Codex 分階段開發計畫
 
+單檔 Collection 是索引改進後的獨立開發階段，見 [單檔 Collection 的 Codex 開發計畫](../collection-store/codex-development-plan.md)。
+
 目前執行環境為 Codex。每次選擇單一階段，把對應的 `Codex Instructions` 區塊貼進此專案的 Codex 對話。技術要求及驗收依據見 [技術規格](technical-spec.md)。可用 [白話規格](nontechnical-spec.md) 核對使用者體驗。
 
 在工作區根目錄依 `AGENTS.md` 作業。優先重用現有實作與測試環境，保留使用者已有修改。Stage 0 → 1 → 2 為詞彙主線。Stage 3 為本機語意試點，Stage 4 依量測決定是否進行 ANN 對照。Stage 5 與 6 以實際交付範圍驗收。階段結束時保留程式版本、語料版本、執行命令、結果及回滾點。開發計畫不含發布或部署步驟。

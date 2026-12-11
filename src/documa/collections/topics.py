@@ -86,7 +86,8 @@ def _links(text: str, sources: dict[str, list[str]], document: str) -> set[str]:
 
 
 def refresh_collection_topics(
-    conn: sqlite3.Connection, store: Path, collection_id: str, *, enabled: bool | None = None
+    conn: sqlite3.Connection, store: Path, collection_id: str, *, enabled: bool | None = None,
+    source_metadata=None,
 ) -> dict[str, Any] | None:
     """Refresh separately identifiable derived tables in the caller's transaction."""
     previous = _state(conn, collection_id)
@@ -118,12 +119,15 @@ def refresh_collection_topics(
             name = PurePosixPath(document["source_name"].replace("\\", "/")).name.casefold()
             if name != identifier.casefold():
                 names[name].append(identifier)
-        source, _ = _load_document(store, document)
-        authors = source.metadata.get("authors") or source.metadata.get("author")
+        metadata = (
+            source_metadata(identifier) if source_metadata is not None
+            else _load_document(store, document)[0].metadata
+        )
+        authors = metadata.get("authors") or metadata.get("author")
         if isinstance(authors, str):
             authors = [authors]
         normalized = sorted({name.strip().casefold() for name in authors if isinstance(name, str) and name.strip()}) if isinstance(authors, list) else []
-        published = source.metadata.get("published_at") or source.metadata.get("publication_date")
+        published = metadata.get("published_at") or metadata.get("publication_date")
         try:
             published = date.fromisoformat(published[:10]).isoformat() if isinstance(published, str) else None
         except ValueError:
@@ -199,15 +203,15 @@ def _related_terms(conn, collection_id, terms, active, filters):
 
 def search_collection_topics(
     conn: sqlite3.Connection, store: Path, collection_id: str, query: str, *,
-    limit: int, offset: int, filters, document_ids, query_groups,
+    limit: int, offset: int, filters, document_ids, query_groups, packed=None,
 ) -> dict[str, Any]:
     def lexical(text, *, search_limit, search_offset=0, only=None, groups=None):
-        return search_collection(
-            store, text, collection_id, limit=search_limit, offset=search_offset, filters=filters,
+        options = dict(
+            query=text, collection_id=collection_id, limit=search_limit, offset=search_offset, filters=filters,
             document_ids=document_ids if only is None else only, query_groups=groups,
             allow_any_term=False, stable_order=True, explain_groups=False, keep_duplicate_sources=True,
-            _connection=conn,
         )
+        return packed.search_at(conn, **options) if packed is not None else search_collection(store, _connection=conn, **options)
 
     state = _state(conn, collection_id)
     collection = conn.execute("SELECT generation FROM collections WHERE collection_id=?", (collection_id,)).fetchone()
@@ -226,11 +230,14 @@ def search_collection_topics(
     extra = []
     topics = []
     requested = set(document_ids) if document_ids is not None else None
-    active = {
-        identifier: entry.get("content_hash")
-        for identifier, entry in _active_registry_entry_map(store).items()
-        if requested is None or identifier in requested
-    }
+    if packed is None:
+        active_map = {identifier: entry.get("content_hash") for identifier, entry in _active_registry_entry_map(store).items()}
+    else:
+        active_map = dict(conn.execute(
+            "SELECT registry_document_id,content_hash FROM documents WHERE collection_id=? AND status='active'",
+            (collection_id,),
+        ))
+    active = {identifier: digest for identifier, digest in active_map.items() if requested is None or identifier in requested}
     metadata = {
         row["document_id"]: row for row in conn.execute(
             "SELECT document_id,authors_json,published_on FROM collection_topic_sources WHERE collection_id=?",

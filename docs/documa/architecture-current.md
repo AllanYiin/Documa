@@ -77,7 +77,7 @@ python -m documa.cli tools --profile advanced
 
 ### CLI 指令
 
-`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `parse`, `process`, `read-blocks`, `search-blocks`, `search-collection`, `search-collection-batch`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `source-window`, `summarize`, `tools`, `validate-ir`, `verify-citation-fragments`, `view`
+`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `export-collection-ir`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `pack-collection`, `parse`, `process`, `read-blocks`, `search-blocks`, `search-collection`, `search-collection-batch`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `snapshot-collection`, `source-window`, `summarize`, `tools`, `validate-ir`, `verify-citation-fragments`, `view`
 
 ### 工具與 profile
 
@@ -110,6 +110,9 @@ python -m documa.cli tools --profile advanced
 | `documa_list_documents` | `list_documents_tool` | `list-documents` | 發布 | agent, advanced, admin |
 | `documa_inspect_store` | `inspect_store_tool` | `inspect-store` | — | admin |
 | `documa_index_collection` | `index_collection_tool` | `index-collection` | 發布 | advanced, admin |
+| `documa_pack_collection` | `pack_collection_tool` | `pack-collection` | — | admin |
+| `documa_export_collection_ir` | `export_collection_ir_tool` | `export-collection-ir` | — | admin |
+| `documa_snapshot_collection` | `snapshot_collection_tool` | `snapshot-collection` | — | admin |
 | `documa_search_collection` | `search_collection_tool` | `search-collection` | 發布 | agent, advanced, admin |
 | `documa_search_collection_batch` | `search_collection_batch_tool` | `search-collection-batch` | 發布 | agent, advanced, admin |
 | `documa_validate_ir` | `validate_ir_tool` | `validate-ir` | — | admin |

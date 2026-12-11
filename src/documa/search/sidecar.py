@@ -521,7 +521,21 @@ def route_sections(
 ) -> list[dict[str, Any]]:
     if not query_terms:
         return []
-    rows = _valid_route_rows(Path(path), source_generation)
+    def score(terms, allowed, probe_limit):
+        return _hnsw_route_scores(
+            Path(path), terms, source_generation=source_generation, allowed_ids=allowed, limit=probe_limit,
+        )
+
+    return rank_route_rows(
+        _valid_route_rows(Path(path), source_generation), query_terms, score,
+        scope_block_id=scope_block_id, limit=limit,
+    )
+
+
+def rank_route_rows(rows, query_terms, score, *, scope_block_id=None, limit=5):
+    """Apply the same routing policy to standalone and packed section data."""
+    if not query_terms:
+        return []
     folded_terms = [term.casefold() for term in query_terms]
     eligible_rows = []
     lexical_scores: dict[str, float] = {}
@@ -539,13 +553,7 @@ def route_sections(
     best_lexical = max(lexical_scores.values(), default=0.0)
     ann_scores: dict[str, float] = {}
     if best_lexical < 1.0:
-        ann_scores = _hnsw_route_scores(
-            Path(path),
-            folded_terms,
-            source_generation=source_generation,
-            allowed_ids={row["block_id"] for row in eligible_rows},
-            limit=max(1, int(limit)),
-        )
+        ann_scores = score(folded_terms, {row["block_id"] for row in eligible_rows}, max(1, int(limit)))
 
     ranked = []
     for row in eligible_rows:

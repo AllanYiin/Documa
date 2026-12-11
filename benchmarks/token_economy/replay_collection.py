@@ -45,7 +45,7 @@ def _select(rows, gold):
     ]
 
 
-def replay(store, fixture, counter, *, limit, profile="legacy"):
+def replay(store, fixture, counter, *, limit, profile="legacy", packed=False):
     traces = []
 
     def call(name, **arguments):
@@ -57,7 +57,8 @@ def replay(store, fixture, counter, *, limit, profile="legacy"):
         return payload
 
     start = perf_counter()
-    batch_args = {"store_dir": str(store), "questions": fixture["questions"], "limit": limit}
+    scope = {"store_path" if packed else "store_dir": str(store)}
+    batch_args = {**scope, "questions": fixture["questions"], "limit": limit}
     if profile == "compact":
         batch_args["response_profile"] = profile
     batch = call("documa_search_collection_batch", **batch_args)
@@ -91,14 +92,14 @@ def replay(store, fixture, counter, *, limit, profile="legacy"):
     first_evidence_ms = None
     for document, entries in candidates.items():
         block_ids = list(dict.fromkeys(block for _, block, _ in entries))
-        read = call("documa_read_blocks", ir_path=document, block_ids=block_ids, total_max_tokens=5000, store_dir=str(store))
+        read = call("documa_read_blocks", ir_path=document, block_ids=block_ids, total_max_tokens=5000, **scope)
         if len(read["results"]) != len(block_ids):
             raise RuntimeError(f"Unable to read the selected blocks for {document}")
         checks = [
             {"block_id": block, "kind": "text", **{key: gold[key] for key in ("quote", "kind", "row", "column") if key in gold}}
             for _, block, gold in entries
         ]
-        checked = call("documa_verify_citation_fragments", ir_path=document, checks=checks, store_dir=str(store))
+        checked = call("documa_verify_citation_fragments", ir_path=document, checks=checks, **scope)
         for (question, _, gold), item in zip(entries, checked["items"], strict=True):
             expected = gold.get("state", "verified")
             if states.get(question) != expected:
@@ -128,7 +129,9 @@ def replay(store, fixture, counter, *, limit, profile="legacy"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, default=Path(__file__).parent / "collection_fixtures" / "bilingual.json")
-    parser.add_argument("--store", type=Path, help="Use an existing indexed corpus instead of building the bundled input")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--store", type=Path, help="Use an existing indexed corpus instead of building the bundled input")
+    source.add_argument("--store-path", type=Path, help="Use a packed Collection")
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--limit", type=int, choices=range(1, 6), default=5)
@@ -140,7 +143,7 @@ def main():
         parser.error("Expected nonnegative warmups and positive samples")
     raw = args.fixture.read_bytes()
     fixture = json.loads(raw)
-    if args.store is None and not fixture.get("documents"):
+    if args.store is None and args.store_path is None and not fixture.get("documents"):
         parser.error("This fixture requires a built collection via --store")
     if args.store is not None and not (args.store / "registry.json").is_file():
         parser.error("Expected an existing collection registry")
@@ -148,19 +151,21 @@ def main():
     if counter is None:
         parser.error("A cached local tokenizer is required")
     set_token_counter(counter)
-    context = tempfile.TemporaryDirectory(prefix="documa-collection-replay-") if args.store is None else nullcontext()
+    selected = args.store_path or args.store
+    context = tempfile.TemporaryDirectory(prefix="documa-collection-replay-") if selected is None else nullcontext()
     with context as temporary:
-        store = args.store.resolve() if args.store is not None else _build_fixture(Path(temporary), fixture["documents"])
-        registry_sha256 = hashlib.sha256((store / "registry.json").read_bytes()).hexdigest()
+        store = selected.resolve() if selected is not None else _build_fixture(Path(temporary), fixture["documents"])
+        packed = args.store_path is not None
+        registry_sha256 = hashlib.sha256((store / "registry.json").read_bytes()).hexdigest() if not packed else None
         profiles = ("legacy", "compact") if args.paired else (args.profile,)
         for _ in range(args.warmups):
             for profile in profiles:
-                replay(store, fixture, counter, limit=args.limit, profile=profile)
+                replay(store, fixture, counter, limit=args.limit, profile=profile, packed=packed)
         trials = {profile: [] for profile in profiles}
         for sample in range(args.samples):
             order = profiles if sample % 2 == 0 else profiles[::-1]
             for profile in order:
-                trials[profile].append(replay(store, fixture, counter, limit=args.limit, profile=profile))
+                trials[profile].append(replay(store, fixture, counter, limit=args.limit, profile=profile, packed=packed))
         runs = trials[args.profile]
     report = {
         "ref": subprocess.check_output(["git", "rev-parse", "HEAD"], encoding="utf-8").strip(),

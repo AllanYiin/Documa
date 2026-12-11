@@ -65,23 +65,25 @@ def build_fixture(store: Path, facts: list[dict]) -> list[tuple[str, str, str, s
 
 
 def _verify(store: Path, document: str, block: str, quote: str) -> bool:
+    scope = {"store_path" if store.is_file() else "store_dir": str(store)}
     result = _require(verify_citation_fragments_tool(
-        document, [{"block_id": block, "kind": "text", "quote": quote}], store_dir=str(store),
+        document, [{"block_id": block, "kind": "text", "quote": quote}], **scope,
     ))
     return result["items"][0]["state"] == "verified"
 
 
 def trial(store: Path, case: tuple, retriever: str | None) -> dict:
     group, query, expected, lang, gold = case
+    scope = {"store_path" if store.is_file() else "store_dir": str(store)}
     start = perf_counter()
     result = _require(search_collection_tool(
         query, limit=10, filters={"language": [lang]},
-        retriever=retriever, max_response_tokens=0, store_dir=str(store),
+        retriever=retriever, max_response_tokens=0, **scope,
     ))
     search_ms = (perf_counter() - start) * 1000
     first_ms = None
     for hit in result["results"]:
-        read = _require(read_block_tool(hit["document_id"], hit["block_id"], max_chars=200, store_dir=str(store)))
+        read = _require(read_block_tool(hit["document_id"], hit["block_id"], max_chars=200, **scope))
         if _verify(store, hit["document_id"], hit["block_id"], read["content"]):
             first_ms = (perf_counter() - start) * 1000
             break
@@ -104,6 +106,7 @@ def main() -> int:
     cli.add_argument("--tokenizer", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--samples", type=int, default=2)
+    cli.add_argument("--packed", action="store_true")
     args = cli.parse_args()
     if args.samples < 1:
         cli.error("Expected positive --samples")
@@ -114,6 +117,12 @@ def main() -> int:
         store = Path(directory) / "legacy"
         store.mkdir()
         cases = build_fixture(store, facts)
+        if args.packed:
+            from documa.collections.collection_store import pack_collection
+
+            target = Path(directory) / "collection.sqlite3"
+            _require(pack_collection(store, target))
+            store = target
         retriever = ExactVectorRetriever(store, encoder)
         built = retriever.build()
         register_retriever(NAME, retriever, external=False)
@@ -129,6 +138,10 @@ def main() -> int:
                     pairs.append({"lexical": observations[None], "hybrid": observations[NAME]})
         finally:
             unregister_retriever(NAME)
+            if args.packed:
+                from documa.collections.collection_store import CollectionStore
+
+                CollectionStore(store, read_only=True).close()
     summary = {}
     comparable = [pair for pair in pairs if all(item["first_evidence_ms"] is not None for item in pair.values())]
     for mode in ("lexical", "hybrid"):
