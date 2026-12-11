@@ -308,7 +308,7 @@ def _process_local_document_tool(
         pipeline_report_path = output_dir / "pipeline_report.json"
         write_payload(pipeline_report_path, pipeline_run.report())
         search_index_path = output_dir / "documa.search.idx"
-        build_search_sidecar(pipeline_run.document, search_index_path)
+        build_search_sidecar(pipeline_run.document, search_index_path, ir_path=output_path)
         exporters = {
             "json": JsonExporter(),
             "markdown": MarkdownExporter(),

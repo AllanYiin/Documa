@@ -1,0 +1,162 @@
+[
+  {
+    "id": "reverse-osmosis",
+    "en": "Reverse osmosis forces saline water through a semipermeable membrane that retains dissolved salts.",
+    "zh": "逆滲透以壓力驅動鹽水通過半透膜，使溶解的鹽分留在另一側。",
+    "en_query": "Which filtration technique can turn seawater into drinking water?",
+    "zh_query": "如何利用薄膜從海水製造可飲用的水？",
+    "cross_query": "海水淡化可以用什麼方式分離礦物質？"
+  },
+  {
+    "id": "strain-gauge",
+    "en": "A bonded strain gauge measures deformation because stretching its foil alters electrical resistance.",
+    "zh": "黏貼式應變規的金屬箔拉長時會改變電阻，可藉此量測構件變形。",
+    "en_query": "How can a sensor tell if a beam bends by observing a change in conductivity?",
+    "zh_query": "如何將樑柱的微小彎曲轉成可讀的電訊號？",
+    "cross_query": "How can we use an electrical reading to detect bending in a beam?"
+  },
+  {
+    "id": "capillary-action",
+    "en": "Capillary action moves liquid through narrow spaces through cohesion and adhesion, even against gravity.",
+    "zh": "毛細作用在狹窄孔隙內靠附著力與內聚力帶動液體，有時可逆重力上升。",
+    "en_query": "Why does water climb a paper towel without a pump?",
+    "zh_query": "廚房紙巾為什麼能自己把水往上吸？",
+    "cross_query": "植物細管裡的水如何在沒有馬達的情況下往上爬？"
+  },
+  {
+    "id": "cathodic-protection",
+    "en": "A sacrificial zinc anode oxidizes in preference to steel and thereby protects a buried pipe from corrosion.",
+    "zh": "鋅製犧牲陽極會比鋼材優先氧化，因此可防止埋地管線腐蝕。",
+    "en_query": "How can a replaceable piece of metal stop an underground pipeline from rusting?",
+    "zh_query": "把哪種容易耗損的金屬裝上去，可以避免鋼鐵長期生鏽？",
+    "cross_query": "Why might placing a replaceable metal next to a steel pipe slow rust?"
+  },
+  {
+    "id": "flywheel",
+    "en": "A flywheel stores kinetic energy in a rapidly rotating mass and releases it as the rotation slows.",
+    "zh": "飛輪把動能儲存在快速旋轉的質量中，轉速降低時便可釋放能量。",
+    "en_query": "How can a spinning rotor supply electrical power for a short time after losing input?",
+    "zh_query": "用快速轉動的重物暫時保留電力，原理是什麼？",
+    "cross_query": "停電時可用持續旋轉的圓盤短暫供電嗎？"
+  },
+  {
+    "id": "sourdough",
+    "en": "A sourdough starter contains wild yeast and lactic acid bacteria that ferment flour, producing gas and acid.",
+    "zh": "酸種培養物含野生酵母與乳酸菌，發酵麵粉時會產生氣體與酸味。",
+    "en_query": "What microbial mixture makes traditional bread rise and gives it a tang?",
+    "zh_query": "傳統麵包怎麼不用工業膨鬆劑就能發起來並帶酸味？",
+    "cross_query": "Which organisms make an artisanal loaf both airy and tangy?"
+  },
+  {
+    "id": "thermal-expansion",
+    "en": "Bridge expansion joints provide space for deck segments to lengthen as temperatures increase.",
+    "zh": "橋面伸縮縫提供活動空間，使橋面板遇高溫伸長時不會互相擠壓。",
+    "en_query": "Why do civil engineers leave gaps between sections of a viaduct in summer?",
+    "zh_query": "夏天高架道路各段之間留空隙，有什麼作用？",
+    "cross_query": "高架路面為何需要為炎熱天氣保留空隙？"
+  },
+  {
+    "id": "echolocation",
+    "en": "Bats locate insects by emitting ultrasonic calls and measuring echoes that return from nearby objects.",
+    "zh": "蝙蝠發出超音波，再根據聲音從附近物體反射回來的回音定位昆蟲。",
+    "en_query": "How does a flying mammal navigate and hunt in complete darkness?",
+    "zh_query": "夜行飛行哺乳類不用光線也能捕獵，靠的是哪一種感知？",
+    "cross_query": "How does a nocturnal flying mammal detect prey without seeing it?"
+  },
+  {
+    "id": "heap-storage",
+    "en": "A binary heap lets a program repeatedly extract the highest-priority item while inserting each new element in logarithmic time.",
+    "zh": "二元堆積可重複取出優先順序最高的項目，插入新元素只需對數時間。",
+    "en_query": "Which data structure efficiently picks the next urgent task as more work arrives?",
+    "zh_query": "新工作不斷加入時，要快速挑出最急的工作，適合用什麼資料組織？",
+    "cross_query": "如何一邊接收新任務、一邊有效率地先處理最急的項目？"
+  },
+  {
+    "id": "thermocouple",
+    "en": "A thermocouple senses temperature by measuring the voltage created at junctions of two dissimilar conductors.",
+    "zh": "熱電偶由兩種異質導體相接，量測接點間形成的電壓來推算溫度。",
+    "en_query": "Which thermometer uses wires made from different alloys rather than a liquid column?",
+    "zh_query": "哪種測溫方式是接合不同材質的線材並觀察電位差？",
+    "cross_query": "What sensor can infer heat from the electric potential between different wires?"
+  },
+  {
+    "id": "photovoltaic",
+    "en": "In a photovoltaic cell, absorbed photons create electron-hole pairs that an internal electric field separates.",
+    "zh": "光伏電池吸收光子形成電子與電洞，再由內部電場將兩者分離。",
+    "en_query": "How does a solar panel generate current directly from sunlight?",
+    "zh_query": "日光照在太陽能板上如何直接產生電流？",
+    "cross_query": "日照如何讓半導體元件直接發電？"
+  },
+  {
+    "id": "cryogenic-freezing",
+    "en": "Rapid cryogenic freezing forms smaller ice crystals and reduces damage to stored biological cells.",
+    "zh": "快速低溫冷凍可形成較小的冰晶，降低冷凍保存時對生物細胞的損傷。",
+    "en_query": "Why should a tissue sample be chilled unusually fast before storage?",
+    "zh_query": "把組織樣本非常快地降溫，對後續保存有什麼好處？",
+    "cross_query": "How can fast chilling protect a specimen by limiting crystal growth?"
+  },
+  {
+    "id": "magnetic-induction",
+    "en": "Electromagnetic induction produces a voltage when the magnetic flux through a conducting loop changes.",
+    "zh": "導電線圈所穿過的磁通量改變時會產生電壓，這種現象叫電磁感應。",
+    "en_query": "Why does moving a magnet near a coil create a measurable potential?",
+    "zh_query": "為何移動磁鐵靠近線圈會產生可以量到的電位差？",
+    "cross_query": "線圈附近的磁鐵來回移動，為何儀表會讀到訊號？"
+  },
+  {
+    "id": "chlorophyll",
+    "en": "Chlorophyll absorbs mainly red and blue light; green wavelengths are preferentially reflected.",
+    "zh": "葉綠素主要吸收紅光與藍光，綠色波長則較容易被反射。",
+    "en_query": "Why does a typical leaf look green rather than red under daylight?",
+    "zh_query": "樹葉在日光底下通常顯綠色，色素對各種光有什麼差別？",
+    "cross_query": "Why do leaves return green light to the observer?"
+  },
+  {
+    "id": "water-hammer",
+    "en": "Water hammer creates a pressure surge when flowing water stops suddenly at a rapidly closing valve.",
+    "zh": "快速關閥會使流動的水突然停止，引起水錘及管路中的壓力突波。",
+    "en_query": "What makes a pipe bang immediately after the tap is shut?",
+    "zh_query": "水龍頭一關，牆裡管子馬上發出重擊聲，原因是什麼？",
+    "cross_query": "突然關水造成管道撞擊般的聲音，是什麼物理現象？"
+  },
+  {
+    "id": "double-entry",
+    "en": "Double-entry bookkeeping records equal debits and credits for each business transaction.",
+    "zh": "複式簿記將每筆業務交易同時記入借方與貸方，且金額相等。",
+    "en_query": "Which accounting method posts both sides of a sale so the ledgers balance?",
+    "zh_query": "哪一種會計方式要求將買賣的兩面同時登記並對平？",
+    "cross_query": "What method keeps a ledger in balance by recording every event twice?"
+  },
+  {
+    "id": "geothermal-heat-pump",
+    "en": "A ground-source heat pump exchanges heat with shallow soil, whose temperature is comparatively stable across seasons.",
+    "zh": "地源熱泵與淺層土壤交換熱量，因為地下溫度跨季節相對穩定。",
+    "en_query": "Why can buried piping make a building's heating and cooling more efficient?",
+    "zh_query": "為何將交換管線埋入地底，可節省房屋冷暖耗能？",
+    "cross_query": "建築物利用地下常溫改善空調效率，運作原理是什麼？"
+  },
+  {
+    "id": "radiocarbon",
+    "en": "Radiocarbon dating estimates the age of once-living material from the remaining radioactive carbon-14.",
+    "zh": "放射性碳定年是量測曾有生命的材料中剩餘碳十四，以推估年代。",
+    "en_query": "How can archaeologists tell how old an ancient piece of wood is using isotope decay?",
+    "zh_query": "考古人員可利用哪種同位素衰變量測古木的年紀？",
+    "cross_query": "How can isotope decay reveal the age of old organic remains?"
+  },
+  {
+    "id": "vibration-isolation",
+    "en": "Vibration isolators use springs or elastomer mounts to reduce mechanical energy transfer from machinery to its support.",
+    "zh": "隔振器以彈簧或彈性支座減少機械振動傳給基礎的能量。",
+    "en_query": "How can soft mounts stop a motor from shaking the floor underneath?",
+    "zh_query": "馬達下方加柔軟墊子，為什麼能讓地板少一點抖動？",
+    "cross_query": "軟墊怎麼防止運轉機器把震動傳到地面？"
+  },
+  {
+    "id": "canopy-interception",
+    "en": "Forest canopy interception captures precipitation on leaves and branches, allowing part of it to evaporate before reaching the ground.",
+    "zh": "林冠截留使降水先附著在葉片和樹枝，部分水會在落地前蒸發。",
+    "en_query": "Why does less rainfall reach the soil under dense woodland during a shower?",
+    "zh_query": "下雨時濃密森林底下土壤接到的水較少，水先去了哪裡？",
+    "cross_query": "Why can some rain evaporate before it ever reaches the forest floor?"
+  }
+]

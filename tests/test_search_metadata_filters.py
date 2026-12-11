@@ -23,7 +23,8 @@ from documa.core.ir import (
 )
 from documa.interfaces import openai_tool_schemas, token_counting
 from documa.interfaces.mcp_server import create_mcp_server
-from documa.interfaces.tools import search_blocks_tool, search_collection_tool
+from documa.interfaces.tools import load_document, search_blocks_tool, search_collection_tool
+from documa.search.sidecar import build_search_sidecar, sidecar_path
 
 
 @pytest.fixture
@@ -158,6 +159,60 @@ def test_same_filter_matches_in_memory_and_sql(filtered_store, conditions, expec
         "needle", store_dir=str(store), filters=conditions, document_ids=["doc-pdf"]
     )
     assert ids(direct) == ids(indexed) == expected
+
+
+def test_page_lookup_uses_current_generation_or_falls_back(filtered_store):
+    store, _, _ = filtered_store
+    options = {"filters": {"page": {"min": 2, "max": 2}, "language": ["zh-Hant"]}, "limit": 1}
+
+    def search_page():
+        first = search_collection_tool("needle", store_dir=str(store), **options)
+        assert first["status"] == "ok" and first["has_more"]
+        second = search_collection_tool("needle", store_dir=str(store), cursor=first["next_cursor"], **options)
+        return ids(first), ids(second), first["has_more"], second["has_more"]
+
+    expected = search_page()
+    with sqlite3.connect(sqlite_index.index_path(store)) as conn:
+        generation, lookup = conn.execute(
+            "SELECT generation, filter_lookup_generation FROM collections"
+        ).fetchone()
+        assert generation == lookup
+        # A v5 writer that predates the lookup tables changes only the
+        # generation when it publishes an update.
+        conn.execute("UPDATE collections SET generation='legacy-write'")
+        conn.execute("DELETE FROM block_filter_pages")
+        conn.execute("DELETE FROM block_filter_languages")
+
+    assert search_page() == expected
+    assert sqlite_index.build_collection_index(store)["status"] == "ok"
+    assert search_page() == expected
+
+
+def test_document_projection_preserves_search_and_ignores_stale_index(filtered_store, monkeypatch):
+    _, pdf, _ = filtered_store
+    queries = [
+        {"query": "needle", "filters": {"page": {"min": 2}}, "limit": 1},
+        {"query": '"共同證據」資料"', "response_profile": "debug"},
+        {"query": "paragraph", "fields": ["type"], "search_body": False},
+    ]
+    before = [search_blocks_tool(str(pdf), **query) for query in queries]
+    build_search_sidecar(load_document(pdf), sidecar_path(pdf), ir_path=pdf)
+    doc_loads = []
+
+    def tracked_load(path):
+        doc_loads.append(path)
+        return load_document(path)
+
+    monkeypatch.setattr("documa.interfaces.tools.load_document", tracked_load)
+    assert [search_blocks_tool(str(pdf), **query) for query in queries] == before
+    assert not doc_loads
+
+    assert search_blocks_tool(str(pdf), "共同")["total_matches"] > 0
+    assert doc_loads == [pdf]
+    with pdf.open("a", encoding="utf-8") as stream:
+        stream.write("\n")
+    assert search_blocks_tool(str(pdf), "needle")["total_matches"] > 0
+    assert doc_loads == [pdf, pdf]
 
 
 def test_structural_positions_do_not_satisfy_physical_page_filters(filtered_store):

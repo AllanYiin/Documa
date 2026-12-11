@@ -102,3 +102,35 @@ CLI 或 MCP 宿主也可透過 `DOCUMA_RETRIEVERS` 指定已安裝的 distributi
 檢索器只提供排序後的文件 ID、區塊 ID、索引世代與來源 ID。Documa 依目前集合核對授權範圍、IR 原文、metadata 條件及來源，去除失效與重複候選。兩路最多各採 100 個候選，以 reciprocal rank fusion 合併；同分優先採用 lexical 路徑的順序。回傳的引用由 Documa 組裝。
 
 檢索器逾時、忙碌或沒有可驗證候選時會回到 lexical 結果。查詢回應的 `retrieval` 欄位會記錄選用的檢索器、候選數量與回退原因。
+
+## 升級 Collection 查詢路徑
+
+有頁碼或語言條件的查詢會在索引具備對應資料時直接使用查找表。Top-K 和分組查詢先讀取候選所需的欄位，再取本頁的片段與引用。依文件分組時仍提供原條件的精確命中數。
+
+既有 v5 集合可繼續查詢。用目前版本重建一次可啟用新的頁碼與語言查找。若以舊版程式寫入並發布新世代，新程式會在重建前使用既有條件查詢。
+
+```powershell
+documa index-collection --store-dir .documa
+documa search-collection --store-dir .documa --query 'relative permittivity' --filters-json '{"page":{"min":1,"max":20}}' --limit 5
+```
+
+## 選用本機 E5 混合檢索
+
+在 Documa 來源目錄用 `python -m pip install ".[vectors]"` 安裝選用依賴。準備與本機 ONNX Runtime 相容的 Multilingual E5 ONNX 權重與對應的 `tokenizer.json`，並把它們放在本機。在測過的 Windows x64 主機使用官方的 `model_qint8_avx512_vnni.onnx`。權重與 CPU 支援會影響啟動及查詢時間。建置及查詢讀取指定的本機檔案。 [Multilingual E5 模型卡](https://huggingface.co/intfloat/multilingual-e5-small) · [官方 ONNX 檔案](https://huggingface.co/intfloat/multilingual-e5-small/tree/ccc66d3/onnx)
+
+在命令列或 MCP 啟動環境指定下列設定。先以目前版本建好詞彙索引，再建立向量資料。每個 `DOCUMA_VECTOR_STORE` 設定對應一個 Documa 存放區。查詢中的 `store_dir` 應與向量使用的存放區一致。
+
+```powershell
+$env:DOCUMA_VECTOR_STORE = (Resolve-Path .documa).Path
+$env:DOCUMA_E5_ONNX = (Resolve-Path .\models\e5\model_qint8_avx512_vnni.onnx).Path
+$env:DOCUMA_E5_TOKENIZER = (Resolve-Path .\models\e5\tokenizer.json).Path
+$env:DOCUMA_RETRIEVERS = '{"local-e5":{"distribution":"documa","entry_point":"local-e5","external":false,"allow_external_data":false}}'
+
+documa index-collection --store-dir "$env:DOCUMA_VECTOR_STORE"
+python -m documa.collections.local_vectors --store-dir "$env:DOCUMA_VECTOR_STORE" --model "$env:DOCUMA_E5_ONNX" --tokenizer "$env:DOCUMA_E5_TOKENIZER"
+documa search-collection --store-dir "$env:DOCUMA_VECTOR_STORE" --query '如何降低傳輸線的訊號損耗？' --filters-json '{"language":["en"]}' --retriever local-e5 --limit 10
+```
+
+同一請求在 Python、MCP 和 function calling 使用 `retriever="local-e5"` 與原有 `filters`。成功混合時 `retrieval.mode` 為 `hybrid`。來源以 Documa IR 回讀和定位。要核對精確詞組時，沿用 `query_groups`。要回到詞彙搜尋，省略 `retriever`。
+
+文件增刪或索引世代改變後，再執行向量建置命令。內容與模型相同的向量可重用。新世代尚未備妥時，`retrieval.reason` 會說明詞彙回退原因。以不同模型建置時，會各自保存索引資料。模型初次載入與寬範圍過濾都可增加延遲。實測範圍、模型及後端採用決策見驗證紀錄。 [索引改進驗證紀錄](../spec/index-retrieval/implementation-evidence.md)

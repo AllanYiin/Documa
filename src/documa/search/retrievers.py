@@ -11,9 +11,12 @@ from queue import Empty, Queue
 from threading import BoundedSemaphore, RLock, Thread
 from typing import Any, Iterable, Protocol
 
+from documa.core.search_filters import SearchFilters
+
 
 CANDIDATE_LIMIT = 100
 RETRIEVER_TIMEOUT_SECONDS = 1.0
+_LOCAL_E5_STARTUP_SECONDS = 5.0
 RRF_K = 60
 
 
@@ -37,6 +40,19 @@ class RetrievalCandidate:
 class Retriever(Protocol):
     def retrieve(self, request: RetrievalRequest) -> Iterable[RetrievalCandidate]:
         """Return ranked references. Documa checks and reads the referenced evidence."""
+
+
+class FilteredLocalRetriever:
+    """Local implementation that can apply Documa predicates before ranking."""
+
+    def retrieve_filtered(
+        self, request: RetrievalRequest, filters: SearchFilters | None,
+    ) -> Iterable[RetrievalCandidate]:
+        raise NotImplementedError
+
+
+class RetrieverUnavailable(RuntimeError):
+    """The local retriever cannot serve the requested snapshot."""
 
 
 _CONFIG = "DOCUMA_RETRIEVERS"
@@ -129,12 +145,36 @@ def _provider(name: str) -> Retriever | None:
         return _configured_provider(name, selected)
 
 
+def _request_timeout(name: str) -> float:
+    if not _LOCK.acquire(blocking=False):
+        return RETRIEVER_TIMEOUT_SECONDS
+    try:
+        if name in _REGISTRY or name in _LOADED:
+            return RETRIEVER_TIMEOUT_SECONDS
+    finally:
+        _LOCK.release()
+    try:
+        configuration = json.loads(os.environ.get(_CONFIG) or "{}")
+        selected = configuration.get(name) if isinstance(configuration, dict) else None
+    except ValueError:
+        return RETRIEVER_TIMEOUT_SECONDS
+    # Loading local ONNX weights can exceed the ordinary provider timeout.
+    # The allowance is only for the cold, explicitly selected built-in entry point.
+    if (
+        isinstance(selected, dict) and selected.get("distribution") == "documa"
+        and selected.get("entry_point") == "local-e5" and selected.get("external") is False
+    ):
+        return max(_LOCAL_E5_STARTUP_SECONDS, RETRIEVER_TIMEOUT_SECONDS)
+    return RETRIEVER_TIMEOUT_SECONDS
+
+
 def request_candidates(
-    name: str, request: RetrievalRequest
+    name: str, request: RetrievalRequest, *, filters: SearchFilters | None = None,
 ) -> tuple[list[RetrievalCandidate], str | None]:
     """Bound candidate observation and preserve the caller's deadline on a stuck provider."""
     if not _WORKERS.acquire(blocking=False):
         return [], "retriever_busy"
+    timeout = _request_timeout(name)
     completed: Queue[tuple[list[RetrievalCandidate], str | None]] = Queue(maxsize=1)
 
     def run() -> None:
@@ -143,8 +183,14 @@ def request_candidates(
             if provider is None:
                 completed.put(([], "retriever_unavailable"))
                 return
-            candidates = list(islice(provider.retrieve(request), request.limit))
+            ranked = (
+                provider.retrieve_filtered(request, filters)
+                if isinstance(provider, FilteredLocalRetriever) else provider.retrieve(request)
+            )
+            candidates = list(islice(ranked, request.limit))
             completed.put((candidates, None))
+        except RetrieverUnavailable:
+            completed.put(([], "retriever_index_unavailable"))
         except Exception:
             completed.put(([], "retriever_failed"))
         finally:
@@ -156,6 +202,6 @@ def request_candidates(
         _WORKERS.release()
         return [], "retriever_failed"
     try:
-        return completed.get(timeout=RETRIEVER_TIMEOUT_SECONDS)
+        return completed.get(timeout=timeout)
     except Empty:
         return [], "retriever_timeout"

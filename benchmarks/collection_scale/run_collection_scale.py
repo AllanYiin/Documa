@@ -227,7 +227,7 @@ def benchmark(count: int, root: Path) -> dict:
     sample_queries = rng.sample(list(QUERIES), 10)
     incremental = {term: _search(store, term) for term in sample_queries}
     clean.mkdir()
-    shutil.copytree(store / "templates", clean / "templates", copy_function=os.link)
+    shutil.copytree(store / "templates", clean / "templates", copy_function=shutil.copyfile)
     _registry(clean, entries)
     clean_time = time.perf_counter()
     rebuilt = build_collection_index(clean)

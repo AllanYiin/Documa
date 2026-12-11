@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520" role="img" aria-labelledby="title desc">
+  <title id="title">Documa 索引改進架構</title>
+  <desc id="desc">單文件與集合各自從索引找候選，集合可選本機向量。排序後核對索引世代及原文，最後傳回引用。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#38536a"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="960" height="520" rx="18" fill="#f5f8fb"/>
+  <g fill="none" stroke="#38536a" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M480 91 V106 H184 V129"/>
+    <path d="M480 91 V129"/>
+    <path d="M480 91 V106 H776 V129" stroke-dasharray="6 5"/>
+    <path d="M184 211 V241 H480 V268"/>
+    <path d="M480 211 V268"/>
+    <path d="M776 211 V241 H480 V268" stroke-dasharray="6 5"/>
+    <path d="M480 338 V377"/>
+    <path d="M758 411 H665"/>
+    <path d="M480 445 V480"/>
+  </g>
+  <g fill="#ffffff" stroke="#9cabb9" stroke-width="1.5">
+    <rect x="320" y="26" width="320" height="65" rx="10"/>
+    <rect x="58" y="130" width="252" height="81" rx="10"/>
+    <rect x="354" y="130" width="252" height="81" rx="10"/>
+    <rect x="650" y="130" width="252" height="81" rx="10" stroke-dasharray="6 4"/>
+    <rect x="295" y="268" width="370" height="70" rx="10"/>
+    <rect x="295" y="377" width="370" height="68" rx="10" fill="#e5f3ed" stroke="#3f7564"/>
+    <rect x="758" y="382" width="144" height="57" rx="10"/>
+  </g>
+  <g fill="#142b3c" text-anchor="middle" font-family="Microsoft JhengHei, PingFang TC, Noto Sans CJK TC, sans-serif">
+    <g font-size="20" font-weight="700">
+      <text x="480" y="55">查詢與 metadata 條件</text>
+      <text x="184" y="163">單文件區塊索引</text>
+      <text x="480" y="163">Collection 詞彙索引</text>
+      <text x="776" y="163">本機向量索引</text>
+      <text x="480" y="296">候選排名、去重與分頁</text>
+      <text x="480" y="407">批次回讀與引用核對</text>
+      <text x="830" y="417">IR 原文</text>
+      <text x="480" y="501">結構化搜尋結果與可回讀引用</text>
+    </g>
+    <g font-size="15" fill="#38536a">
+      <text x="480" y="76">CLI / Python / MCP / function calling</text>
+      <text x="184" y="190">文件範圍、欄位與頁碼</text>
+      <text x="480" y="190">FTS5、加權 BM25</text>
+      <text x="776" y="190">選用，先套查詢範圍</text>
+      <text x="480" y="321">確認快照世代，保留精確統計契約</text>
+      <text x="480" y="429">核對區塊、頁碼、座標與原文</text>
+    </g>
+  </g>
+</svg>

@@ -158,6 +158,20 @@ Documa 會從 heading path、title、block type、來源 block type 與 role 推
 
 來源內容、IR、normalizer、tokenizer 或 keyword provider 改變後，既有 sidecar 會被判定為 stale 或重新建立。Sidecar 與 SQLite index 都是可刪除後重建的 derived data，不是原始文件事實來源。
 
+新版 `documa process` 會同時建立單文件區塊搜尋資料。對已存在的 IR，可直接重建 sidecar。以下做法讀取既有 IR 並寫入同目錄的 `documa.search.idx`。
+
+```python
+from pathlib import Path
+
+from documa.interfaces.tools import load_document
+from documa.search.sidecar import build_search_sidecar, sidecar_path
+
+ir = Path("example/out/documa.ir.json")
+build_search_sidecar(load_document(ir), sidecar_path(ir), ir_path=ir)
+```
+
+搜尋仍使用原有入口，例如 `documa search-blocks example/out/documa.ir.json --query "介電常數"`。三字元候選只用來減少要比對的文字，片段與排名依相同的詞彙規則產生。查詢詞缺少三個連續字元、sidecar 版本較舊，或 IR 變動後索引尚未更新時，會使用相容搜尋。引用時用結果的區塊 ID 回讀 IR。 [索引改進驗證紀錄](../spec/index-retrieval/implementation-evidence.md)
+
 ## 目前公開的搜尋收斂參數
 
 公開搜尋介面目前可直接用下列參數收斂候選或改變結果組織方式：

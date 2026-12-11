@@ -75,6 +75,7 @@ tokens = ["tiktoken>=0.7"]
 # Optional multi-language code graph adapters. Python's authoritative AST
 # analyzer remains dependency-free in the base runtime.
 code = ["tree-sitter>=0.25,<0.26", "tree-sitter-rust>=0.23,<0.25", "tomli>=2; python_version < '3.11'", "protobuf>=5"]
+vectors = ["numpy>=1.26", "onnxruntime>=1.17", "tokenizers>=0.15"]
 # The public full-install path: default runtime plus local CPU OCR.
 all = ["rapidocr-onnxruntime>=1.3"]
 anthropic-tokens = ["anthropic>=0.30"]
@@ -83,6 +84,9 @@ demo = ["openai>=1.0"]
 [project.scripts]
 documa = "documa.cli:main"
 documa-mcp = "documa.interfaces.mcp_server:main"
+
+[project.entry-points."documa.retrievers"]
+local-e5 = "documa.collections.local_vectors:configured_e5_retriever"
 
 [project.urls]
 Repository = "https://github.com/AllanYiin/Documa"

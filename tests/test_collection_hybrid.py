@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+from pathlib import Path
 from threading import Event
 from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
 
-from documa.collections.sqlite_index import build_collection_index
+from documa.collections.sqlite_index import build_collection_index, collection_snapshot, remove_document_index
 from documa.interfaces import token_counting
 from documa.interfaces.tools import (
     cite_block_tool,
@@ -19,6 +20,7 @@ from documa.interfaces.tools import (
     search_collection_tool,
 )
 from documa.search import retrievers
+from documa.collections.local_vectors import ExactVectorRetriever
 
 
 @pytest.fixture
@@ -80,6 +82,65 @@ def _request(store, query, **options):
     return search_collection_tool(
         query, store_dir=store, max_response_tokens=0, **options
     )
+
+
+def test_exact_vectors_apply_scope_and_keep_generation_in_sync(collection):
+    pytest.importorskip("numpy")
+    store, refs = collection
+    path = Path(store)
+
+    class Encoder:
+        signature = "fixture-v1"
+        dimensions = 2
+        interrupted = False
+
+        def segment(self, heading, body):
+            return [body]
+
+        def encode_passages(self, values):
+            if self.interrupted:
+                raise RuntimeError("interrupted vector build")
+            return [[0.5, 0.5] if "accumulator" in text else [1.0, 0.0] for text in values]
+
+        def encode_query(self, query):
+            return [1.0, 0.0]
+
+    encoder = Encoder()
+    provider = ExactVectorRetriever(path, encoder)
+    first = provider.build()
+    assert first["computed"] > 0
+    assert provider.build()["computed"] == 0
+    target = refs["target-en"][0]
+    snapshot = collection_snapshot(path, "default")[0]
+    scoped = retrievers.RetrievalRequest("battery efficiency", "default", snapshot, (target,), limit=1)
+    assert [candidate.document_id for candidate in provider.retrieve(scoped)] == [target]
+
+    retrievers.register_retriever("local-fixture", provider, external=False)
+    try:
+        query = _request(store, "battery efficiency", filters={"block_type": ["table"]}, retriever="local-fixture")
+        assert query["results"] == [] and query["retrieval"]["received"] == 0
+        assert remove_document_index(path, target)["status"] == "ok"
+        fallback = _request(store, "battery efficiency", retriever="local-fixture")
+        assert fallback["retrieval"]["reason"] == "retriever_index_unavailable"
+        rebuilt = provider.build()
+        assert rebuilt["removed"] > 0 and rebuilt["computed"] == 0
+        assert rebuilt["generation"] != snapshot
+        replacement = path.parent / "wrong-b.md"
+        replacement.write_text("A new battery efficiency estimate from road testing.", encoding="utf-8")
+        ingested = ingest_document_tool(str(replacement), store_dir=store, keyword_provider="ngram")
+        assert ingested["status"] == "ok"
+        encoder.interrupted = True
+        with pytest.raises(RuntimeError, match="interrupted vector build"):
+            provider.build()
+        stale = _request(store, "battery efficiency", retriever="local-fixture")
+        assert stale["retrieval"]["reason"] == "retriever_index_unavailable"
+        encoder.interrupted = False
+        changed = provider.build()
+        assert changed["computed"] == changed["removed"] == 1
+        result = _request(store, "battery efficiency", retriever="local-fixture")
+        assert refs["wrong-b"][0] not in {hit["document_id"] for hit in result["results"]}
+    finally:
+        retrievers.unregister_retriever("local-fixture")
 
 
 def test_optional_retriever_improves_bilingual_recall_and_round_trips_original_text(

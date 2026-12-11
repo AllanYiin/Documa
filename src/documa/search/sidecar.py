@@ -19,6 +19,7 @@ from typing import Any
 from documa.core.block_scope import top_branch_id
 from documa.core.ir import DocumentBlockType, DocumentIR
 from documa.pipeline.block_tree import block_text_by_id
+from documa.pipeline.document_index import document_file_version, write_document_projection
 from documa.search import hnsw
 
 
@@ -203,8 +204,11 @@ def deterministic_section_sketch(
     return " ".join(units)[:max_chars]
 
 
-def build_search_sidecar(document: DocumentIR, path: str | Path) -> dict[str, Any]:
+def build_search_sidecar(
+    document: DocumentIR, path: str | Path, *, ir_path: Path | None = None,
+) -> dict[str, Any]:
     output = Path(path)
+    source_version = document_file_version(ir_path) if ir_path is not None else None
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(f"{output.name}.{uuid.uuid4().hex}.tmp")
     if temporary.exists():
@@ -391,6 +395,8 @@ def build_search_sidecar(document: DocumentIR, path: str | Path) -> dict[str, An
                 ("ann_node_count", str(len(ann_vectors))),
             ),
         )
+        if source_version is not None:
+            write_document_projection(connection, document, source_version, source_texts)
         connection.commit()
     connection.close()
     temporary.replace(output)

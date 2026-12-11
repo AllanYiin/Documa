@@ -54,6 +54,7 @@ from documa.pipeline.page_refs import document_page_ref_kind, ensure_page_citati
 from documa.pipeline.search_metadata import DocumentSearchMetadata
 from documa.viewer import VIEWER_FORMATS, ViewerOptions, build_universal_viewer, render_viewer
 from documa.quality import BenchmarkOptions, DoctorOptions, run_doctor, run_fixture_benchmark
+from documa.pipeline.document_index import load_document_projection, searchable_fields
 from documa.search.sidecar import route_sections, section_sketches, sidecar_path, source_digest
 from documa.summarization import SummaryError, SummaryOptions, summarize_document
 from documa.storage.payloads import write_payload
@@ -100,7 +101,7 @@ def _env_cache_size(name: str, default: int) -> int:
 # are shared across tool calls, so tools may only apply idempotent in-place
 # enrichment (block tree build, page-citation map) — never destructive mutation.
 # Sized for cross-document read_ref chains; override via DOCUMA_DOCUMENT_CACHE_SIZE.
-_DOCUMENT_CACHE: OrderedDict[tuple[str, int, int], DocumentIR] = OrderedDict()
+_DOCUMENT_CACHE: OrderedDict[tuple[str, int, int, int, int, int], DocumentIR] = OrderedDict()
 _DOCUMENT_CACHE_MAX_ENTRIES = _env_cache_size("DOCUMA_DOCUMENT_CACHE_SIZE", default=16)
 
 
@@ -166,7 +167,10 @@ def load_document(
     """Load an IR document from a file path or a registry document_id."""
     resolved = _resolve_document_path(path, store_dir)
     stat = resolved.stat()
-    cache_key = (str(resolved.resolve()), stat.st_mtime_ns, stat.st_size)
+    cache_key = (
+        str(resolved.resolve()), stat.st_dev, stat.st_ino,
+        stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size,
+    )
     cached = _DOCUMENT_CACHE.get(cache_key)
     if cached is not None:
         _DOCUMENT_CACHE.move_to_end(cache_key)
@@ -807,8 +811,11 @@ def _selection_metadata(
     positions: dict[str, int],
     doc_region: str | None = None,
     count_exact_tokens: bool = False,
+    *,
+    content: str | None = None,
 ) -> dict[str, Any]:
-    content = document_block_text(document, block)
+    if content is None:
+        content = document_block_text(document, block)
     selection_text = " ".join(part for part in [block.title or "", block.text_preview or "", content[:1200]] if part)
     char_count = len(content)
     token_estimate = _count_tokens(content) if count_exact_tokens else None
@@ -847,6 +854,7 @@ def _format_search_row(
     legacy_verbosity: str | None,
     term_count: int,
     id_prefix: str,
+    content: str,
 ) -> dict[str, Any]:
     """Expose only profile-appropriate fields after ranking and pagination."""
     selection = row["selection"]
@@ -876,6 +884,7 @@ def _format_search_row(
         block_positions,
         selection["doc_region"],
         count_exact_tokens=True,
+        content=content,
     )
     neighbors = dict(selection["neighbors"])
     neighbors["prev"] = _short_block_id(neighbors.get("prev"), id_prefix)
@@ -1419,10 +1428,13 @@ def search_blocks_tool(
             )
     except SearchFilterError as exc:
         return {"status": "error", "code": exc.code, "message": str(exc)}
+    query_spec = parse_query(query, any_of)
     try:
-        target = _resolve_document_path(ir_path) if predicate is not None else ir_path
+        target = _resolve_document_path(ir_path)
         initial = target.stat() if predicate is not None else None
-        document = load_document(target)
+        candidate_index = sidecar_path(target)
+        projection = load_document_projection(target, candidate_index, query_spec.units)
+        document = projection.document if projection is not None else load_document(target)
         if initial is not None:
             latest = target.stat()
             if (
@@ -1479,7 +1491,6 @@ def search_blocks_tool(
             or structural == (effective_granularity == "section")
         )
 
-    query_spec = parse_query(query, any_of)
     raw_terms = list(query_spec.units)
     precision_terms = list(parse_query(query).units) or raw_terms
     precision_term_keys = {term.casefold() for term in precision_terms}
@@ -1488,11 +1499,10 @@ def search_blocks_tool(
     route_index_path: str | None = None
     if predicate is None and effective_granularity in {"leaf", "mixed"} and raw_terms:
         try:
-            candidate_index = sidecar_path(_resolve_document_path(ir_path))
             route_rows = route_sections(
                 candidate_index,
                 raw_terms,
-                source_generation=source_digest(document),
+                source_generation=projection.source_digest if projection is not None else source_digest(document),
                 scope_block_id=scope_block_id,
             )
             if route_rows:
@@ -1575,6 +1585,12 @@ def search_blocks_tool(
     query_terms = [term.casefold() for term in raw_terms]
     max_snippets = max(0, int(max_snippets_per_block))
     ordered_blocks, block_positions = _ordered_block_positions(document)
+    source_texts = block_text_by_id(document) if projection is None else None
+
+    def block_body(block: DocumentBlockIR) -> str:
+        if projection is not None:
+            return projection.candidate_bodies[block.id]
+        return document_block_text(document, block, text_by_id=source_texts)
 
     # Pass 1: collect per-term/per-field hit counts, block frequencies for IDF,
     # and body-length statistics; snippets are extracted here so field text is
@@ -1583,42 +1599,28 @@ def search_blocks_tool(
     term_block_frequency = [0] * len(query_terms)
     body_length_total = 0
     body_length_count = 0
-    metadata = DocumentSearchMetadata(document) if predicate is not None else None
+    metadata = DocumentSearchMetadata(document) if predicate is not None and projection is None else None
     for block in document.document_blocks:
         if not eligible(block) or (
-            predicate is not None and not predicate.matches(metadata.block(block))
+            predicate is not None and not predicate.matches(
+                projection.filters[block.id] if projection is not None else metadata.block(block)
+            )
         ):
             continue
-        body: str | None = None
-        field_values = {
-            "title": block.title or "",
-            "preview": block.text_preview or "",
-            "type": block.type.value,
-            "search_terms": " ".join(
-                str(item) for item in block.metadata.get("search_terms", [])
-            ),
-            "keywords": " ".join(
-                str(item) for item in block.metadata.get("keyword_terms", [])
-            ),
-            "new_words": " ".join(
-                str(item.get("term"))
-                for item in block.metadata.get("new_word_terms", [])
-            ),
-        }
-        field_texts = []
-        for field_name in selected_fields:
-            if field_name == "body":
-                if body is None:
-                    body = document_block_text(document, block)
-                field_text = body
-            else:
-                field_text = field_values.get(field_name, "")
-            if field_text:
-                field_texts.append((field_name, field_text))
-        body_length = len(body) if body is not None else 0
-        if body is not None:
+        if search_body:
+            body_length = projection.body_lengths[block.id] if projection is not None else len(block_body(block))
             body_length_total += body_length
             body_length_count += 1
+        else:
+            body_length = 0
+        if projection is not None and block.id not in projection.candidate_bodies:
+            continue
+        field_values = searchable_fields(block)
+        if search_body:
+            field_values["body"] = block_body(block)
+        field_texts = [
+            (field, field_values[field]) for field in selected_fields if field_values.get(field)
+        ]
         matched: list[str] = []
         matches: dict[str, list[str]] = {}
         snippets: list[dict[str, str]] = []
@@ -1721,15 +1723,16 @@ def search_blocks_tool(
         score *= search_ranking.doc_region_multiplier(doc_region)
         if score <= 0:
             continue
+        body = block_body(block)
         selection = _selection_metadata(
-            block, document, by_id, ordered_blocks, block_positions, doc_region
+            block, document, by_id, ordered_blocks, block_positions, doc_region, content=body
         )
         ranking_text = " ".join(
             part
             for part in [
                 block.title or "",
                 block.text_preview or "",
-                document_block_text(document, block),
+                body,
             ]
             if part
         )
@@ -1744,7 +1747,7 @@ def search_blocks_tool(
             * (0.75 + 0.25 * intent_fit)
         )
         evidence_tokens = (
-            evidence_counter.count(document_block_text(document, block))
+            evidence_counter.count(body)
             if max_evidence_tokens is not None
             else max(1, len(ranking_text) // 4)
         )
@@ -1769,7 +1772,8 @@ def search_blocks_tool(
                 "intent_fit": round(intent_fit, 4),
                 "numeric_values": _NUMBER_PATTERN.findall(ranking_text),
                 "branch_id": top_branch_id(block.id, by_id),
-                "simhash": retrieval_policy.stable_simhash(ranking_text),
+                "simhash": projection.candidate_fingerprints[block.id]
+                if projection is not None else retrieval_policy.stable_simhash(ranking_text),
                 "evidence_tokens": evidence_tokens,
                 "order_index": block.order_index,
                 "content_hash": block.content_hash,
@@ -1832,15 +1836,16 @@ def search_blocks_tool(
         if content_hash:
             seen_hashes.add(content_hash)
     total_matches = len(filtered_results)
+    offset = max(0, int(offset))
     if adaptive_top_k or max_evidence_tokens is not None:
         results = retrieval_policy.mmr_select(
             filtered_results,
-            limit=len(filtered_results),
+            # One extra selected row is enough to determine has_more.
+            limit=offset + limit + 1 if limit >= 0 else len(filtered_results),
             max_evidence_tokens=max_evidence_tokens,
         )
     else:
         results = filtered_results
-    offset = max(0, int(offset))
     internal_page = results[offset : offset + limit]
     page = [
         _format_search_row(
@@ -1855,6 +1860,7 @@ def search_blocks_tool(
             block_positions=block_positions,
             term_count=len(precision_terms),
             id_prefix=id_prefix,
+            content=block_body(by_id[row["block_id"]]),
         )
         for row in internal_page
     ]
