@@ -64,7 +64,7 @@ pub use limits::ParseLimits;
 pub use object::{ObjectId, PdfDictionary, PdfName, PdfObject, PdfStream, PdfString};
 pub use ocr::{
     DirectOcrAnalysis, DirectOcrCandidate, DirectOcrOptions, DirectOcrPage, DirectOcrPageProducer,
-    DirectOcrReason, OcrImageQuad, OcrLayoutBlock, OcrPixelBlock,
+    DirectOcrReason, OcrImageQuad, OcrImageScope, OcrLayoutBlock, OcrPixelBlock,
 };
 pub use page::PdfPage;
 pub use parser::{IndirectObject, parse_object, parse_object_with_limits};
