@@ -2,14 +2,28 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-07T03:14+08:00
+最後更新：2026-12-11T21:10+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
 
+依單檔 Collection 開發計畫完成 Stage 0–7，以及原目錄唯讀匯入、逐區塊回讀、增量寫入及可攜快照。
+
+依 docs/spec/index-retrieval/codex-development-plan.md 完成 Stage 0–6，改善單文件與 Collection 索引，驗證本機多語檢索與規模取捨。
+
 依 PCB 研究回放改進 Documa 的集合詞組查詢、引文定位和多題批次。Windows ARM64 候選工作沿用原授權範圍。
 
+依本輪授權把 PCB 研究集合切換到正式單檔索引。
+
 ### 目前進度
+
+已依開發順序建立 a170a38（圖譜和精簡取證）、67bc854（文件與集合索引優化及本機 E5）、c50e7e8（SQLite 單檔集合）。
+
+單檔功能已本機驗收。40 份 PCB 的工作檔與快照位於 build/collection-store，逐份 IR 往返相符，快照可在 Windows 和 Linux 查詢。PCB 正式查詢入口已切換到 E:/PCB_Studio/research/papers/documa/papers.documa.sqlite3，原目錄 v4 索引保留供回退。正式單檔與驗證快照均未納入原始 PDF。
+
+索引改進已本機驗收。Collection 候選與正文分離，頁碼及語言查找綁定世代。單文件 sidecar 可先取三字元候選，維持原文回讀。本機 E5 可由使用者選用。已更新使用文件與量測回條。
+
+依 `docs/spec/graph-token-economy/codex-development-plan.md` 完成本輪 Stage 0–7。選用功能含 Collection 批次取證、主題導航、CodeGraph 地圖與短取證、TypeScript SCIP 匯入。Windows 原生覆疊 783 項及 WSL 可攜測試 100 項通過，隔離用量與延遲配對通過。四宿主 Collection 技能、三宿主 CodeGraph 技能與三份本機 ZIP 已同步。實際模型綜合仍處於試點，需具備宿主硬上限與請求用量回條後再量測。證據與重現方式見 `docs/spec/graph-token-economy/implementation-evidence.md`。
 
 Documa 工作樹已加入 P0 詞組查詢與引文片段查核，以及 P1 帶題號的批次查詢。Python、MCP、CLI、文件及四宿主技能同步。
 
@@ -21,10 +35,24 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 
 ### 下一步
 
+正式 PCB 查詢已切換，後續以研究 README 列出的 Documa 原始碼入口及 store_path 使用單檔。
+
+本輪索引開發及驗收已交付。實際服務需要更大規模時，再進行寬篩選與高併發的後端對照。
+
 取得執行更新後 workflow 的授權後，在 Windows ARM64 runner 逐版取得已安裝 wheel smoke、pip check、doctor 和回條，再依放行結果決定 GitHub Release 資產。
 
 ### DECISIONS
 
+- 正式單檔發布前逐份比對 IR，發布後再次以正式路徑跑查詢及引用回放。舊目錄索引保留回退用途。
+- 單檔 SQLite 快照保存權威 IR 片段及衍生索引。工作檔採 DELETE journal，搬移使用驗證過的 snapshot-collection，副本首次寫入切換集合識別。
+- 同文件 ID 的舊目錄匯入以專屬鎖序列化，避免 Windows 兩程序替換同一 IR；不同文件仍可並行。
+- 單檔格式沿用 SQLite，容器版本獨立於目錄索引 v4／v5。集合目錄、IR 片段、FTS5 及選用向量同庫保存，原件可顯式入庫。
+- 保留完整 IR 往返，搜尋與回讀按區塊解碼。舊目錄匯入隔離檔，逐項核對後才發布新檔。
+- 用 SQLite backup 建立一致的單檔快照，保留舊目錄及其原有引用流程。
+- Collection 保留 v5 相容讀取。頁碼／語言查找表的發布世代相符才啟用，精確分組計數與結果分頁維持契約。
+- 單文件以持久化搜尋投影取得候選。版本不合或短詞路徑走 IR 搜尋，引用以原文 IR 為準。
+- 本機 E5 以顯式建置與選用啟動。向量搜尋先套集合範圍和條件，候選世代由 Documa 核對後再 RRF 融合。
+- 100k 向量的 Faiss HNSW 對照未達近鄰召回門檻，保留本機精確搜尋。
 - 以 query_groups 表示組內 OR、組間 AND，沿用 FTS5 並在同一查詢快照從索引欄位取得實際命中。
 - 引文查核保留 IR 原文字元位置和抽取表格座標。公式只擷取到編號時回傳 incomplete，保留頁碼可供回看。
 - Windows ARM64 新增 CPython 3.10–3.12，沿用既有 Linux 發行 ABI 範圍與 Documa 0.9.0 套件宣告。
@@ -34,14 +62,38 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 
 ### LANDMINES
 
+- 本機 PATH 上現有 documa.exe 尚未支援 store-path。研究 README 採已驗證的 Documa 原始碼入口。
+- 驗證快照約 681 MiB，包含 IR 和可攜資產，原始 PDF 未包入。若需搬移後核對原件，匯入時須顯式指定來源根目錄。
+- 效能是本機同一長文件的固定候選重播，並以另外 60 題實際 E5 回放查核語意功能。
+- 三筆功能已提交到本機 main。origin/main 的本機追蹤參照為 fb770e4，本輪僅建立本機提交。
+- 100k 向量的 90% 條件通過率暖機候選 p95 為 66.00 ms，四併發 121.24 ms。使用的是合成向量規模資料，Qdrant 尚未對跑。
+- 60 題實際模型試點是人工建立的雙語合成資料。模型冷啟與大型真實語料的效果需分別評估。
 - 批次在所有查詢完成後回傳。PCB 配對重播中整批較快，首筆證據較慢。重播衡量工具層證據取得。
 - 目前主機為 Windows x64。Windows ARM64 的實際匯入、CLI、MCP 與 parser smoke 仍待原生環境執行。
-- 本機 HEAD 8e846be 與 origin/main 139a09f 分岔。候選 workflow 已包含遠端既有的 Linux 回條保存與 Windows 二進位 checksum 相容修正。
 - 依來源安裝可能需要 Rust／MSVC。OpenClaw 在上輪因 WSL 無法建立新程序而保留現有 Gateway，RAGCourse 只找到內嵌 0.8.0 的成品。
 
 ### 證據索引
 
+- E:/PCB_Studio/research/papers/documa/papers.documa.sqlite3
+- E:/PCB_Studio/research/papers/README.md
+- build/collection-store/research-papers-publication.json
+- build/collection-store/research-papers-published-replay.json
+- docs/documa/collection-store.md
+- docs/spec/collection-store/implementation-evidence.md
+- build/collection-store/final-pcb-snapshot.documa.sqlite3
+- build/collection-store/stage-6-snapshot-integrity.json
+- build/collection-store/stage-7-guide-smoke.json
+- docs/spec/collection-store/technical-spec.md
+- docs/spec/collection-store/nontechnical-spec.md
+- docs/spec/collection-store/codex-development-plan.md
+- E:/PCB_Studio/research/papers/documa/collection_index.sqlite3
+- build/index-retrieval/pcb-store/collection_index.sqlite3
+- docs/spec/graph-token-economy/implementation-evidence.md
+- docs/spec/index-retrieval/implementation-evidence.md
 - docs/documa/collection-retrievers.md
+- docs/documa/metadata-and-filtering.md
+- build/index-retrieval/stage-5-scale-query-paired.json
+- build/index-retrieval/stage-6-doc-command-smoke.json
 - build/pcb-query-replay/structured-paired.json
 - tests/test_citation_fragments.py
 - tests/test_collection_index.py
@@ -58,7 +110,18 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 
 ### VALIDATION
 
-- Windows x64 完整 Python 回歸 — PASS：工作樹 Python 原始碼搭配現有 Rust PDF／Office／Lingxi 原生模組，pytest 885 通過、7 略過。
+- 分主題提交回歸 — PASS：從 a170a38 與 67bc854 各自匯出來源重跑，分別 61 與 64 項通過。最終功能版 c50e7e8 的文件、插件及 git diff --check 通過。
+- 正式 PCB 研究集合切換 — PASS：40 份 IR 往返、22,494 區塊及發布前後引文回放通過；正式路徑已核對 PEEC、escape routing 與第 6 頁短引文。
+- 單檔 Collection 跨平台回歸 — PASS：Windows 799 項、Linux WSL 149 項，同檔跨平台搜尋與 MCP、function calling 實跑通過。
+- PCB 單檔完整性和相容 — PASS：40 份 IR 全部重組核對，40 份章節路由保留，批次引文回放兩路通過。
+- 單檔 I/O 與效能 — PASS：暖機混合首筆取證 p95 1,159.38→183.46 ms，解碼量減少約 90.4%；一般詞彙候選 p95 4.61→4.89 ms。
+- 單檔 Collection 規格 — PASS：文件一致性、白話禁語、連結、SVG、C0–C5 對照與 8 個 Codex 階段結構檢查通過。
+- PCB 研究與隔離索引 — PASS：唯讀驗證正式研究資料為 v4，40 份文件及 40 份舊 sidecar，總 IR 482.1 MiB；隔離資料為 v5。
+- 索引改進跨平台回歸 — PASS：Windows 786 項、WSL 136 項，另有 CLI、MCP stdio、function calling 與本機 E5 實作 smoke。
+- 索引效能與證據回放 — PASS：Collection 寬頁碼查詢 p95 85.39→14.01 ms，帶頁碼單文件 234.60→38.00 ms。100k 詞彙規模同程序配對三輪結果一致。
+- 本機多語語意與規模決策 — PASS：60 題 Evidence Recall@10 20.0%→91.7%，最終配對首筆證據 p95 11.90→39.18 ms。Faiss 對照完成，依召回門檻決定不採用。
+- 交付文件與套件 metadata — PASS：文件一致性、使用命令 smoke、Ruff、git diff --check 及 vectors extra 隔離 metadata 驗證通過。
+- 先前 Windows x64 回歸紀錄 — PASS：工作樹 Python 原始碼搭配現有 Rust PDF／Office／Lingxi 原生模組，pytest 885 通過、7 略過。
 - PCB MCP 配對回放 — PASS：40 篇、原有 11 題與新 3 題；三次暖機後配對，兩路各取得 8 筆通過的短引文。33→1 次搜尋、9→8 次回讀，整批中位 131.48→55.37 ms，首筆 10.25→31.64 ms。
 - PCB 表格與公式 — PASS：PCB-Bench 第 37 頁參考答案第 3 列與模型預測第 5 列第 2 欄均標記欄位污染。直流壓降研究第 2 頁式 (4) 標記 incomplete。
 - 文件、插件與靜態檢查 — PASS：verify_current_documentation.py、validate_agent_plugins.py、Ruff、git diff --check 均通過。
@@ -612,3 +675,46 @@ Linux 最終三版本各 758 PASS；核心分支 93.15%，CI 啟用強制驗證�
 <!-- devnote-review:a03f1b0cddc8a5300d59628a -->
 
 完成組內 OR／組間 AND、命中欄位、原文偏移、表格座標和公式抽取狀態，並加入帶題號的批次查詢與共用讀取引用。40 篇 PCB 索引的 14 題配對回放，整批中位耗時由 131.48 降至 55.37 ms，首筆證據由 10.25 增至 31.64 ms。新版公式在 PCB 式 (4) 只確認標號及頁碼。
+
+## [2026-12-11] 圖譜用量基線與 Collection 批次取證
+
+完成 Stage 0 固定題庫與 Stage 1 選用 compact 模式。CodeGraph 隔離基線 12 題有 10 題同時命中前三和證據。PCB 14 題配對重播工具用量 11,027→8,290 tokens，兩路均有 8 筆引文通過。50 項 Collection 與工具介面回歸通過。Stage 2 依 `docs/spec/graph-token-economy/codex-development-plan.md` 推進。實測與 TypeScript SCIP 測試索引見 `docs/spec/graph-token-economy/implementation-evidence.md`。
+
+Stage 2 通過。符號地圖與短取證保留範圍、原文、續讀及 Git 版本。12 題工具用量中位 1,864.5→1,443.5 tokens，11 題同時命中前三和證據。CodeGraph 與工具回歸 50 通過，MCP 實呼叫通過。下一階段為本機文件主題導航。
+
+Stage 3 與 Stage 4 通過。主題路由在 6 題離線測例改善第二來源覆蓋，51 項回歸通過。真實 `scip-typescript/0.5.2` 索引已驗證 commit、原文 blob、Unicode 欄位、匯出、引用和過期工作樹回退，50 項 CodeGraph 回歸通過。全局綜合屬選用試點，需宿主原生串流、硬上限和實際請求用量才可評估啟用。
+
+
+## [2026-12-11T17:14+08:00] 文件索引與本機多語檢索 Stage 0–6
+
+<!-- devnote-review:d5242f61628eafadd0993f6b -->
+
+完成單文件 sidecar 區塊檢索、Collection Top-K 和精確分組加速、本機 E5 混合試點。Windows 786、WSL 136 項通過。依 100k 向量規模與召回對照保留精確搜尋。重跑方法與限制見 docs/spec/index-retrieval/implementation-evidence.md。
+
+
+## [2026-12-11T18:34+08:00] 單檔 Collection 規格與 PCB 索引現況
+
+<!-- devnote-review:21bdf557778c9143f39d24d4 -->
+
+新增單檔 Collection 規格與 Codex 計畫，採 SQLite 容器、按區塊反序列化及可搬移快照。唯讀確認 PCB 研究原集合仍使用 v4 與舊 sidecar，v5 增強索引在隔離副本。規格文件檢查通過，實作與正式遷移待後續階段。待審閱的圖譜開發擷取已與既有交接和驗證回條對核，無需重複記載。
+
+
+## [2026-12-11T19:33+08:00] 單檔 Collection 實作與可攜快照 Stage 0–7
+
+<!-- devnote-review:ef76e18ed7410b76e1c3ffc3 -->
+
+完成 SQLite 單檔匯入與往返、查詢與入選後取證、增量寫入、選用 E5、備份與跨平台回歸。產出 40 份 PCB 的隔離快照。全套 Windows 799 項、Linux 149 項通過。正式研究集合維持 v4，重現與切換說明見 docs/documa/collection-store.md。
+
+
+## [2026-12-11T20:56+08:00] PCB 研究集合正式切換至單檔索引
+
+<!-- devnote-review:b829cc4945d6556bb1bedc63 -->
+
+由研究目錄現況重新建立正式單檔，核對 40 份 IR、22,494 個區塊及正式路徑的查詢和引文。研究 README 改用已實測的 Documa 原始碼入口。原 v4 索引及原始 PDF 留在既有路徑。
+
+
+## [2026-12-11T21:10+08:00] 圖譜、索引與單檔 Collection 分主題提交
+
+<!-- devnote-review:cb43546400937d6e0da61bb9 -->
+
+依序建立三筆功能提交，分別包含圖譜與精簡取證、檢索效能與本機 E5，以及單檔 Collection；共用檔案依已留存的階段原始碼拆分。兩個 PCB 開發擷取與既有驗證和切換紀錄相符，內容併入既有交接。
