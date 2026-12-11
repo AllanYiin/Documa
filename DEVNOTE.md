@@ -2,7 +2,7 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-11T21:10+08:00
+最後更新：2026-12-12T01:43+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
@@ -32,6 +32,8 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 本機從官方 sdist（SHA-256 b7213049cca3ae6b5e706b3d520489456b62e18922b94549e4caad49e20c1e67）交叉建出三個 win_arm64 wheel，涵蓋 CPython 3.10／3.11／3.12，位於 dist/windows-arm64。已比對原生 PE、wheel metadata、Python/Rust 來源、模型與雜湊。離線 wheelhouse 內含缺少的原生與純 Python 相依。候選工作流程新增 windows-11-arm 的三種 Python ABI，整合 wheel 矩陣、回條與 bundle 路徑。
 
 交接 checkpoint 記錄上輪 Windows CLI、Codex、Claude Code、Hermes、HarnessDiff 與 SkillNow 的 0.9.0 更新。另有已驗證的本機 cp313-win_amd64 wheel。上輪依使用者指示停在 OpenClaw 與 RAGCourse 待處理狀態。
+
+三筆功能與交接提交已於 2026-12-11 推送至 codex/documa-index-retrieval，當次推送的末端為 a7eabb4。
 
 ### 下一步
 
@@ -65,7 +67,7 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 - 本機 PATH 上現有 documa.exe 尚未支援 store-path。研究 README 採已驗證的 Documa 原始碼入口。
 - 驗證快照約 681 MiB，包含 IR 和可攜資產，原始 PDF 未包入。若需搬移後核對原件，匯入時須顯式指定來源根目錄。
 - 效能是本機同一長文件的固定候選重播，並以另外 60 題實際 E5 回放查核語意功能。
-- 三筆功能已提交到本機 main。origin/main 的本機追蹤參照為 fb770e4，本輪僅建立本機提交。
+- 本機 origin/main 追蹤參照為 fb770e4。功能與交接提交的推送紀錄位於 origin/codex/documa-index-retrieval。
 - 100k 向量的 90% 條件通過率暖機候選 p95 為 66.00 ms，四併發 121.24 ms。使用的是合成向量規模資料，Qdrant 尚未對跑。
 - 60 題實際模型試點是人工建立的雙語合成資料。模型冷啟與大型真實語料的效果需分別評估。
 - 批次在所有查詢完成後回傳。PCB 配對重播中整批較快，首筆證據較慢。重播衡量工具層證據取得。
@@ -107,6 +109,7 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 - docs/documa/install-0.9.0.md
 - build/documa-local-refresh/release-smoke-cp313.json
 - docs/spec/reliability-p0-p2/implementation-evidence.md
+- git reflog show refs/remotes/origin/codex/documa-index-retrieval
 
 ### VALIDATION
 
@@ -131,6 +134,7 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 - 既有發行檔與回歸 — PASS：既有七個 wheel 封包驗證通過，14 個 release/documentation pytest、actionlint、文件一致性檢查通過。
 - Windows ARM64 原生安裝 — NOT_RUN：Windows x64 主機只能做交叉建置與靜態檢查。
 - 上輪 x64 CPython 3.13 wheel — PASS：build/documa-local-refresh/release-smoke-cp313.json；3.13.12 AMD64，search_read_cite PASS。
+- 主題分支推送紀錄 — PASS：本機追蹤參照及 reflog 指向 a7eabb4，記錄 2026-12-11 22:38 +08:00 推送更新。
 
 # 📜 HISTORY
 
@@ -718,3 +722,10 @@ Stage 3 與 Stage 4 通過。主題路由在 6 題離線測例改善第二來源
 <!-- devnote-review:cb43546400937d6e0da61bb9 -->
 
 依序建立三筆功能提交，分別包含圖譜與精簡取證、檢索效能與本機 E5，以及單檔 Collection；共用檔案依已留存的階段原始碼拆分。兩個 PCB 開發擷取與既有驗證和切換紀錄相符，內容併入既有交接。
+
+
+## [2026-12-12T01:43+08:00] 核對索引主題分支推送
+
+<!-- devnote-review:7d7a9f52da4113135690a8ad -->
+
+本機 Git reflog 證實 2026-12-11 將包含圖譜、E5 檢索、單檔 Collection 與交接的四筆提交推送至 codex/documa-index-retrieval，末端為 a7eabb4。此次核對以本機紀錄確認當次推送。
