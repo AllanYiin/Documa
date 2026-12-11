@@ -136,9 +136,13 @@ fn quantized_pos_matches_lxa2_on_representative_texts() {
     } else {
         dir.join("hmm_pos.bin")
     };
-    let Ok(pos_bytes) = std::fs::read(pos_path) else {
+    let Ok(pos_bytes) = std::fs::read(&pos_path) else {
         return;
     };
+    if pos_path.ends_with("hmm_pos.bin") && pos_bytes.starts_with(b"LXA3") {
+        eprintln!("量化對照需備妥 LXA2 參考模型 assets/hmm_pos.lxa2.bin");
+        return;
+    }
     let original_pos = lingxi_core::model::decode_pos_asset(&pos_bytes).unwrap();
     let quantized_bytes = lingxi_core::model::encode_quantized_pos_asset(&original_pos);
     assert!(
