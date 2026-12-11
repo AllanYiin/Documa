@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+from hashlib import sha256 as content_sha256
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +146,7 @@ def _bbox(value: Any, *, visual: bool) -> tuple[float, float, float, float] | No
         raise _layout_error(
             "block.bbox contains a non-numeric coordinate.", value=value
         ) from exc
-    if x1 < x0 or y1 < y0:
+    if not all(isfinite(item) for item in (x0, y0, x1, y1)) or x1 < x0 or y1 < y0:
         raise _layout_error("block.bbox has inverted coordinates.", value=value)
     return (x0, y0, x1, y1)
 
@@ -164,7 +166,8 @@ def _block(value: Any, page_number: int, *, visual: bool) -> BlockIR:
     block = _mapping(value, "block")
     text = str(block.get("text") or "")
     metadata = dict(block.get("metadata") or {})
-    metadata["citation_geometry"] = "visual" if visual else "structural"
+    bbox = _bbox(block.get("bbox"), visual=visual and metadata.get("visual") is not False)
+    metadata["citation_geometry"] = "visual" if bbox is not None else "structural"
     metadata["office_layout_kind"] = str(block.get("kind") or "unknown")
     source_refs = [
         str(item)
@@ -175,7 +178,7 @@ def _block(value: Any, page_number: int, *, visual: bool) -> BlockIR:
         type=_block_type(block.get("kind")),
         page_number=page_number,
         text=TextContent(text) if text else None,
-        bbox=_bbox(block.get("bbox"), visual=visual),
+        bbox=bbox,
         spans=[
             _span(item) for item in _sequence(block.get("spans", []), "block.spans")
         ],
@@ -242,26 +245,44 @@ def _page(value: Any, coordinate_space: str) -> tuple[PageIR, list[TableIR]]:
 def _asset(
     value: Any,
     document: DocumentIR,
-    store: AssetStore | None,
+    asset_dir: Path | None,
+    *,
+    metadata_only: bool,
 ) -> None:
     asset = _mapping(value, "asset")
-    try:
-        data = base64.b64decode(str(asset.get("data_base64") or ""), validate=True)
-    except (ValueError, TypeError) as exc:
-        raise _layout_error(
-            "asset.data_base64 is invalid.", asset_id=asset.get("id")
-        ) from exc
     sha256 = str(asset.get("sha256") or "")
-    file_name = safe_asset_name(
-        str(asset.get("file_name") or asset.get("id") or "asset")
-    )
-    asset_ref = None
-    if store is not None:
-        asset_ref = store.write_bytes(
-            Path("office") / f"{sha256[:16]}_{file_name}", data
-        )
-
     metadata = dict(asset.get("metadata") or {})
+    asset_ref = None
+    if metadata_only or metadata.get("data_omitted") is True:
+        metadata["data_omitted"] = True
+    else:
+        try:
+            data = base64.b64decode(str(asset.get("data_base64") or ""), validate=True)
+        except (ValueError, TypeError) as exc:
+            raise _layout_error(
+                "asset.data_base64 is invalid.", asset_id=asset.get("id"), phase="verify"
+            ) from exc
+        if not data or content_sha256(data).hexdigest() != sha256:
+            raise _layout_error(
+                "Asset content does not match its SHA-256.",
+                asset_id=asset.get("id"),
+                phase="verify",
+            )
+        if asset_dir is not None:
+            file_name = safe_asset_name(
+                str(asset.get("file_name") or asset.get("id") or "asset")
+            )
+            try:
+                asset_ref = AssetStore(asset_dir).write_content_addressed_bytes(
+                    Path("office") / f"{sha256[:16]}_{file_name}", data
+                )
+            except (OSError, ValueError) as exc:
+                raise _layout_error(
+                    "Unable to publish Office asset.",
+                    asset_id=asset.get("id"),
+                    phase="publish",
+                    error=str(exc),
+                ) from exc
     metadata.update(
         {
             "id": str(asset.get("id") or ""),
@@ -273,26 +294,67 @@ def _asset(
         }
     )
     document.metadata.setdefault("office_assets", []).append(metadata)
-    if asset_ref and document.pages:
-        document.pages[0].images.append(
-            ImageIR(
-                id=str(
-                    asset.get("id")
-                    or f"office_asset_{len(document.pages[0].images) + 1}"
-                ),
-                page_number=document.pages[0].page_number,
-                bbox=None,
-                asset_ref=asset_ref,
-                caption=str(asset.get("alt_text")) if asset.get("alt_text") else None,
-                confidence=Confidence.HIGH,
-                metadata={
-                    "mime_type": metadata["mime_type"],
-                    "sha256": sha256,
-                    "source_ref": metadata["source_ref"],
-                    "citation_geometry": "structural",
-                },
-            )
+
+
+def _image_at(
+    page: PageIR,
+    asset: dict[str, Any],
+    occurrence: str,
+    *,
+    alt_text: Any,
+    placement: dict[str, Any],
+    bbox: tuple[float, float, float, float] | None = None,
+    confidence: Confidence = Confidence.HIGH,
+) -> None:
+    if not asset["asset_ref"]:
+        return
+    page.images.append(
+        ImageIR(
+            id=f"{occurrence}_{asset['id']}",
+            page_number=page.page_number,
+            bbox=bbox,
+            asset_ref=asset["asset_ref"],
+            caption=str(alt_text) if alt_text else None,
+            confidence=confidence,
+            metadata={
+                **placement,
+                "office_asset_id": asset["id"],
+                "mime_type": asset["mime_type"],
+                "sha256": asset["sha256"],
+                "source_ref": asset["source_ref"],
+                "citation_geometry": "visual" if bbox is not None else "structural",
+            },
         )
+    )
+
+
+def _attach_images(document: DocumentIR) -> None:
+    assets = {asset["id"]: asset for asset in document.metadata.get("office_assets", [])}
+    for page in document.pages:
+        for block in page.blocks:
+            placements = {
+                image["asset_id"]: image
+                for image in block.metadata.get("images", [])
+                if "asset_id" in image
+            }
+            for asset_id in dict.fromkeys(block.metadata.get("asset_ids", [])):
+                asset = assets.get(asset_id)
+                if asset is not None:
+                    image = placements.get(asset_id, {})
+                    _image_at(
+                        page, asset, block.id,
+                        alt_text=image.get("alt_text", block.metadata.get("alt_text")),
+                        placement={**image, "source_block_id": block.id, "source_refs": block.source_refs},
+                        bbox=block.bbox,
+                        confidence=block.confidence,
+                    )
+        for index, anchor in enumerate(page.metadata.get("images", []), 1):
+            asset = assets.get(anchor.get("asset_id"))
+            if asset is not None:
+                _image_at(
+                    page, asset, f"{page.id}_image_{index}",
+                    alt_text=anchor.get("alt_text"), placement={"anchor": anchor},
+                )
 
 
 class RustOfficeAdapter(ParserAdapter):
@@ -326,7 +388,6 @@ class RustOfficeAdapter(ParserAdapter):
         document: DocumentIR | None = None
         coordinate_space = ""
         terminal_seen = False
-        store = AssetStore(options.asset_dir) if options.asset_dir else None
         try:
             for raw_event in stream:
                 event = _mapping(raw_event, "event")
@@ -369,7 +430,10 @@ class RustOfficeAdapter(ParserAdapter):
                 elif event_type == "asset":
                     if document is None:
                         raise _layout_error("asset was emitted before document_start.")
-                    _asset(event.get("asset"), document, store)
+                    _asset(
+                        event.get("asset"), document, options.asset_dir,
+                        metadata_only=rust_options.get("asset_mode") == "metadata",
+                    )
                 elif event_type == "document_end":
                     terminal_seen = event.get("status") == "ok"
                 else:
@@ -389,6 +453,7 @@ class RustOfficeAdapter(ParserAdapter):
             raise _layout_error(
                 "The Office Layout stream ended without a successful terminal event."
             )
+        _attach_images(document)
         document.metadata.setdefault(
             "office_provider",
             {"requested": "rust", "actual": "rust", "fallback": False},
