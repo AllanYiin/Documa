@@ -28,8 +28,8 @@ PDF content order、作者 tagged logical order、幾何 inferred order 與排�
 | 字序代理 | character-bigram F1 不低於 0.99，且不得用刪除／重複文字投機提高 |
 | Human order | 人工 gold pairwise precedence ≥0.95；tagged-order proxy ≥0.95 且 source/tagged/inferred/main-flow 不混用 |
 | Artifact | 人工 gold 的 header/footer/page-number main-flow false-positive rate ≤1% |
-| Table | 私有人工標註 TEDS-S ≥0.90；合成 exact fixtures 維持 1.0 |
-| Image/Figure | 人工標註 occurrence precision/recall 與 caption-link F1 各 ≥0.95 |
+| Table | 公開標註與同頁原生 PDF 的 TEDS-S ≥0.90；合成 exact fixtures 維持 1.0 |
+| Image/Figure | 同頁公開標註的視覺圖像 occurrence precision/recall 與 caption-link F1 各 ≥0.95；原生 PDF occurrence、Form 與 Artifact 維持 exact fixtures |
 | Silent loss | 0；所有 extraction warning 有 stable code 與 page context |
 | Determinism | 每 provider/document/options 三次 canonical hash 100% 一致 |
 | Memory | 完整 adapter RSS ≤1.2x PyMuPDF；不得以關閉必要 evidence 換分數 |

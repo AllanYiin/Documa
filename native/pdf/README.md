@@ -37,14 +37,10 @@ shadow adapter、page-local semantics、真正 lazy 的 `native_events_v2`、ter
 stream，以及 Documa `compact_trace_v1` metadata。三次正式量測的完整 adapter RSS 已降至
 PyMuPDF 的 1.056367x，通過 1.2x memory gate；Rust Documa 為 34.704637 pages/s，約快
 5.807007x。Stage 7.2 已拆開 raw parser 與 Documa table rewriting，raw
-character/bigram F1 為 0.998954/0.996075，文字完整性 gate 已通過；舊有 adapter
-character F1 0.960813 不再當作 parser text truth。預設 provider 仍未切換，因為私有
-human-order 雙人 gold 尚未完成、tagged-order proxy 0.940546 僅屬診斷證據，且私有
-table/image gold 尚未滿足 Go/No-Go 條件。Stage 7.3 的 validator/scorer、公開 gold 與
-7 文件／28 頁私人審閱包及本機 annotation workbench 均已完成；工作台提供鎖定的
-Reviewer A／B 獨立的 block-brush 標註、區塊先後關係、頁首頁尾／頁碼分類、manifest
-匯入合併與 coded adjudication；舊版逐節點點選工作台僅保留作歷史證據。Stage 7.3D
-timed-pilot 工具也已完成，但真人雙人審閱、裁決與計時試跑仍未完成；Stage 7.4 禁止開始。
+character/bigram F1 為 0.998954/0.996075，文字完整性 gate 已通過。Stage 7.4
+已獲開發核准，沿用既有單人試評並使用 Chunkr 選多欄回歸案例。Stage 7.5
+使用 OmniDocBench 的表格、圖像區域與圖說關聯標註，並以既有精確 fixtures
+驗證原生 PDF 物件語意。評分與放行條件見 [Stage 12 公開驗收資料](docs/specs/stage-12/public-gold.md)。
 
 ## Prerequisites／Requirements／前置條件
 
