@@ -96,7 +96,7 @@ where = ["src"]
 "documa._vendor.lingxi" = ["assets/*.bin"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "native/office"]
+pythonpath = ["src", "native/office", "native/lingxi"]
 markers = [
   "ocr: tests that need the documa[all] extra (RapidOCR); skipped when it is not installed",
 ]
