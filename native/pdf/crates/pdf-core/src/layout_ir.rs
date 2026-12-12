@@ -1791,6 +1791,35 @@ fn project_glyph(
     marked_content: &GlyphMarkedContent,
     geometry: &GlyphLayoutGeometry,
 ) -> PdfResult<LayoutGlyph> {
+    let (baseline, advance, quad) = project_glyph_geometry(page, glyph, geometry)?;
+    Ok(LayoutGlyph {
+        source_ordinal: glyph.source_ordinal,
+        text: glyph.unicode.clone(),
+        text_origin: glyph.text_origin,
+        mcid: glyph.mcid,
+        tag: marked_content.tag.clone(),
+        alt_text: marked_content.alt_text.clone(),
+        actual_text: marked_content.actual_text.clone(),
+        artifact: marked_content.artifact,
+        font_resource: glyph.font_resource.clone(),
+        font_size: glyph.font_size,
+        writing_mode: glyph.writing_mode,
+        rotation: glyph.rotation_bucket,
+        origin: baseline.start,
+        advance,
+        baseline,
+        bbox: quad.bounding_box()?,
+        quad,
+        confidence: TEXT_GEOMETRY_CONFIDENCE,
+        rule_id: GLYPH_RULE_ID.to_owned(),
+    })
+}
+
+pub(crate) fn project_glyph_geometry(
+    page: &PdfPage,
+    glyph: &PositionedGlyph,
+    geometry: &GlyphLayoutGeometry,
+) -> PdfResult<(LayoutSegment, LayoutVector, Quad)> {
     let pdf_origin = Point::try_new(glyph.origin[0], glyph.origin[1])?;
     let pdf_end = Point::try_new(
         glyph.origin[0] + glyph.advance[0],
@@ -1838,30 +1867,14 @@ fn project_glyph(
     } else {
         text_quad(origin, quad_end, baseline_vector, extent)?
     };
-    Ok(LayoutGlyph {
-        source_ordinal: glyph.source_ordinal,
-        text: glyph.unicode.clone(),
-        text_origin: glyph.text_origin,
-        mcid: glyph.mcid,
-        tag: marked_content.tag.clone(),
-        alt_text: marked_content.alt_text.clone(),
-        actual_text: marked_content.actual_text.clone(),
-        artifact: marked_content.artifact,
-        font_resource: glyph.font_resource.clone(),
-        font_size: glyph.font_size,
-        writing_mode: glyph.writing_mode,
-        rotation: glyph.rotation_bucket,
-        origin,
-        advance,
-        baseline: LayoutSegment {
+    Ok((
+        LayoutSegment {
             start: origin,
             end: actual_end,
         },
-        bbox: quad.bounding_box()?,
+        advance,
         quad,
-        confidence: TEXT_GEOMETRY_CONFIDENCE,
-        rule_id: GLYPH_RULE_ID.to_owned(),
-    })
+    ))
 }
 
 fn transformed_text_quad(

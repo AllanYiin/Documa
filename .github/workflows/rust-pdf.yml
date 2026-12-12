@@ -62,7 +62,7 @@ jobs:
       - run: python -m pip install maturin pytest
       - run: maturin build --release --manifest-path bindings/python/Cargo.toml --out dist
       - run: python -m pip install dist/*.whl
-      - run: python -m pytest bindings/python/tests -q
+      - run: python -m pytest -c /dev/null bindings/python/tests -q
 
   wasm:
     runs-on: ubuntu-latest

@@ -1,4 +1,7 @@
-use pdf_core::{DirectOcrOptions, DirectOcrReason, OcrImageQuad, OcrPixelBlock, PdfDocument};
+use pdf_core::{
+    DirectOcrOptions, DirectOcrReason, OcrImageQuad, OcrImageScope, OcrPixelBlock, PageSelection,
+    PdfDocument,
+};
 
 #[test]
 fn selects_one_full_page_raw_image_without_rasterization() {
@@ -48,6 +51,74 @@ fn rejects_partial_and_multiple_painted_images() {
         multiple.pages[0].reason,
         DirectOcrReason::MultiplePaintedImages
     );
+}
+
+#[test]
+fn region_scope_selects_isolated_image_below_native_text() {
+    let document = PdfDocument::parse(&image_pdf(
+        b"BT /F1 12 Tf 5 85 Td (Caption) Tj ET q 30 0 0 25 10 15 cm /Im Do Q",
+    ))
+    .unwrap();
+    let scope = OcrImageScope::Region;
+    let selection = PageSelection::all();
+    let legacy = document
+        .analyze_direct_ocr(DirectOcrOptions::default())
+        .unwrap();
+    assert_eq!(legacy.pages[0].reason, DirectOcrReason::NativeTextPresent);
+
+    let scoped = document
+        .analyze_direct_ocr_scoped(scope.options(None), &selection, scope)
+        .unwrap();
+    let candidate = scoped.pages[0].candidate.as_ref().expect("region image");
+    assert_eq!(scoped.pages[0].reason, DirectOcrReason::Eligible);
+    assert!((candidate.page_coverage - 0.075).abs() < 1e-12);
+    let bounds = candidate.image_quad.bounding_box().unwrap();
+    for (actual, expected) in [bounds.x0, bounds.y0, bounds.x1, bounds.y1]
+        .into_iter()
+        .zip([10.0, 60.0, 40.0, 85.0])
+    {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let strict = document
+        .analyze_direct_ocr_scoped(scope.options(Some(0.10)), &selection, scope)
+        .unwrap();
+    assert_eq!(
+        strict.pages[0].reason,
+        DirectOcrReason::ImageDoesNotCoverPage
+    );
+}
+
+#[test]
+fn region_scope_rejects_native_text_overlap_clipped_images_and_ambiguity() {
+    for (content, reason) in [
+        (
+            "BT /F1 12 Tf 15 25 Td (Caption) Tj ET q 30 0 0 25 10 15 cm /Im Do Q",
+            DirectOcrReason::NativeTextPresent,
+        ),
+        (
+            "q 30 0 0 25 -5 15 cm /Im Do Q",
+            DirectOcrReason::ImageDoesNotCoverPage,
+        ),
+        (
+            "q 30 0 0 25 10 15 cm /Im Do Q q 5 0 0 5 15 20 cm /Im Do Q",
+            DirectOcrReason::MultiplePaintedImages,
+        ),
+        (
+            "q 30 0 0 25 10 15 cm /Im Do Q q 30 0 0 25 55 15 cm /Im Do Q",
+            DirectOcrReason::MultiplePaintedImages,
+        ),
+    ] {
+        let document = PdfDocument::parse(&image_pdf(content.as_bytes())).unwrap();
+        let scope = OcrImageScope::Region;
+        let page = document
+            .direct_ocr_pages_scoped(scope.options(None), &PageSelection::all(), scope)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.reason, reason, "{content}");
+        assert!(page.candidate.is_none());
+    }
 }
 
 #[test]
@@ -158,9 +229,10 @@ fn image_pdf(content: &[u8]) -> Vec<u8> {
     classic_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 6 0 R >> /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>".to_vec(),
         stream_body(content),
         image_stream(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
     ])
 }
 

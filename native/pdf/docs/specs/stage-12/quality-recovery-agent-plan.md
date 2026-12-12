@@ -180,33 +180,13 @@ Claude Code Instructions
 
 風險與回滾：全域 y/x sort 可能破壞多欄；每個 rule 有觸發條件與 fallback，可按 rule獨立回滾。
 
-### Stage 7.5：建立並驗證 table/image gold
+### Stage 7.5：以公開標註驗證表格、圖像與圖說
 
-目標：補齊目前無法判定的 private table/image correctness gates。
-
-Codex Instructions
-
-```text
-[建議貼用方式] 工具實作貼給 Codex；人工標註由 reviewer 執行。
-[範圍] annotation schema、validator、scorer、sampling plan；不由 parser自產gold。
-[檔案] tools/stage12_table_image_gold.py、private-table-image-manifest.example.json、公開 exact fixtures、stage7e-dod.md。
-[步驟] table標rows/cols/spans/headers/cells；image標occurrence/figure/artifact/caption link；定義sampling與double review；計算TEDS-S與precision/recall/F1。
-[輸出] privacy-safe aggregate；缺gold為BLOCKED。
-[測試] malformed/partial/cross-page labels、covered cells、duplicate image IDs、exact scorer。
-[DoD] table TEDS-S ≥0.90；image occurrence與caption-link F1各≥0.95；公開 fixtures維持exact。
-```
-
-Claude Code Instructions
-
-```text
-[建議貼用方式] 直接貼給 Claude Code；可建立 annotation-review skill，但不得內嵌private labels。
-[範圍/檔案] 建 table/image label template、validator、scorer與review SOP。
-[步驟] schema→公開 exact→private template→double review→aggregate score。
-[輸出] 不含文字/圖片bytes/URL/path的報告。
-[測試/DoD] invalid labels拒絕；gold完整；TEDS-S與image gates達標或誠實FAIL/BLOCKED。
-```
-
-風險與回滾：人工成本高且 provider counts不可互比；工具可先完成，但無 labels 不得開 gate。
+匯入固定版本的 OmniDocBench，將原始 PDF 與公開標註頁逐頁核對，再以 Layout IR 評分。
+表格 TEDS-S ≥0.90，視覺圖像區域 precision、recall 及圖說連結 F1 各 ≥0.95。
+執行既有精確 fixtures，驗證 PDF 物件重複繪製、Form、Artifact、表格標頭與 provenance。
+配對不足的指標列為 BLOCKED。人工試評維持歷史證據，本階段使用
+[公開驗收流程](public-gold.md)。
 
 ### Stage 7.6：補齊整合、回歸與邊界測試
 
