@@ -1,0 +1,44 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Local model assets (not redistributable yet)
+/assets/*.bin
+/crates/lingxi-py/python/lingxi/assets/
+/crates/lingxi-wasm/pkg/
+/apps/dict-editor/wasm/
+
+# Generated packages and internal delivery bundles
+/dist/
+/crates/*.zip
+/apps/dict-editor.zip
+/apps/summary-lab/.runtime/
+/apps/summary-lab/logs/
+/apps/summary-lab/release/
+*.whl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.idea/
+.vscode/
+.vs/
+.DS_Store
+Thumbs.db
+
+# Downloaded corpora, CKIP models, and generated training artifacts
+/.corpus-work/
+/corpus/data/embedding_character/
+/corpus/data/embedding_word/
+/corpus/data/model_ner/
+/corpus/data/model_pos/
+/corpus/data/model_ws/

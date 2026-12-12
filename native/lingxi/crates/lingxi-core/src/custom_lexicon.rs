@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::affect::AffectInput;
+use crate::number_patterns::NumberPatternSettings;
 
 pub const CUSTOM_LEXICON_SCHEMA_VERSION: u16 = 1;
 pub const MIN_CUSTOM_PRIORITY: i8 = -10;
@@ -31,6 +32,8 @@ pub struct CustomLexiconSpec {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub entries: Vec<CustomLexiconEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number_settings: Option<NumberPatternSettings>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -50,11 +53,17 @@ pub fn parse_custom_lexicon(text: &str) -> Result<CustomLexiconSpec, String> {
 }
 
 pub fn validate_custom_lexicon(spec: &CustomLexiconSpec) -> Result<(), String> {
-    if spec.schema_version != CUSTOM_LEXICON_SCHEMA_VERSION {
+    if !matches!(spec.schema_version, CUSTOM_LEXICON_SCHEMA_VERSION | 2) {
         return Err(format!(
-            "自訂辭典 schemaVersion {} 不受支援（目前為 {CUSTOM_LEXICON_SCHEMA_VERSION}）",
+            "自訂辭典 schemaVersion {} 不受支援（支援 1 與 2）",
             spec.schema_version
         ));
+    }
+    if let Some(settings) = &spec.number_settings {
+        if spec.schema_version != 2 {
+            return Err("數字樣板須使用自訂辭典 schemaVersion 2".into());
+        }
+        settings.validate()?;
     }
     if spec.id.trim().is_empty() {
         return Err("自訂辭典 id 不可為空".into());

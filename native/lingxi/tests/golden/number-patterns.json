@@ -1,0 +1,30 @@
+{
+  "matches": [
+    "一個", "兩個", "3個", "３個", "百個", "壹佰個", "1,234.5個",
+    "-0.5個", "1.2e3個", "1.2×10^3個", "三點五個", "one hundred個",
+    "twenty-one個", "negative one hundred and five個", "1.2 × 10^3個", "1.2×10³個", "1.5萬個"
+  ],
+  "nonMatches": [
+    "一個人", "三個月", "一切", "十分", "個", "3D個", "1,23個",
+    "1.2.3個", "1e個", "三百百個", "one one個", "someone個"
+  ],
+  "sentences": [
+    { "text": "一個", "words": ["一個"], "pos": ["Neu"] },
+    { "text": "兩個", "words": ["兩個"], "pos": ["Neu"] },
+    { "text": "3個", "words": ["3個"], "pos": ["Neu"] },
+    { "text": "３個", "words": ["３個"], "pos": ["Neu"] },
+    { "text": "百個", "words": ["百個"], "pos": ["Neu"] },
+    { "text": "壹佰個", "words": ["壹佰個"], "pos": ["Neu"] },
+    { "text": "1,234.5個", "words": ["1,234.5個"], "pos": ["Neu"] },
+    { "text": "1.2e3個", "words": ["1.2e3個"], "pos": ["Neu"] },
+    { "text": "1.2×10^3個", "words": ["1.2×10^3個"], "pos": ["Neu"] },
+    { "text": "三點五個", "words": ["三點五個"], "pos": ["Neu"] },
+    { "text": "one hundred個", "words": ["one hundred個"], "pos": ["Neu"] },
+    { "text": "百年好合", "words": ["百年好合"], "pos": ["VH"] },
+    { "text": "一百年後", "words": ["一百年", "後"], "pos": ["Nd", "Ng"] },
+    { "text": "3個人", "words": ["3個", "人"], "pos": ["Neu", "Na"] },
+    { "text": "一切", "words": ["一切"], "pos": ["Neqa"] },
+    { "text": "十分清楚", "words": ["十分", "清楚"], "pos": ["Dfa", "VH"] },
+    { "text": "三個月", "words": ["三個月"], "pos": ["Nd"] }
+  ]
+}
