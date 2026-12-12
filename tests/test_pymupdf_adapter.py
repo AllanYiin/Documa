@@ -157,6 +157,31 @@ class PyMuPDFAdapterTests(unittest.TestCase):
         page.get_pixmap.assert_called_once_with(clip=(80.0, 80.0, 140.0, 140.0))
         pixmap.tobytes.assert_called_once_with("png")
 
+    def test_image_asset_extraction_without_clip_reraises(self):
+        page = Mock()
+        page.parent.extract_image.side_effect = RuntimeError("unsupported image encoding")
+
+        with self.assertRaises(RuntimeError):
+            _extract_image_asset(page, 5, None)
+
+        page.get_pixmap.assert_not_called()
+
+    def test_parse_images_records_extraction_failures(self):
+        page = Mock()
+        page.get_images.return_value = [(7, 0, 80, 80)]
+        page.get_image_rects.return_value = [(80.0, 80.0, 140.0, 140.0)]
+        page_ir = PageIR(id="page_1", page_number=1, width=300, height=240)
+        asset_store = Mock()
+
+        with patch(
+            "documa.adapters.pymupdf_adapter._extract_image_asset",
+            side_effect=RuntimeError("boom"),
+        ):
+            PyMuPDFAdapter()._parse_images(page, page_ir, asset_store)
+
+        self.assertEqual(page_ir.images, [])
+        self.assertEqual(page_ir.metadata["image_extraction_failures"], 1)
+
     def test_parse_without_asset_dir_keeps_ir_parser_neutral(self):
         with tempfile.TemporaryDirectory() as tmp:
             pdf_path = Path(tmp) / "plain.pdf"
