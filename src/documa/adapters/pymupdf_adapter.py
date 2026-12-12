@@ -66,6 +66,24 @@ def _bbox(value: Any) -> tuple[float, float, float, float] | None:
     return None
 
 
+def _extract_image_asset(
+    page: Any,
+    xref: int,
+    clip: tuple[float, float, float, float] | None,
+) -> tuple[str, bytes]:
+    try:
+        extracted = page.parent.extract_image(xref)
+        return (
+            safe_asset_name(str(extracted.get("ext") or "bin")),
+            bytes(extracted["image"]),
+        )
+    except Exception:
+        if clip is None:
+            raise
+        pixmap = page.get_pixmap(clip=clip)
+        return "png", bytes(pixmap.tobytes("png"))
+
+
 def _span_style(span: dict[str, Any]) -> list[SpanStyle]:
     font = str(span.get("font") or "").lower()
     flags = int(span.get("flags") or 0)
@@ -690,9 +708,9 @@ class PyMuPDFAdapter(ParserAdapter):
     def _parse_images(self, page: Any, page_ir: PageIR, asset_store: AssetStore | None) -> None:
         if not hasattr(page, "get_images"):
             return
-        doc = page.parent
         seen: set[tuple[int, int]] = set()
         decorative_suppressed = 0
+        extraction_failures = 0
         for image_index, image_info in enumerate(page.get_images(full=True), start=1):
             xref = int(image_info[0])
             rects = page.get_image_rects(xref) if hasattr(page, "get_image_rects") else []
@@ -722,11 +740,15 @@ class PyMuPDFAdapter(ParserAdapter):
 
             asset_ref = f"images/page_{page_ir.page_number:04d}_image_{image_index:03d}.bin"
             if asset_store:
-                extracted = doc.extract_image(xref)
-                ext = safe_asset_name(str(extracted.get("ext") or "bin"))
+                clip = next((bbox for _, bbox in visible_rects if bbox is not None), None)
+                try:
+                    ext, image_bytes = _extract_image_asset(page, xref, clip)
+                except Exception:
+                    extraction_failures += 1
+                    continue
                 asset_ref = asset_store.write_bytes(
                     f"images/page_{page_ir.page_number:04d}_image_{image_index:03d}.{ext}",
-                    extracted["image"],
+                    image_bytes,
                 )
             for rect_index, bbox in visible_rects:
                 page_ir.images.append(
@@ -747,6 +769,8 @@ class PyMuPDFAdapter(ParserAdapter):
                 )
         if decorative_suppressed:
             page_ir.metadata["decorative_images_suppressed"] = decorative_suppressed
+        if extraction_failures:
+            page_ir.metadata["image_extraction_failures"] = extraction_failures
 
     def _parse_annotations(self, page: Any, page_ir: PageIR) -> None:
         if not hasattr(page, "annots"):

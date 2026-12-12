@@ -6,7 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from documa.adapters.base import ParseOptions
-from documa.adapters.pymupdf_adapter import PyMuPDFAdapter, _find_page_tables
+from documa.adapters.pymupdf_adapter import (
+    PyMuPDFAdapter,
+    _extract_image_asset,
+    _find_page_tables,
+)
 from documa.core.ir import BlockIR, BlockType, DocumentIR, PageIR, TextContent
 from documa.pipeline import PipelineContext, run_default_pipeline
 from documa.search.sidecar import build_search_sidecar
@@ -139,6 +143,19 @@ class PyMuPDFAdapterTests(unittest.TestCase):
             self.assertEqual(doc.pages[0].images[0].bbox, (80.0, 80.0, 140.0, 140.0))
             image_assets = list((asset_dir / "images").glob("*.png"))
             self.assertEqual(len(image_assets), 1)
+
+    def test_image_asset_extraction_falls_back_to_page_rendering(self):
+        page = Mock()
+        page.parent.extract_image.side_effect = RuntimeError("unsupported image encoding")
+        pixmap = page.get_pixmap.return_value
+        pixmap.tobytes.return_value = b"rendered-png"
+
+        self.assertEqual(
+            _extract_image_asset(page, 5, (80.0, 80.0, 140.0, 140.0)),
+            ("png", b"rendered-png"),
+        )
+        page.get_pixmap.assert_called_once_with(clip=(80.0, 80.0, 140.0, 140.0))
+        pixmap.tobytes.assert_called_once_with("png")
 
     def test_parse_without_asset_dir_keeps_ir_parser_neutral(self):
         with tempfile.TemporaryDirectory() as tmp:
