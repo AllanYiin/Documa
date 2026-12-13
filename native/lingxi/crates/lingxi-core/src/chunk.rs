@@ -55,7 +55,7 @@ fn char_class(c: char) -> CharClass {
         '!'..='~' => CharClass::Punct, // 剩餘 ASCII 可見字元皆視為標點
         '\u{3000}'..='\u{303F}'          // CJK 符號與標點（。、「」…）
         | '\u{FF00}'..='\u{FFEF}'        // 全形形式（！？，：…）
-        | '\u{2000}'..='\u{206F}' => CharClass::Punct,
+        | '\u{2000}'..='\u{206F}' | '−' => CharClass::Punct,
         _ => CharClass::Other,
     }
 }

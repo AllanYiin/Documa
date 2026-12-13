@@ -18,7 +18,7 @@ use crate::userdict::UserDictEntry;
 /// 執行期詞典。所有查詢皆為唯讀，`Send + Sync`。
 /// 自訂詞典（若有）於建構期一次載入，之後與主詞典同樣不可變。
 pub struct Dict {
-    automaton: CharwiseDoubleArrayAhoCorasick<u32>,
+    automaton: Option<CharwiseDoubleArrayAhoCorasick<u32>>,
     /// 詞性名稱表；詞條 tag id 索引此表。含自訂詞條新增的詞性。
     pub tag_names: Vec<String>,
     word_tags: Vec<u8>,
@@ -69,9 +69,9 @@ impl Dict {
     /// automaton bytes 來自 lingxi-convert 的 daachorse serialize；
     /// 資產檔頭已做 xxh3 校驗，故此處信任其內容（deserialize_unchecked）。
     pub fn from_model(m: DictModel) -> Self {
-        let (automaton, _rest) = unsafe {
-            CharwiseDoubleArrayAhoCorasick::<u32>::deserialize_unchecked(&m.automaton_bytes)
-        };
+        let automaton = (!m.automaton_bytes.is_empty()).then(|| unsafe {
+            CharwiseDoubleArrayAhoCorasick::<u32>::deserialize_unchecked(&m.automaton_bytes).0
+        });
         let word_freqs: Vec<f64> = m
             .word_log_probs
             .iter()
@@ -143,10 +143,12 @@ impl Dict {
         }
 
         let mut overridden_main_ids = HashSet::new();
-        for word in &words {
-            for found in self.automaton.find_overlapping_iter(word) {
-                if found.start() == 0 && found.end() == word.len() {
-                    overridden_main_ids.insert(found.value());
+        if let Some(automaton) = &self.automaton {
+            for word in &words {
+                for found in automaton.find_overlapping_iter(word) {
+                    if found.start() == 0 && found.end() == word.len() {
+                        overridden_main_ids.insert(found.value());
+                    }
                 }
             }
         }
@@ -295,7 +297,8 @@ impl Dict {
     pub fn matches<'s>(&'s self, normalized: &'s str) -> impl Iterator<Item = DictMatch> + 's {
         let main = self
             .automaton
-            .find_overlapping_iter(normalized)
+            .iter()
+            .flat_map(move |automaton| automaton.find_overlapping_iter(normalized))
             .filter(move |m| !self.overridden_main_ids.contains(&m.value()))
             .map(|m| DictMatch {
                 byte_start: m.start(),
@@ -463,6 +466,7 @@ mod tests {
         let mut dict = tiny_dict();
         let before = dict.word_log_probs.clone();
         dict.install_custom_lexicons(&[CustomLexiconSpec {
+            number_settings: None,
             schema_version: 1,
             id: "medical".into(),
             domain: "medical".into(),
@@ -517,6 +521,7 @@ mod tests {
         let mut dict = tiny_dict();
         dict.install_custom_lexicons(&[
             CustomLexiconSpec {
+                number_settings: None,
                 schema_version: 1,
                 id: "first".into(),
                 domain: "medical".into(),
@@ -525,6 +530,7 @@ mod tests {
                 entries: vec![entry("甲乙丙", "Na"), entry("甲乙丙", "Nb")],
             },
             CustomLexiconSpec {
+                number_settings: None,
                 schema_version: 1,
                 id: "lower".into(),
                 domain: "legal".into(),
@@ -533,6 +539,7 @@ mod tests {
                 entries: vec![entry("甲乙丙", "Nc")],
             },
             CustomLexiconSpec {
+                number_settings: None,
                 schema_version: 1,
                 id: "later".into(),
                 domain: "finance".into(),
@@ -541,6 +548,7 @@ mod tests {
                 entries: vec![entry("甲乙丙", "Nd")],
             },
             CustomLexiconSpec {
+                number_settings: None,
                 schema_version: 1,
                 id: "off".into(),
                 domain: "ignored".into(),
@@ -568,6 +576,7 @@ mod tests {
         let mut dict = tiny_dict();
         dict.variant_map = vec![('臺', '台')];
         let spec = |id: &str, word: &str| CustomLexiconSpec {
+            number_settings: None,
             schema_version: 1,
             id: id.into(),
             domain: "test".into(),

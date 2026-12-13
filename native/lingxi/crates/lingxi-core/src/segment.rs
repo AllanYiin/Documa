@@ -23,6 +23,8 @@ pub enum SegKind {
     Space,
     /// 其他（emoji、罕見符號等，連續合併）。
     Other,
+    /// 數字樣板產生的地方詞，例如 10樓。
+    Location,
 }
 
 /// 一個詞段：原始輸入字串的 byte 區間 + 種類。

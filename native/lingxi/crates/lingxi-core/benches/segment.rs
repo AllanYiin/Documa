@@ -18,6 +18,7 @@ fn bench_segment(c: &mut Criterion) {
     };
     let custom_lexicons: Vec<_> = (0..10)
         .map(|lexicon_index| CustomLexiconSpec {
+            number_settings: None,
             schema_version: 1,
             id: format!("benchmark-{lexicon_index}"),
             domain: format!("domain-{lexicon_index}"),
