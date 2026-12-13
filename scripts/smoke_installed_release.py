@@ -19,7 +19,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import documa
-from documa.adapters.lingxi_binding import lingxi_binding
+from documa.adapters.lingxi_binding import BUNDLED_LINGXI_VERSION, lingxi_binding
 
 
 def spacing_pdf() -> bytes:
@@ -53,7 +53,7 @@ async def smoke() -> dict:
     assert any(Path(documa.__file__).resolve().is_relative_to(root) for root in installed_roots), documa.__file__
     assert importlib.util.find_spec("lingxi") is None, "Run in an environment without external LingXi"
     module, version = lingxi_binding()
-    assert version == "0.4.5"
+    assert version == BUNDLED_LINGXI_VERSION
     native_hashes = {}
     for name in ("rust_office._core", "rust_pdf._native", "documa._vendor.lingxi._core"):
         native = importlib.import_module(name)
@@ -96,7 +96,7 @@ async def smoke() -> dict:
                 ir = root / "out/documa.ir.json"
                 assert ir.is_file()
                 payload = await call("documa_summarize", {"ir_path": str(ir), "top_k": 2})
-                assert payload["provider_version"] == "0.4.5"
+                assert payload["provider_version"] == BUNDLED_LINGXI_VERSION
                 assert payload["sentences"] and payload["uses_llm"] is False and payload["llm_tokens_used"] == 0
                 assert all(row["source_block_ids"] and row["block_ids"] for row in payload["sentences"])
                 pdf = root / "spacing.pdf"

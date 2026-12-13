@@ -36,10 +36,10 @@ def _v2(*blocks):
 
 
 def test_bundled_binding_precedes_external_distribution():
-    module = SimpleNamespace(__version__="0.4.5")
+    module = SimpleNamespace(__version__="0.4.6")
     with patch("documa.adapters.lingxi_binding.import_module", return_value=module) as imports:
         with patch("documa.adapters.lingxi_binding.distribution_version") as external:
-            assert lingxi_binding() == (module, "0.4.5")
+            assert lingxi_binding() == (module, "0.4.6")
     imports.assert_called_once_with("documa._vendor.lingxi")
     external.assert_not_called()
 
@@ -63,7 +63,7 @@ def test_broken_bundle_does_not_silently_fall_back(error):
 
 def test_wrong_compiled_version_is_rejected():
     with patch("documa.adapters.lingxi_binding.import_module", return_value=SimpleNamespace(__version__="0.3.0")):
-        with pytest.raises(ImportError, match="0.4.5 required"):
+        with pytest.raises(ImportError, match="0.4.6 required"):
             lingxi_binding()
 
 
@@ -118,7 +118,7 @@ def test_v2_hierarchical_selection_can_span_candidate_separators():
     text = "😀不可更改原文。" * 200
     result = summarize_text(
         text, SummaryOptions(top_k=1, max_window_chars=1000),
-        provider=_LingxiProvider(Segmenter(), "0.4.5"),
+        provider=_LingxiProvider(Segmenter(), "0.4.6"),
     )
     assert result.window_count > 1
     assert all(text[row.start:row.end] == row.text for row in result.sentences)
@@ -161,11 +161,11 @@ def test_real_bundled_summary_keywords_and_document_evidence():
     from tests.test_summarization import _document
 
     segmenter, version = _load_lingxi_segmenter()
-    assert version == "0.4.5"
+    assert version == "0.4.6"
     assert segmenter.extract_keywords("文件理解保留來源。人工智慧協助文件檢索。", 5)
     text = "😀第一章說明文件理解。\n\n本系統不得改寫原文。\n\n- 2026年保留全部來源。"
     result = summarize_text(text)
-    assert result.provider_version == "0.4.5" and result.sentences
+    assert result.provider_version == "0.4.6" and result.sentences
     assert all(text[row.start:row.end] == row.text for row in result.sentences)
     assert not result.uses_llm and result.llm_tokens_used == 0
     document = _document()

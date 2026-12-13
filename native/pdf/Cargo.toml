@@ -10,7 +10,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -19,8 +19,8 @@ license = "MIT OR Apache-2.0"
 encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 flate2 = { version = "1", default-features = false, features = ["miniz_oxide"] }
-pdf-core = { version = "0.2.0", path = "crates/pdf-core" }
-pdf-ocr = { version = "0.2.0", path = "crates/pdf-ocr" }
+pdf-core = { version = "0.2.1", path = "crates/pdf-core" }
+pdf-ocr = { version = "0.2.1", path = "crates/pdf-ocr" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

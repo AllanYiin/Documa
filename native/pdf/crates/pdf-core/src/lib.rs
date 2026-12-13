@@ -144,7 +144,7 @@ mod tests {
     fn exposes_stage_eleven_version() {
         let info = version_info();
         assert_eq!(info.stage, "stage-11");
-        assert_eq!(info.version, "0.2.0");
+        assert_eq!(info.version, "0.2.1");
         assert!(!info.version.is_empty());
     }
 }

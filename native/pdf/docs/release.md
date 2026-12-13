@@ -77,11 +77,11 @@ cargo run --release -p pdf-cli -- version --json
 cargo run --release -p pdf-cli -- extract tests/fixtures/valid/text-minimal.pdf --mode auto --json
 ```
 
-預期 `pdf-core-0.2.0.crate` 完成 Cargo unpack/verify build，CLI release binary 回
-`0.2.0`／`stage-11` 並抽出 `Hello PDF text`。Windows RC 將 `rust-pdf.exe`、README、LICENSE 與
-THIRD_PARTY_NOTICES 封裝為 `rust-pdf-cli-0.2.0-windows-x86_64.zip`。
+預期 `pdf-core-0.2.1.crate` 完成 Cargo unpack/verify build，CLI release binary 回
+`0.2.1`／`stage-11` 並抽出 `Hello PDF text`。Windows RC 將 `rust-pdf.exe`、README、LICENSE 與
+THIRD_PARTY_NOTICES 封裝為 `rust-pdf-cli-0.2.1-windows-x86_64.zip`。
 
-`pdf-cli` manifest 以 `pdf-core = { version = "0.2.0", path = ... }` 保持本機開發與 registry 發布
+`pdf-cli` manifest 以 `pdf-core = { version = "0.2.1", path = ... }` 保持本機開發與 registry 發布
 相容。因尚未把 core RC 發布到 crates.io，CLI crate 在本階段只做 packaged-file list audit；若未來
 要發布 CLI crate，順序必須是先發布 core、確認 registry 可解析，再跑 `cargo package -p pdf-cli`
 完整 verify。這不影響本階段要求的 standalone CLI binary/archive。
@@ -91,13 +91,13 @@ THIRD_PARTY_NOTICES 封裝為 `rust-pdf-cli-0.2.0-windows-x86_64.zip`。
 ```powershell
 maturin build --release --manifest-path bindings/python/Cargo.toml --out target/stage11-wheels
 python -m venv .stage11-python
-$wheel = (Get-ChildItem target/stage11-wheels/rust_pdf_parser-0.2.0-*.whl).FullName
+$wheel = (Get-ChildItem target/stage11-wheels/rust_pdf_parser-0.2.1-*.whl).FullName
 & ./.stage11-python/Scripts/python.exe -m pip install --force-reinstall $wheel
 & ./.stage11-python/Scripts/python.exe -m pytest bindings/python/tests -q
 & ./.stage11-python/Scripts/python.exe -c "import rust_pdf; print(rust_pdf.version_info())"
 ```
 
-預期 wheel 可在隔離環境安裝，所有 tests 通過，version tuple 為 `('0.2.0', 'stage-11')`。
+預期 wheel 可在隔離環境安裝，所有 tests 通過，version tuple 為 `('0.2.1', 'stage-11')`。
 
 ## 8. Browser WASM package gate
 
@@ -107,13 +107,13 @@ wasm-pack build bindings/wasm --target web --release --out-dir pkg-stage11-rc
 rg -n "versionInfo|inspect|extractText|extractWithOptions|extractImages|extract" bindings/wasm/pkg-stage11-rc/pdf_wasm.d.ts
 ```
 
-預期 Node wasm-bindgen tests 全部通過，`bindings/wasm/pkg-stage11-rc/package.json` version 是 0.2.0，
+預期 Node wasm-bindgen tests 全部通過，`bindings/wasm/pkg-stage11-rc/package.json` version 是 0.2.1，
 TypeScript declarations 含六個 public exports；`extractWithOptions` 的 options 是 JavaScript object，
 result 含 V2 DTO。WASM package 不做 file I/O。
 
 ## 9. 文件、version 與 fixture audit
 
-1. `Cargo.toml`、`Cargo.lock` workspace crates、`pyproject.toml`、WASM package metadata 都是 0.2.0。
+1. `Cargo.toml`、`Cargo.lock` workspace crates、`pyproject.toml`、WASM package metadata 都是 0.2.1。
 2. `version_info()` 四端回 `stage-11`，並有直接 test。
 3. README 四端 examples 與實際 signature 一致。
 4. architecture、compatibility、errors、security、text-fidelity、migration、release 與 DEVNOTE 同步。

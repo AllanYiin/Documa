@@ -22,4 +22,4 @@ def verify(root: Path | None = None) -> None:
 
 if __name__ == "__main__":
     verify()
-    print("LingXi 0.4.5 approved models: PASS")
+    print("LingXi 0.4.6 approved models: PASS")

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from documa.adapters.lingxi_binding import lingxi_binding, load_segmenter
+from documa.adapters.lingxi_binding import BUNDLED_LINGXI_VERSION, lingxi_binding, load_segmenter
 
 from documa.core.ir import DocumentBlockIR, DocumentBlockType, DocumentIR
 from documa.core.new_words import _neighbor_counters, _rank_new_words, _text_terms
@@ -19,8 +19,8 @@ from documa.pipeline.block_tree import document_block_text
 
 DEFAULT_KEYWORD_PROVIDER = "lingxi"
 REQUIRED_LINGXI_VERSION = "0.2.1"
-SUPPORTED_LINGXI_VERSIONS = ("0.2.1", "0.3.0", "0.4.5")
-PREFERRED_LINGXI_VERSION = "0.4.5"
+SUPPORTED_LINGXI_VERSIONS = ("0.2.1", "0.3.0", "0.4.5", BUNDLED_LINGXI_VERSION)
+PREFERRED_LINGXI_VERSION = BUNDLED_LINGXI_VERSION
 
 
 def _children_by_parent(blocks: list[DocumentBlockIR]) -> dict[str | None, list[DocumentBlockIR]]:

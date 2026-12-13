@@ -5,7 +5,7 @@ fn version_reports_stage_11_release_candidate() {
     let output = run(&["version", "--json"]);
     assert!(output.status.success());
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("version JSON");
-    assert_eq!(value["version"], "0.2.0");
+    assert_eq!(value["version"], "0.2.1");
     assert_eq!(value["stage"], "stage-11");
 }
 #[test]

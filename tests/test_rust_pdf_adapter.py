@@ -22,7 +22,7 @@ class _FakeRustPdf:
         assert options["normalize_unicode"] is False
         return {
             "schema_version": 1,
-            "parser": {"name": "rust-pdf-parser", "version": "0.2.0", "stage": "stage-11"},
+            "parser": {"name": "rust-pdf-parser", "version": "0.2.1", "stage": "stage-11"},
             "coordinate_space": "layout_unrotated_top_left",
             "options_digest": "0" * 64,
             "capabilities": {name: True for name in (
@@ -125,7 +125,7 @@ class RustPdfAdapterTests(unittest.TestCase):
             with patch("documa.adapters.rust_pdf_adapter._load_rust_pdf", return_value=_FakeRustPdf()):
                 document = RustPdfAdapter().parse(source)
         self.assertEqual(document.parser, "rust_pdf")
-        self.assertEqual(document.adapter_version, "rust-pdf/0.2.0")
+        self.assertEqual(document.adapter_version, "rust-pdf/0.2.1")
         self.assertEqual(document.metadata["coordinate_space"], "layout_unrotated_top_left")
         self.assertEqual(document.metadata["rust_pdf_metadata_profile"], "compact_trace_v1")
         self.assertEqual(

@@ -19,7 +19,7 @@ def test_installed_evidence_rejects_an_old_native_build(tmp_path):
     with zipfile.ZipFile(wheel, "w") as archive:
         for module in modules:
             archive.writestr(module.replace(".", "/") + ".so", b"new-native")
-    smoke = {"status": "PASS", "documa": "0.9.0", "lingxi": "0.4.5", "external_lingxi": False, "rust_pdf_spacing": "PASS",
+    smoke = {"status": "PASS", "documa": "0.9.0", "lingxi": "0.4.6", "external_lingxi": False, "rust_pdf_spacing": "PASS",
              "native_sha256": {m: hashlib.sha256(b"new-native").hexdigest() for m in modules}}
     installed_evidence(wheel, smoke)
     smoke["native_sha256"]["rust_pdf._native"] = hashlib.sha256(b"old-native").hexdigest()

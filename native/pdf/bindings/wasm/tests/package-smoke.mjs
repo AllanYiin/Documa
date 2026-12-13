@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 const directory = resolve(process.argv[2] ?? "target/priority-artifacts/wasm");
 const api = await import(pathToFileURL(join(directory, "pdf_wasm.js")));
 await api.default({ module_or_path: readFileSync(join(directory, "pdf_wasm_bg.wasm")) });
-assert.equal(api.versionInfo().version, "0.2.0");
+assert.equal(api.versionInfo().version, "0.2.1");
 assert.equal(api.buildInfo().development_line, "priority-2026-10-12");
 assert.equal(api.buildInfo().native_ocr_onnx, false);
 

@@ -7,7 +7,7 @@ fn version_reports_stage_11_release_candidate() {
     let value = pdf_wasm::version_info().expect("version info");
     let info: serde_json::Value =
         serde_wasm_bindgen::from_value(value).expect("deserialize version info");
-    assert_eq!(info["version"], "0.2.0");
+    assert_eq!(info["version"], "0.2.1");
     assert_eq!(info["stage"], "stage-11");
 }
 

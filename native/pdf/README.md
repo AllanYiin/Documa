@@ -9,7 +9,7 @@ Documa 安裝使用的 Python API 位於 [`src/rust_pdf`](../../src/rust_pdf)，
 `lopdf`、`pdf-rs`、PDFium、MuPDF、Poppler 或其他 PDF-aware parser；同一份 safe Rust
 `pdf-core` 支援 Rust library、`rust-pdf` CLI、Python wheel 與 browser WASM package。
 
-目前版本：`0.2.0`（Stage 11）。適合需要 Unicode 內文、來源／閱讀順序、文字品質
+目前版本：`0.2.1`（Stage 11）。適合需要 Unicode 內文、來源／閱讀順序、文字品質
 metadata、Image XObject 擷取，或以可選 ONNX 後端處理全頁掃描影像，但不需要一般頁面
 渲染、加密或編輯 PDF 的開發者。
 
@@ -20,7 +20,7 @@ W2/DW2、選頁、可調 limits 與逐頁 OCR。`version_info()` 保留相容性
 
 ## Overview／概覽
 
-0.2.0 的主要 API 是 V2 文字抽取契約：
+0.2.1 的主要 API 是 V2 文字抽取契約：
 
 - `content-order`：保留 content-stream traversal order，不加入 geometry separator。
 - `layout`：保留 0.1.x 的既有座標排序，供 legacy compatibility。

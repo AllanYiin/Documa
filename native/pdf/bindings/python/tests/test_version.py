@@ -45,7 +45,7 @@ def _text_pdf() -> bytes:
 
 def test_version_info_reports_current_stage():
     version, stage = version_info()
-    assert version == "0.2.0"
+    assert version == "0.2.1"
     assert stage == "stage-11"
 
 

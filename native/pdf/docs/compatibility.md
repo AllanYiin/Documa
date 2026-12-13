@@ -1,6 +1,6 @@
 # Compatibility reference
 
-Version／版本：`0.2.0`／`version_info().stage = stage-11`，包含工作區 Stage 12 與 direct-image OCR 增量。
+Version／版本：`0.2.1`／`version_info().stage = stage-11`，包含工作區 Stage 12 與 direct-image OCR 增量。
 此 reference 只描述已有 fixture、regression 或 private-corpus 證據的
 行為，不代表完整 ISO 32000 或 PDF 2.0 normative conformance。
 

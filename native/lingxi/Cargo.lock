@@ -392,7 +392,7 @@ checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "lingxi-core"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "criterion",
  "daachorse",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "lingxi-py"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "lingxi-core",
  "pyo3",

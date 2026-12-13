@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rust-pdf-parser"
-version = "0.2.0"
+version = "0.2.1"
 description = "Python bindings for a from-scratch Rust PDF parser"
 requires-python = ">=3.9"
 readme = "../../README.md"

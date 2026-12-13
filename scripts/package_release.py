@@ -35,7 +35,8 @@ def sha256(path: Path) -> str:
 def installed_evidence(wheel: Path, smoke: dict) -> None:
     require_assertions()
     assert smoke["status"] == "PASS" and smoke["documa"] == release_version()
-    assert smoke["lingxi"] == "0.4.5" and smoke["external_lingxi"] is False
+    lingxi = json.loads((ROOT / "native/lingxi/VENDOR.json").read_text(encoding="utf-8"))
+    assert smoke["lingxi"] == lingxi["version"] and smoke["external_lingxi"] is False
     assert smoke["rust_pdf_spacing"] == "PASS"
     with zipfile.ZipFile(wheel) as archive:
         for module, digest in smoke["native_sha256"].items():

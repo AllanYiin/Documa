@@ -213,9 +213,9 @@ Rust 元件位於 `native/`，透過 Python binding 與 adapter 接入。**Nativ
 
 | 元件 | 目前來源版本 | 責任與入口 |
 | --- | --- | --- |
-| [Rust PDF](native/pdf/README.md) | 0.2.0，含後續工程增量 | PDF 語法、字型／Unicode、座標、閱讀順序、表格與影像來源；提供 Rust、CLI、Python、WASM 介面。 |
-| [Rust Office](native/office/README.md) | 0.2.0 | DOCX／XLS／XLSX／PPTX 結構化抽取，使用 `office-layout-v1` 事件契約；提供 Rust、CLI 與 Python 介面。 |
-| [Rust LingXi](native/lingxi/Cargo.toml) | 0.4.5 | 中文關鍵詞與抽取式摘要；以私有 namespace 內建於 Documa。 |
+| [Rust PDF](native/pdf/README.md) | 0.2.1，含後續工程增量 | PDF 語法、字型／Unicode、座標、閱讀順序、表格與影像來源；提供 Rust、CLI、Python、WASM 介面。 |
+| [Rust Office](native/office/README.md) | 0.2.1 | DOCX／XLS／XLSX／PPTX 結構化抽取，使用 `office-layout-v1` 事件契約；提供 Rust、CLI 與 Python 介面。 |
+| [Rust LingXi](native/lingxi/Cargo.toml) | 0.4.6 | 中文關鍵詞與抽取式摘要；以私有 namespace 內建於 Documa。 |
 
 ### Rust PDF
 

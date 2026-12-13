@@ -1,7 +1,7 @@
 # Architecture
 
 本文是 explanation，適用於維護 parser core、資源治理或新增 front-end binding 的工程師。
-版本範圍：`0.2.0`／Stage 11。
+版本範圍：`0.2.1`／Stage 11。
 
 ## Overview／概覽
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import ModuleType
 
 
-BUNDLED_LINGXI_VERSION = "0.4.5"
+BUNDLED_LINGXI_VERSION = "0.4.6"
 _BUNDLED_MODULE = "documa._vendor.lingxi"
 
 

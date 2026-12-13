@@ -2,7 +2,7 @@
 
 ## Overview／概覽
 
-Version／版本：`0.2.0`／Stage 11。Public fatal errors always contain a stable `code`, optional
+Version／版本：`0.2.1`／Stage 11。Public fatal errors always contain a stable `code`, optional
 input byte `offset`, and human-readable `message`. Successful text/image results may also contain
 stable warnings when output is usable but fidelity is reduced.
 

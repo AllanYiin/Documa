@@ -27,7 +27,7 @@ from documa.storage.assets import AssetStore, safe_asset_name
 
 _SCHEMA = 1
 _SPACE = "layout_unrotated_top_left"
-_REQUIRED_RUST_PDF_VERSION = "0.2.0"
+_REQUIRED_RUST_PDF_VERSION = "0.2.1"
 _RUST_PDF_BINDING = NativeBindingSpec(
     parser_id="rust_pdf",
     module_name="rust_pdf",
