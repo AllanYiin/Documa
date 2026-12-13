@@ -4,7 +4,10 @@ from collections import Counter
 
 import pytest
 
-from tools import stage12_public_gold as gold
+try:
+    from tools import stage12_public_gold as gold
+except ModuleNotFoundError:
+    from native.pdf.tools import stage12_public_gold as gold
 
 
 def annotation(annotation_id, category, box, **extra):
