@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import builtins
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from documa.adapters.base import ParseOptions
 from documa.adapters.registry import adapter_for_source
 from documa.pipeline import PipelineContext, run_default_pipeline
-from documa.pipeline.ocr import OcrStage, _page_text_density
+from documa.pipeline.ocr import OcrStage, _load_pymupdf, _page_text_density
 from documa.interfaces.tools import process_document_tool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -164,6 +165,43 @@ class TestWithFakeEngine:
         document, result = self._run(SCANNED_PDF, _FakeEngine(result=None), monkeypatch)
         assert result.report["blocks_created"] == 0
         assert document.pages[0].metadata["ocr"]["confidence_avg"] is None
+
+    def test_full_page_ocr_raises_when_pymupdf_is_missing(self, monkeypatch):
+        import documa.pipeline.ocr as ocr_module
+
+        page = SimpleNamespace(page_number=1, blocks=[], metadata={})
+        pdf_page = SimpleNamespace()
+        monkeypatch.setattr(ocr_module, "_load_pymupdf", lambda: None)
+
+        with pytest.raises(ImportError, match="pymupdf_not_installed"):
+            OcrStage()._full_page_ocr(page, pdf_page, _FakeEngine(result=[]), "rapidocr/fake")
+
+
+class TestPyMuPDFImportFallback:
+    def test_load_pymupdf_falls_back_to_fitz(self, monkeypatch):
+        real_import = builtins.__import__
+        fitz_module = object()
+
+        def fake_import(name, *args, **kwargs):
+            if name == "pymupdf":
+                raise ImportError("no pymupdf")
+            if name == "fitz":
+                return fitz_module
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        assert _load_pymupdf() is fitz_module
+
+    def test_load_pymupdf_returns_none_when_both_imports_fail(self, monkeypatch):
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name in {"pymupdf", "fitz"}:
+                raise ImportError("missing")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        assert _load_pymupdf() is None
 
 
 class TestDensityHeuristic:

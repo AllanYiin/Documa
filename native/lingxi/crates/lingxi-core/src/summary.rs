@@ -7,6 +7,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::clause::{split_clauses_with_options, ClauseSpan, ClauseSplitOptions};
+use crate::rules::POST_MEASUREMENT_UNIT;
 use crate::sentence::{split_sentences_with_options, SentenceSpan, SentenceSplitOptions};
 use crate::Segmenter;
 
@@ -295,18 +296,33 @@ fn summarize_document(
         .iter()
         .map(|word| word.to_lowercase())
         .collect();
-    let mut blocks: Vec<SummaryBlock> = parsed
+    let (mut blocks, block_measurements): (Vec<_>, Vec<_>) = parsed
         .iter()
         .enumerate()
         .map(|(index, block)| {
             let source = &text[block.byte_start..block.byte_end];
-            let mut signals = portable_signals(source, block.byte_start, block.kind.is_list_item());
-            signals.model_proper_noun_count = segmenter
-                .tokenize(source)
+            let (tokens, trace) = segmenter.tokenize_with_trace(source);
+            let measurements: Vec<_> = trace
+                .into_iter()
+                .filter(|rule| rule.rule_id == POST_MEASUREMENT_UNIT)
+                .map(|rule| SignalSpan {
+                    kind: SignalKind::Quantity,
+                    text: source[rule.byte_start..rule.byte_end].to_string(),
+                    byte_start: block.byte_start + rule.byte_start,
+                    byte_end: block.byte_start + rule.byte_end,
+                })
+                .collect();
+            let mut signals = portable_signals(
+                source,
+                block.byte_start,
+                block.kind.is_list_item(),
+                &measurements,
+            );
+            signals.model_proper_noun_count = tokens
                 .iter()
                 .filter(|token| matches!(segmenter.tag_name(token.tag), "Nb" | "Nc"))
                 .count();
-            SummaryBlock {
+            let block = SummaryBlock {
                 index,
                 kind: block.kind,
                 byte_start: block.byte_start,
@@ -319,9 +335,10 @@ fn summarize_document(
                 signals,
                 score: None,
                 children: Vec::new(),
-            }
+            };
+            (block, measurements)
         })
-        .collect();
+        .unzip();
 
     let candidates: Vec<Candidate> = blocks
         .iter()
@@ -354,7 +371,7 @@ fn summarize_document(
         ));
     }
 
-    for block in &mut blocks {
+    for (block, measurements) in blocks.iter_mut().zip(&block_measurements) {
         if block.kind.is_protected() {
             preserve_exact(block);
             budget.preserved_blocks += 1;
@@ -364,6 +381,7 @@ fn summarize_document(
                 options.max_clauses_per_long_list_item,
                 options,
                 true,
+                measurements,
             );
             budget.preserved_blocks += 1;
         }
@@ -372,8 +390,13 @@ fn summarize_document(
         let candidate = &candidates[chosen.candidate_index];
         let block = &mut blocks[candidate.block_index];
         block.score = Some(chosen.score);
-        budget.forced_negation_clauses +=
-            summarize_or_preserve_block(block, options.max_clauses_per_long_block, options, false);
+        budget.forced_negation_clauses += summarize_or_preserve_block(
+            block,
+            options.max_clauses_per_long_block,
+            options,
+            false,
+            &block_measurements[candidate.block_index],
+        );
         budget.selected_ranked_blocks += 1;
     }
     attach_context_blocks(&mut blocks);
@@ -474,6 +497,7 @@ fn summarize_or_preserve_block(
     max_clauses: usize,
     options: &SummaryOptions,
     list_item: bool,
+    measurements: &[SignalSpan],
 ) -> usize {
     if list_item && contains_embedded_code(&block.source_text) {
         preserve_exact(block);
@@ -512,6 +536,7 @@ fn summarize_or_preserve_block(
                 &clause.text,
                 block.byte_start + clause.byte_start,
                 list_item,
+                measurements,
             );
             let score = clause_local_score(&clause.text, &signals, index, clauses.len());
             (index, score, signals)
@@ -544,12 +569,9 @@ fn summarize_or_preserve_block(
                     + block.source_text[marker_end..clause.byte_end].trim();
             }
         }
-        let negation = portable_signals(
-            &clause.text,
-            block.byte_start + clause.byte_start,
-            list_item,
-        )
-        .has_negation();
+        let negation = ranked
+            .iter()
+            .any(|(clause_index, _, signals)| *clause_index == index && signals.has_negation());
         block.selected_spans.push(SelectedSpan {
             text: value.clone(),
             byte_start: block.byte_start + clause.byte_start,
@@ -1184,7 +1206,12 @@ fn starts_structural(line: &str) -> bool {
         || is_html_start(line)
 }
 
-fn portable_signals(text: &str, base: usize, list_item: bool) -> SummarySignals {
+fn portable_signals(
+    text: &str,
+    base: usize,
+    list_item: bool,
+    inherited_quantities: &[SignalSpan],
+) -> SummarySignals {
     let mut spans = Vec::new();
     collect_regex_signals(text, base, SignalKind::Money, money_regex(), &mut spans);
     collect_regex_signals(text, base, SignalKind::Date, date_regex(), &mut spans);
@@ -1226,6 +1253,18 @@ fn portable_signals(text: &str, base: usize, list_item: bool) -> SummarySignals 
         &mut spans,
     );
     collect_negations(text, base, &mut spans);
+    for quantity in inherited_quantities.iter().filter(|span| {
+        span.kind == SignalKind::Quantity
+            && span.byte_start >= base
+            && span.byte_end <= base + text.len()
+    }) {
+        spans.retain(|span| {
+            span.kind != SignalKind::Quantity
+                || span.byte_start >= quantity.byte_end
+                || span.byte_end <= quantity.byte_start
+        });
+        spans.push(quantity.clone());
+    }
     let protected_numeric: Vec<(usize, usize)> = spans
         .iter()
         .filter(|span| matches!(span.kind, SignalKind::Date | SignalKind::Money))
@@ -1646,16 +1685,19 @@ mod tests {
     #[test]
     fn bilingual_negation_avoids_false_positives() {
         let false_cases = "不只 不僅 非常 是否 未來 否則 not only whether or not otherwise";
-        assert_eq!(portable_signals(false_cases, 0, false).negation_count, 0);
+        assert_eq!(
+            portable_signals(false_cases, 0, false, &[]).negation_count,
+            0
+        );
         let true_cases =
             "不得外送，也不能刪除。The service cannot retry and should never leak data.";
-        assert!(portable_signals(true_cases, 0, false).negation_count >= 4);
+        assert!(portable_signals(true_cases, 0, false, &[]).negation_count >= 4);
     }
 
     #[test]
     fn detects_bilingual_facts_and_money() {
         let text = "OpenAI 於2026-08-20公布 USD 1,024，成長15%。Acme Corporation reported $30.5.";
-        let signals = portable_signals(text, 0, false);
+        let signals = portable_signals(text, 0, false, &[]);
         assert!(signals.proper_noun_count >= 1);
         assert!(signals.date_count >= 1);
         assert!(signals.money_count >= 1);
