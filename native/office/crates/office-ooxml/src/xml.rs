@@ -1,10 +1,14 @@
 //! Bounded XML tree for small OOXML structural parts, not worksheet cell data.
 use office_core::{OfficeError, ParseBudget, ParseLimits, Result};
-use quick_xml::{Reader, events::Event};
+use quick_xml::{NsReader, Reader, encoding::Decoder, events::Event, name::ResolveResult};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Default, Clone)]
 pub struct Node {
+    /// Namespace identity is independent of the prefix chosen by the producer.
+    pub is_math: bool,
+    /// One-based element position in this part, before visibility filtering.
+    pub ordinal: usize,
     pub name: String,
     pub attrs: BTreeMap<String, String>,
     pub children: Vec<Node>,
@@ -62,10 +66,41 @@ impl Node {
 
 pub fn parse_xml(bytes: &[u8], limits: &ParseLimits) -> Result<Node> {
     let mut reader = Reader::from_reader(bytes);
+    parse_events(limits, || {
+        let event = reader.read_event().map_err(super::xml_error)?;
+        Ok((event, false, reader.decoder()))
+    })
+}
+
+/// Namespace tracking is needed only for parts that may contain equations.
+pub fn parse_content(bytes: &[u8], options: &office_core::ParseOptions) -> Result<Node> {
+    if options.math_output == "off" {
+        parse_xml(bytes, &options.limits)
+    } else {
+        parse_math_xml(bytes, &options.limits)
+    }
+}
+
+pub fn parse_math_xml(bytes: &[u8], limits: &ParseLimits) -> Result<Node> {
+    let mut reader = NsReader::from_reader(bytes);
+    parse_events(limits, || {
+        let (ns, event) = reader.read_resolved_event().map_err(super::xml_error)?;
+        let is_math = matches!(ns,ResolveResult::Bound(uri) if matches!(uri.as_ref(),
+            b"http://schemas.openxmlformats.org/officeDocument/2006/math" |
+            b"http://purl.oclc.org/ooxml/officeDocument/math"));
+        Ok((event, is_math, reader.decoder()))
+    })
+}
+
+fn parse_events<'a>(
+    limits: &ParseLimits,
+    mut next: impl FnMut() -> Result<(Event<'a>, bool, Decoder)>,
+) -> Result<Node> {
+    let mut ordinal = 0;
     let mut stack = vec![Node::default()];
     let mut budget = ParseBudget::default();
     loop {
-        let event = reader.read_event().map_err(super::xml_error)?;
+        let (event, is_math, decoder) = next()?;
         let empty = matches!(&event, Event::Empty(_));
         match event {
             Event::Start(e) | Event::Empty(e) => {
@@ -76,7 +111,10 @@ pub fn parse_xml(bytes: &[u8], limits: &ParseLimits) -> Result<Node> {
                         false,
                     ));
                 }
+                ordinal += 1;
                 let mut node = Node {
+                    ordinal,
+                    is_math,
                     name: String::from_utf8_lossy(super::local_name(e.name().as_ref()))
                         .into_owned(),
                     ..Node::default()
@@ -85,12 +123,9 @@ pub fn parse_xml(bytes: &[u8], limits: &ParseLimits) -> Result<Node> {
                     let a = a.map_err(|e| OfficeError::new("INVALID_XML", e.to_string(), false))?;
                     node.attrs.insert(
                         String::from_utf8_lossy(a.key.as_ref()).into_owned(),
-                        a.decoded_and_normalized_value(
-                            quick_xml::XmlVersion::Implicit1_0,
-                            reader.decoder(),
-                        )
-                        .map_err(super::xml_error)?
-                        .into_owned(),
+                        a.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+                            .map_err(super::xml_error)?
+                            .into_owned(),
                     );
                 }
                 if empty {

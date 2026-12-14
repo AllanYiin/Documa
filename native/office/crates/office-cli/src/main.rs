@@ -81,6 +81,12 @@ struct Options {
     revision_mode: Option<String>,
     #[arg(long)]
     formula_mode: Option<String>,
+    /// Equation output: off (default), latex or both (LaTeX and MathML).
+    #[arg(long)]
+    math_output: Option<String>,
+    /// Cell formula rendering: faithful (default) or mathematical.
+    #[arg(long)]
+    math_mode: Option<String>,
     #[arg(long)]
     external_links: Option<String>,
     #[arg(long)]
@@ -120,6 +126,12 @@ impl Options {
         if let Some(v) = &self.formula_mode {
             o.formula_mode = v.clone();
         }
+        if let Some(v) = &self.math_output {
+            o.math_output = v.clone();
+        }
+        if let Some(v) = &self.math_mode {
+            o.math_mode = v.clone();
+        }
         if let Some(v) = &self.external_links {
             o.external_links = v.clone();
         }
@@ -143,6 +155,16 @@ enum OutputFormat {
     Csv,
 }
 impl OutputFormat {
+    fn validate(self, options: &ParseOptions) -> Result<()> {
+        if options.math_output != "off" && matches!(self, Self::Csv) {
+            return Err(OfficeError::new(
+                "INVALID_OPTIONS",
+                "Math output requires JSONL or Markdown.",
+                true,
+            ));
+        }
+        Ok(())
+    }
     fn extension(self) -> &'static str {
         match self {
             Self::Jsonl => "jsonl",
@@ -192,6 +214,7 @@ fn run() -> Result<()> {
             output,
         } => {
             let options = options.parse()?;
+            output.format.validate(&options)?;
             let bytes = read_input(&path, &options.limits)?;
             let inputs = ProtectedInputs::new(std::slice::from_ref(&path))?;
             let target = output
@@ -214,6 +237,7 @@ fn run() -> Result<()> {
             export_assets: assets,
         } => {
             let options = options.parse()?;
+            format.validate(&options)?;
             let mut paths = Vec::new();
             collect(&directory, recursive, &mut paths)?;
             paths.sort();

@@ -45,6 +45,8 @@ pub struct ParseOptions {
     pub include_hidden: bool,
     pub revision_mode: String,
     pub formula_mode: String,
+    pub math_output: String,
+    pub math_mode: String,
     pub external_links: String,
     pub asset_mode: String,
     pub sheets: Vec<String>,
@@ -61,6 +63,8 @@ impl Default for ParseOptions {
             include_hidden: false,
             revision_mode: "final".into(),
             formula_mode: "formula_and_cached_value".into(),
+            math_output: "off".into(),
+            math_mode: "faithful".into(),
             external_links: "metadata_only".into(),
             asset_mode: "inline".into(),
             sheets: Vec::new(),
@@ -91,6 +95,16 @@ impl ParseOptions {
     pub fn validate(&self) -> Result<()> {
         for (key, value, allowed) in [
             (
+                "math_output",
+                self.math_output.as_str(),
+                &["off", "latex", "both"][..],
+            ),
+            (
+                "math_mode",
+                self.math_mode.as_str(),
+                &["faithful", "mathematical"][..],
+            ),
+            (
                 "revision_mode",
                 self.revision_mode.as_str(),
                 &["final", "original", "all"][..],
@@ -119,6 +133,13 @@ impl ParseOptions {
                 ));
             }
         }
+        if self.math_output == "off" && self.math_mode != "faithful" {
+            return Err(OfficeError::new(
+                "INVALID_OPTIONS",
+                "mathematical mode requires math_output latex or both.",
+                true,
+            ));
+        }
         if self.batch_rows > 1_048_576 {
             return Err(OfficeError::new(
                 "INVALID_OPTIONS",
@@ -139,10 +160,14 @@ impl ParseOptions {
             || self.limits.max_text_chars == 0
             || self.limits.max_xml_depth == 0
             || self.limits.max_xml_depth > 256
+            || !(1..=128).contains(&self.limits.max_math_depth)
+            || self.limits.max_math_nodes == 0
+            || self.limits.max_math_items == 0
+            || self.limits.max_math_bytes == 0
         {
             return Err(OfficeError::new(
                 "INVALID_OPTIONS",
-                "Limits must be positive; max_xml_depth must be at most 256.",
+                "Limits must be positive; max_xml_depth <= 256 and max_math_depth <= 128.",
                 true,
             ));
         }
@@ -256,6 +281,10 @@ pub struct ParseLimits {
     pub max_shapes: usize,
     pub max_text_chars: usize,
     pub max_xml_depth: usize,
+    pub max_math_depth: usize,
+    pub max_math_nodes: usize,
+    pub max_math_items: usize,
+    pub max_math_bytes: usize,
 }
 
 impl Default for ParseLimits {
@@ -270,6 +299,10 @@ impl Default for ParseLimits {
             max_shapes: 1_000_000,
             max_text_chars: 200_000_000,
             max_xml_depth: 128,
+            max_math_depth: 64,
+            max_math_nodes: 4096,
+            max_math_items: 100_000,
+            max_math_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -578,6 +611,12 @@ pub fn detect_format(path: &Path, bytes: &[u8]) -> Result<OfficeFormat> {
 pub fn capabilities_value() -> Value {
     json!({
         "contract": OFFICE_LAYOUT_CONTRACT,
+        "office_math": {"sources":["omml","xls_formula","xlsx_formula","mtef3","mtef5"],"hosts":["docx","pptx","xls","xlsx"],"outputs":["off","latex","both"],"modes":["faithful","mathematical"],"mtef_versions":[3,5],"limits": {
+            "max_math_depth": ParseLimits::default().max_math_depth,
+            "max_math_nodes": ParseLimits::default().max_math_nodes,
+            "max_math_items": ParseLimits::default().max_math_items,
+            "max_math_bytes": ParseLimits::default().max_math_bytes
+        }},
         "formats": {
             "docx": {"supported": true, "coordinate_space": "logical_flow", "features": ["paragraphs", "runs", "headings", "lists", "tables", "footnotes", "comments", "headers_footers", "hyperlinks", "images"]},
             "xls": {"supported": true, "variant": "BIFF8", "coordinate_space": "cell_grid", "features": ["worksheets", "cells", "formulas", "cached_values", "sheet_visibility"]},

@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+office-math = { path = "../office-math" }
 office-core = { path = "../office-core" }
 office-ooxml = { path = "../office-ooxml" }
 quick-xml.workspace = true
