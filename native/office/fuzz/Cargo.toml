@@ -8,6 +8,7 @@ edition = "2024"
 cargo-fuzz = true
 
 [dependencies]
+office-math = { path = "../crates/office-math", features = ["fuzzing"] }
 office-word = { path = "../crates/office-word" }
 libfuzzer-sys = "0.4"
 office-core = { path = "../crates/office-core" }
@@ -44,6 +45,27 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "math_omml"
+path = "fuzz_targets/math_omml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "math_excel"
+path = "fuzz_targets/math_excel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "math_mtef"
+path = "fuzz_targets/math_mtef.rs"
+test = false
+doc = false
+bench = false
 
 
 [[bin]]

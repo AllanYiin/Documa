@@ -12,6 +12,7 @@ on:
       - "src/documa/pipeline/tables.py"
       - "src/documa/interfaces/citation.py"
       - "tests/test_rust_office_adapter.py"
+      - "tests/test_office_math_search.py"
       - ".github/workflows/office-parser.yml"
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - "src/documa/pipeline/tables.py"
       - "src/documa/interfaces/citation.py"
       - "tests/test_rust_office_adapter.py"
+      - "tests/test_office_math_search.py"
       - ".github/workflows/office-parser.yml"
   workflow_dispatch:
     inputs:
@@ -95,7 +97,7 @@ jobs:
           ))
           subprocess.run([
               sys.executable, "-m", "pytest", "-q", "-o", "pythonpath=",
-              "tests/test_native_binding.py", "tests/test_rust_office_adapter.py",
+              "tests/test_native_binding.py", "tests/test_rust_office_adapter.py", "tests/test_office_math_search.py",
               "tests/test_pipeline_stage3.py", "tests/test_pipeline_stage5.py",
               "tests/test_citation_tools.py",
               f"--junitxml={office / 'reports' / 'documa-integration.xml'}",
@@ -137,6 +139,10 @@ jobs:
       - run: cargo +nightly fuzz run pptx -- -max_total_time=10
       - run: cargo +nightly fuzz run docx -- -max_total_time=10
       - run: cargo +nightly fuzz run xlsx -- -max_total_time=10
+      - run: python3 scripts/seed_math_fuzz.py
+      - run: cargo +nightly fuzz run math_omml -- -max_total_time=60 -max_len=65536
+      - run: cargo +nightly fuzz run math_excel -- -max_total_time=60 -max_len=65536
+      - run: cargo +nightly fuzz run math_mtef -- -max_total_time=60 -max_len=65536
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
