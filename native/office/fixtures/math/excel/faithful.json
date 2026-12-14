@@ -1,0 +1,12 @@
+[
+  ["-2^2", "(-2)^{2}"],
+  ["2^3^2", "(2^{3})^{2}"],
+  ["A1/(B1/C1)", "\\frac{\\mathrm{A1}}{(\\frac{\\mathrm{B1}}{\\mathrm{C1}})}"],
+  ["SQRT(A1^2+B1^2)", "\\sqrt{\\mathrm{A1}^{2}+\\mathrm{B1}^{2}}"],
+  ["SUM(A1:A10)", "\\operatorname{SUM}(\\mathrm{A1:A10})"],
+  ["'Vendor''s Q1'!$A1+B$2", "\\mathrm{'Vendor''s\\ Q1'!\\$A1}+\\mathrm{B\\$2}"],
+  ["IF(A1>0,A1,0)", "\\operatorname{IF}(\\mathrm{A1}>0,\\mathrm{A1},0)"],
+  ["future_Fn(,TRUE,3.2E-4%)", "\\operatorname{future\\_Fn}(,\\mathrm{TRUE},3.2E-4\\%)"],
+  ["\"A1\"&\"b\"\"c\"", "\\text{\"A1\"}\\&\\text{\"b\"\"c\"}"],
+  ["A1<>#N/A", "\\mathrm{A1}\\ne \\text{\\#N/A}"]
+]

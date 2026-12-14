@@ -50,6 +50,7 @@ pub fn parse_spreadsheet(
     let metadata = workbook.sheets_metadata().to_vec();
     validate_sheets(options, metadata.iter().map(|s| s.name.as_str()))?;
     let mut budget = ParseBudget::default();
+    let mut math = office_math::Equations::new(options);
     for (index, sheet) in metadata.iter().enumerate() {
         let hidden = sheet.visible != SheetVisible::Visible;
         if (!options.include_hidden && hidden)
@@ -135,7 +136,7 @@ pub fn parse_spreadsheet(
             .iter()
             .map(|d| format!("{}:{}", a1(d.start.0, d.start.1), a1(d.end.0, d.end.1)))
             .collect();
-        let unit = build_unit(
+        let mut unit = build_unit(
             (index, &sheet.name),
             hidden,
             cells,
@@ -144,6 +145,10 @@ pub fn parse_spreadsheet(
             "xls",
             &mut document.warnings,
         )?;
+        math.worksheet(&document, &mut unit, "Workbook", options, |r, c| {
+            !hidden && meta.visible(r, c)
+        })?;
+        math.finish_unit(&mut unit, &mut document.warnings, &options.limits)?;
         document.units.push(unit);
     }
     Ok(document)
@@ -160,6 +165,12 @@ struct SheetMeta {
     images: Vec<Value>,
     formats: BTreeMap<(u32, u32), String>,
 }
+impl SheetMeta {
+    fn visible(&self, r: u32, c: u32) -> bool {
+        !self.hidden_rows.contains(&r)
+            && !self.hidden_columns.iter().any(|&(a, b)| c >= a && c <= b)
+    }
+}
 fn validate_sheets<'a>(options: &ParseOptions, names: impl Iterator<Item = &'a str>) -> Result<()> {
     let names: Vec<_> = names.collect();
     for name in &options.sheets {
@@ -174,13 +185,7 @@ fn validate_sheets<'a>(options: &ParseOptions, names: impl Iterator<Item = &'a s
     Ok(())
 }
 fn selected(pos: (u32, u32), meta: &SheetMeta, options: &ParseOptions) -> Result<bool> {
-    if !options.include_hidden
-        && (meta.hidden_rows.contains(&pos.0)
-            || meta
-                .hidden_columns
-                .iter()
-                .any(|&(a, b)| pos.1 >= a && pos.1 <= b))
-    {
+    if !options.include_hidden && !meta.visible(pos.0, pos.1) {
         return Ok(false);
     }
     if let Some(range) = &options.cell_range {
@@ -377,7 +382,6 @@ fn build_unit(
                 "representation".into(),
                 json!(if options.sparse { "sparse" } else { "dense" }),
             ),
-            ("cell_records".into(), json!(records)),
             ("merged_ranges".into(), json!(meta.merged)),
             ("hyperlinks".into(), json!(meta.links)),
         ]);
@@ -411,6 +415,9 @@ fn build_unit(
                 });
             }
         }
+        block
+            .metadata
+            .insert("cell_records".into(), Value::Array(records));
         unit.blocks.push(block);
         unit.tables.push(Table {
             id: format!("table_{block_id}"),

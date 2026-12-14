@@ -73,6 +73,7 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
         })
         .unwrap_or_else(|| vec!["General".into()]);
     let mut budget = ParseBudget::default();
+    let mut math = office_math::Equations::new(options);
     for (index, sheet) in sheets.iter().enumerate() {
         let name = sheet
             .attr("name")
@@ -319,7 +320,80 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
                 budget.add_text(&graphic.to_string(), &options.limits)?;
             }
             meta.graphics.extend(graphics);
-            let drawing = parse_xml(package.get(&drawing_part)?, &options.limits)?;
+            let drawing = office_ooxml::xml::parse_content(package.get(&drawing_part)?, options)?;
+            if options.math_output != "off" && !drawing.descendants("oMath").is_empty() {
+                for (i, anchor) in drawing.children.iter().enumerate() {
+                    if !anchor.descendants("oMath").iter().any(|n| n.is_math) {
+                        continue;
+                    }
+                    let mut location = json!({"anchor_type":anchor.name,"drawing_part":drawing_part,"anchor_index":i+1});
+                    match anchor.name.as_str() {
+                        "oneCellAnchor" | "twoCellAnchor" => {
+                            let from = anchor
+                                .child("from")
+                                .ok_or_else(|| invalid("Missing equation anchor."))?;
+                            let number = |tag: &str, limit: u32| {
+                                from.child(tag)
+                                    .and_then(|n| n.text.trim().parse::<u32>().ok())
+                                    .filter(|&n| n < limit)
+                                    .ok_or_else(|| invalid("Invalid equation anchor."))
+                            };
+                            let (r, c) = (number("row", 1_048_576)?, number("col", 16_384)?);
+                            if !selected((r, c), &meta, options)? {
+                                continue;
+                            }
+                            location["row"] = json!(r + 1);
+                            location["column"] = json!(c + 1);
+                            location["address"] = json!(a1(r, c));
+                            for key in ["from", "to"] {
+                                if let Some(m) = anchor.child(key) {
+                                    location[key] = json!({"row":m.child("row").map(Node::content),"column":m.child("col").map(Node::content),"row_offset_emu":m.child("rowOff").map(Node::content),"column_offset_emu":m.child("colOff").map(Node::content)});
+                                }
+                            }
+                        }
+                        "absoluteAnchor" if options.cell_range.is_none() => {
+                            if let Some(pos) = anchor.child("pos") {
+                                location["position_emu"] = json!([pos.attr("x"), pos.attr("y")]);
+                            }
+                        }
+                        _ => continue,
+                    }
+                    for equation in drawing_equations(anchor) {
+                        budget.add_shapes(1, &options.limits)?;
+                        let original = equation
+                            .node
+                            .descendants("t")
+                            .iter()
+                            .map(|t| t.content())
+                            .collect::<String>();
+                        let locator = format!(
+                            "sheet[{}]/drawing[{}]/oMath[{}]",
+                            index + 1,
+                            i + 1,
+                            equation.node.ordinal
+                        );
+                        let source_ref = format!(
+                            "xlsx:sheet:{name}:drawing:{drawing_part}:{}",
+                            equation.node.ordinal
+                        );
+                        location["shape_path"] = json!(equation.path);
+                        math.add_omml(
+                            &document.source_hash,
+                            office_math::Occurrence {
+                                node: equation.node,
+                                part: &drawing_part,
+                                source_ref: &source_ref,
+                                locator,
+                                anchor: location.clone(),
+                                original: &original,
+                                display: true,
+                            },
+                            &options.limits,
+                            |_| false,
+                        )?;
+                    }
+                }
+            }
             for anchor in &drawing.children {
                 for blip in anchor.descendants("blip") {
                     if let Some(id) = blip.attr("embed")
@@ -333,7 +407,7 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
                 }
             }
         }
-        let unit = build_unit(
+        let mut unit = build_unit(
             (index, name),
             hidden,
             cells,
@@ -342,6 +416,10 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
             "xlsx",
             &mut document.warnings,
         )?;
+        math.worksheet(&document, &mut unit, &part, options, |r, c| {
+            !hidden && meta.visible(r, c)
+        })?;
+        math.finish_unit(&mut unit, &mut document.warnings, &options.limits)?;
         document.units.push(unit);
     }
     document.assets = package.assets("xl/media/", options);
@@ -382,6 +460,42 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
 fn invalid(message: &str) -> OfficeError {
     OfficeError::new("OOXML_WORKSHEET_INVALID", message, false)
 }
+struct DrawingEquation<'a> {
+    node: &'a Node,
+    path: Vec<usize>,
+}
+
+fn drawing_equations(anchor: &Node) -> Vec<DrawingEquation<'_>> {
+    fn visit<'a>(node: &'a Node, path: &mut Vec<usize>, out: &mut Vec<DrawingEquation<'a>>) {
+        if node.is_math && node.name == "oMath" {
+            out.push(DrawingEquation {
+                node,
+                path: path.clone(),
+            });
+            return;
+        }
+        if node.name == "AlternateContent" {
+            if let Some(n) = node.child("Choice").or_else(|| node.child("Fallback")) {
+                visit(n, path, out);
+            }
+            return;
+        }
+        let shape = matches!(node.name.as_str(), "sp" | "grpSp" | "graphicFrame");
+        if shape {
+            path.push(node.ordinal);
+        }
+        for child in &node.children {
+            visit(child, path, out);
+        }
+        if shape {
+            path.pop();
+        }
+    }
+    let mut out = Vec::new();
+    visit(anchor, &mut Vec::new(), &mut out);
+    out
+}
+
 // Translate relative A1 references; quoted strings and quoted sheet names are left intact.
 fn shift_formula(formula: &str, rows: i64, cols: i64) -> String {
     let bytes = formula.as_bytes();
