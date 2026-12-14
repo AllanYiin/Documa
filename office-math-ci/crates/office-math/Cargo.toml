@@ -1,0 +1,15 @@
+[package]
+name = "office-math"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+fuzzing = []
+
+[dependencies]
+cfb.workspace = true
+office-core = { path = "../office-core" }
+office-ooxml = { path = "../office-ooxml" }
+serde_json.workspace = true

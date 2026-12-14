@@ -1,0 +1,19 @@
+[package]
+name = "office-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+clap.workspace = true
+office-core = { path = "../office-core" }
+office-sheet = { path = "../office-sheet" }
+office-slide = { path = "../office-slide" }
+office-word = { path = "../office-word" }
+serde_json.workspace = true
+
+base64.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

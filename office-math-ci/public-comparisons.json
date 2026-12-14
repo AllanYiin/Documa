@@ -1,0 +1,292 @@
+[
+  {
+    "case": {
+      "path": "smoke.docx",
+      "format": "docx",
+      "sha256": "d8d0f2e8462fd8c228a5536266ba811c59bf96ee53cebbec3104034596d7821c",
+      "source": "Documa native/office/fixtures/smoke.docx",
+      "scope": "redistribution",
+      "license": "MIT",
+      "permission_file": "LICENSE",
+      "golden": "smoke.docx.json",
+      "golden_reviewed": true
+    },
+    "expected": [
+      {
+        "label": "Document",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "heading",
+            "text": "策略總覽",
+            "source_refs": [
+              "docx:part:word/document.xml:paragraph:1"
+            ],
+            "bbox": null
+          },
+          {
+            "kind": "paragraph",
+            "text": "Rust Office 保留文件結構與繁體中文。",
+            "source_refs": [
+              "docx:part:word/document.xml:paragraph:2"
+            ],
+            "bbox": null
+          },
+          {
+            "kind": "table",
+            "text": "格式 | 支援\nDOCX | 段落與表格",
+            "source_refs": [
+              "docx:part:word/document.xml:table:1"
+            ],
+            "bbox": null
+          }
+        ],
+        "tables": [
+          {
+            "rows": [
+              [
+                "格式",
+                "支援"
+              ],
+              [
+                "DOCX",
+                "段落與表格"
+              ]
+            ],
+            "source_refs": [
+              "docx:part:word/document.xml:table:1"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case": {
+      "path": "smoke.xls",
+      "format": "xls",
+      "sha256": "764bd6e11024bef900efad76578a6244b36c166976473607bc791a3de01dd582",
+      "source": "Documa native/office/fixtures/smoke.xls",
+      "scope": "redistribution",
+      "license": "MIT",
+      "permission_file": "LICENSE",
+      "golden": "smoke.xls.json",
+      "golden_reviewed": true
+    },
+    "expected": [
+      {
+        "label": "BIFF8資料",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "table",
+            "text": "項目 | 分數 | 加權\n相容性 | 21 | \n |  | \nBIFF8 合併儲存格 |  | ",
+            "source_refs": [
+              "xls:sheet:BIFF8資料:range:A1:C4"
+            ],
+            "bbox": null
+          }
+        ],
+        "tables": [
+          {
+            "rows": [
+              [
+                "項目",
+                "分數",
+                "加權"
+              ],
+              [
+                "相容性",
+                "21",
+                ""
+              ],
+              [
+                null,
+                null,
+                null
+              ],
+              [
+                "BIFF8 合併儲存格",
+                null,
+                null
+              ]
+            ],
+            "source_refs": [
+              "xls:sheet:BIFF8資料:range:A1:C4"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case": {
+      "path": "xlsx-unicode-formula.xlsx",
+      "format": "xlsx",
+      "sha256": "f5a7a7673f70da281b1697889f98520f1d229bf5f0ed0aa35d409ef68b9e6f37",
+      "source": "Documa native/office/fixtures/xlsx-unicode-formula.xlsx",
+      "scope": "redistribution",
+      "license": "MIT",
+      "permission_file": "LICENSE",
+      "golden": "xlsx-unicode-formula.xlsx.json",
+      "golden_reviewed": true
+    },
+    "expected": [
+      {
+        "label": "Unicode公式",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "table",
+            "text": "項目 | 單價 | 數量 | 總額\n臺灣市場 | 25 | 4 | \n日本語 | 10 | 3 | ",
+            "source_refs": [
+              "xlsx:sheet:Unicode公式:range:A1:D3"
+            ],
+            "bbox": null
+          }
+        ],
+        "tables": [
+          {
+            "rows": [
+              [
+                "項目",
+                "單價",
+                "數量",
+                "總額"
+              ],
+              [
+                "臺灣市場",
+                "25",
+                "4",
+                null
+              ],
+              [
+                "日本語",
+                "10",
+                "3",
+                null
+              ]
+            ],
+            "source_refs": [
+              "xlsx:sheet:Unicode公式:range:A1:D3"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case": {
+      "path": "pptx-multislide.pptx",
+      "format": "pptx",
+      "sha256": "518aabf0839db5d17bdd87e992c6c59821cd406a5149d4ef248da8b4cf638f93",
+      "source": "Documa native/office/fixtures/pptx-multislide.pptx",
+      "scope": "redistribution",
+      "license": "MIT",
+      "permission_file": "LICENSE",
+      "golden": "pptx-multislide.pptx.json",
+      "golden_reviewed": true
+    },
+    "expected": [
+      {
+        "label": "Slide 1",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "heading",
+            "text": "第一張投影片",
+            "source_refs": [
+              "pptx:slide:1:shape:1"
+            ],
+            "bbox": [
+              36.0,
+              21.62503937007874,
+              684.0,
+              111.62503937007874
+            ]
+          },
+          {
+            "kind": "paragraph",
+            "text": "摘要與範圍",
+            "source_refs": [
+              "pptx:slide:1:shape:2"
+            ],
+            "bbox": [
+              36.0,
+              126.0,
+              684.0,
+              482.37503937007875
+            ]
+          }
+        ],
+        "tables": []
+      },
+      {
+        "label": "Slide 2",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "heading",
+            "text": "第二張投影片",
+            "source_refs": [
+              "pptx:slide:2:shape:1"
+            ],
+            "bbox": [
+              36.0,
+              21.62503937007874,
+              684.0,
+              111.62503937007874
+            ]
+          },
+          {
+            "kind": "paragraph",
+            "text": "決策與後續行動",
+            "source_refs": [
+              "pptx:slide:2:shape:2"
+            ],
+            "bbox": [
+              36.0,
+              126.0,
+              684.0,
+              482.37503937007875
+            ]
+          }
+        ],
+        "tables": []
+      },
+      {
+        "label": "Slide 3",
+        "hidden": false,
+        "blocks": [
+          {
+            "kind": "heading",
+            "text": "第三張投影片",
+            "source_refs": [
+              "pptx:slide:3:shape:1"
+            ],
+            "bbox": [
+              36.0,
+              21.62503937007874,
+              684.0,
+              111.62503937007874
+            ]
+          },
+          {
+            "kind": "paragraph",
+            "text": "附錄",
+            "source_refs": [
+              "pptx:slide:3:shape:2"
+            ],
+            "bbox": [
+              36.0,
+              126.0,
+              684.0,
+              482.37503937007875
+            ]
+          }
+        ],
+        "tables": []
+      }
+    ]
+  }
+]

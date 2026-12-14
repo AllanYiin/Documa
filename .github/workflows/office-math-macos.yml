@@ -1,0 +1,60 @@
+name: Office Math macOS validation
+on:
+  push:
+    branches: ["codex/office-math-macos-20261215"]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: office-math-ci
+    shell: bash
+jobs:
+  macos:
+    name: Office Math / macOS / Python ${{ matrix.python }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+      - name: Verify source hashes and prepare public comparison cases
+        run: |
+          python proof.py prepare ../native/office/fixtures
+          python -m pip install maturin pytest jsonschema python-docx==1.2.0 openpyxl==3.1.2 python-pptx==1.0.2 xlwt==1.3.0 xlrd==2.0.1 psutil
+      - name: Rust checks and native build
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo build -p office-cli --locked
+          maturin build --release --locked -i "$(which python)" --out dist
+          python -m pip install --no-index --no-deps --target .wheel-smoke dist/*.whl
+      - name: Verify CLI and wheel, run the full suite and validate JUnit
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+          PYTHONPATH: .wheel-smoke
+        run: |
+          export OFFICE_CLI="$PWD/target/debug/office-cli"
+          python proof.py identify
+          python -m pytest -q -ra tests --junitxml=reports/pytest.xml
+          python proof.py audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-math-macos-${{ matrix.python }}
+          path: |
+            office-math-ci/reports/pytest.xml
+            office-math-ci/reports/identity.json
+            office-math-ci/sources.json
+          retention-days: 7
+          if-no-files-found: warn
