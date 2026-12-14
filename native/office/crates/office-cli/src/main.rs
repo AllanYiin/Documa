@@ -1,3 +1,4 @@
+mod markdown;
 mod output;
 
 use base64::Engine as _;
@@ -373,6 +374,10 @@ fn render_document(doc: OfficeDocument, format: OutputFormat, out: &mut impl Wri
         }
         OutputFormat::Markdown => {
             for unit in &doc.units {
+                if unit.metadata.contains_key("office_math") {
+                    markdown::write_unit(unit, out).map_err(io_error)?;
+                    continue;
+                }
                 writeln!(out, "# {}\n", md(&unit.label)).map_err(io_error)?;
                 for block in &unit.blocks {
                     if block.kind == "table" {
