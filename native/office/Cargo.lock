@@ -412,6 +412,7 @@ dependencies = [
  "office-slide",
  "office-word",
  "serde_json",
+ "windows-sys",
 ]
 
 [[package]]

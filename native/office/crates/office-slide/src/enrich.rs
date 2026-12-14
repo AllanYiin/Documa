@@ -1,5 +1,111 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+struct GroupTransform {
+    scale: [f64; 2],
+    offset: [f64; 2],
+}
+
+impl GroupTransform {
+    fn point(self, point: [f64; 2]) -> [f64; 2] {
+        [
+            self.offset[0] + point[0] * self.scale[0],
+            self.offset[1] + point[1] * self.scale[1],
+        ]
+    }
+
+    fn compose(self, inner: Self) -> Self {
+        Self {
+            scale: [
+                self.scale[0] * inner.scale[0],
+                self.scale[1] * inner.scale[1],
+            ],
+            offset: self.point(inner.offset),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ShapeSpace {
+    Slide,
+    Group(Option<GroupTransform>),
+}
+
+fn vector(node: &Node, child: &str, names: [&str; 2]) -> Option<[f64; 2]> {
+    let node = node.child(child)?;
+    let values = [
+        node.attr(names[0])?.parse().ok()?,
+        node.attr(names[1])?.parse().ok()?,
+    ];
+    values.into_iter().all(f64::is_finite).then_some(values)
+}
+
+fn simple_transform(node: &Node) -> bool {
+    node.attr("rot").is_none_or(|value| {
+        value
+            .parse::<i64>()
+            .is_ok_and(|angle| angle.rem_euclid(21_600_000) == 0)
+    }) && ["flipH", "flipV"]
+        .into_iter()
+        .all(|name| matches!(node.attr(name), None | Some("0" | "false")))
+}
+
+fn group_transform(group: &Node) -> Option<GroupTransform> {
+    let transform = group.child("grpSpPr")?.child("xfrm")?;
+    if !simple_transform(transform) {
+        return None;
+    }
+    let [x, y] = vector(transform, "off", ["x", "y"])?;
+    let [width, height] = vector(transform, "ext", ["cx", "cy"])?;
+    let [child_x, child_y] = vector(transform, "chOff", ["x", "y"])?;
+    let [child_width, child_height] = vector(transform, "chExt", ["cx", "cy"])?;
+    if width < 0.0 || height < 0.0 || child_width <= 0.0 || child_height <= 0.0 {
+        return None;
+    }
+    let scale = [width / child_width, height / child_height];
+    Some(GroupTransform {
+        scale,
+        offset: [x - child_x * scale[0], y - child_y * scale[1]],
+    })
+}
+
+fn shapes<'a>(node: &'a Node, space: ShapeSpace, out: &mut Vec<(&'a Node, ShapeSpace)>) {
+    for child in &node.children {
+        match child.name.as_str() {
+            "sp" | "pic" | "graphicFrame" | "cxnSp" => out.push((child, space)),
+            "grpSp" => {
+                let local = group_transform(child);
+                let composed = match space {
+                    ShapeSpace::Slide => local,
+                    ShapeSpace::Group(parent) => parent
+                        .zip(local)
+                        .map(|(parent, local)| parent.compose(local)),
+                };
+                shapes(child, ShapeSpace::Group(composed), out);
+            }
+            _ => shapes(child, space, out),
+        }
+    }
+}
+
+fn grouped_bbox(shape: &Node, transform: GroupTransform) -> Option<[f64; 4]> {
+    let local = shape
+        .child("xfrm")
+        .or_else(|| shape.child("spPr")?.child("xfrm"))?;
+    if !simple_transform(local) {
+        return None;
+    }
+    let [x, y] = vector(local, "off", ["x", "y"])?;
+    let [width, height] = vector(local, "ext", ["cx", "cy"])?;
+    if width < 0.0 || height < 0.0 {
+        return None;
+    }
+    let [x0, y0] = transform.point([x, y]);
+    let [x1, y1] = transform.point([x + width, y + height]);
+    let bbox = [x0, y0, x1, y1].map(|coordinate| coordinate / EMU_PER_POINT);
+    bbox.into_iter().all(f64::is_finite).then_some(bbox)
+}
+
 pub(super) fn enrich_slide(
     package: &OoxmlPackage,
     part: &str,
@@ -9,25 +115,18 @@ pub(super) fn enrich_slide(
     options: &ParseOptions,
     budget: &mut office_core::ParseBudget,
 ) -> Result<()> {
-    fn shapes<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
-        for child in &n.children {
-            if matches!(child.name.as_str(), "sp" | "pic" | "graphicFrame" | "cxnSp") {
-                out.push(child);
-            } else {
-                shapes(child, out);
-            }
-        }
-    }
     let mut nodes = Vec::new();
-    shapes(slide, &mut nodes);
+    shapes(slide, ShapeSpace::Slide, &mut nodes);
     let relationships = package.relationships(part)?;
-    for (index, node) in nodes.iter().enumerate() {
-        let source = format!("pptx:slide:{}:shape:{}", unit.number, index + 1);
-        if let Some(block) = unit
-            .blocks
-            .iter_mut()
-            .find(|b| b.source_refs.contains(&source))
-        {
+    let block_by_order: BTreeMap<_, _> = unit
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| Some((block.metadata.get("z_order")?.as_u64()?, index)))
+        .collect();
+    for (index, (node, space)) in nodes.into_iter().enumerate() {
+        if let Some(&block_index) = block_by_order.get(&(index as u64 + 1)) {
+            let block = &mut unit.blocks[block_index];
             if block.kind != "image" {
                 block.text = node.drawing_text();
             }
@@ -52,13 +151,32 @@ pub(super) fn enrich_slide(
                 let links: Vec<_> = node.descendants("hlinkClick").iter().filter_map(|link| relationships.iter().find(|r| Some(r.id.as_str()) == link.attr("id"))).map(|r| json!({"relationship_id": r.id, "target": r.target, "external": r.external()})).collect();
                 block.metadata.insert("hyperlinks".into(), json!(links));
             }
-            if node.descendants("xfrm").is_empty() && block.bbox.is_some() {
+            let warning = match space {
+                ShapeSpace::Group(transform) => {
+                    block.bbox = transform.and_then(|transform| grouped_bbox(node, transform));
+                    if block.bbox.is_none() {
+                        block.metadata.insert("visual".into(), json!(false));
+                        Some("Group or child geometry is missing or unsupported.")
+                    } else {
+                        None
+                    }
+                }
+                ShapeSpace::Slide
+                    if node.descendants("xfrm").is_empty() && block.bbox.is_some() =>
+                {
+                    Some("Shape geometry was inherited from its layout/master or unavailable.")
+                }
+                ShapeSpace::Slide => None,
+            };
+            if let Some(message) = warning {
                 block.confidence = "inferred".into();
                 warnings.push(Warning {
                     code: "INFERRED_GEOMETRY".into(),
-                    message: "Shape geometry was inherited from its layout/master or unavailable."
-                        .into(),
-                    context: BTreeMap::from([("source_ref".into(), json!(source))]),
+                    message: message.into(),
+                    context: BTreeMap::from([(
+                        "source_ref".into(),
+                        json!(block.source_refs.first()),
+                    )]),
                 });
             }
         }
@@ -126,6 +244,7 @@ pub(super) fn enrich_slide(
                 .join("\n");
         }
     }
+    sort_blocks(&mut unit.blocks);
     let graphics = package.graphics(part, options)?;
     for (index, graphic) in graphics.iter().enumerate() {
         let text = graphic

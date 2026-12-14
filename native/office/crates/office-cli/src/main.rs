@@ -1,9 +1,13 @@
+mod output;
+
 use base64::Engine as _;
 use clap::{Args as ClapArgs, Parser, Subcommand, ValueEnum};
 use office_core::{
     OfficeDocument, OfficeError, OfficeFormat, ParseOptions, Result, capabilities_value,
     detect_format, layout_schema_value, read_input,
 };
+use output::{OutputFile, ProtectedInputs};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -189,11 +193,17 @@ fn run() -> Result<()> {
         } => {
             let options = options.parse()?;
             let bytes = read_input(&path, &options.limits)?;
+            let inputs = ProtectedInputs::new(std::slice::from_ref(&path))?;
+            let target = output
+                .output
+                .as_deref()
+                .map(|path| inputs.plan(path))
+                .transpose()?;
             let doc = parse_document(&path, &bytes, &options)?;
             if let Some(dir) = &output.assets_dir {
-                export_assets(&doc, dir)?;
+                export_assets(&doc, dir, &inputs, target.as_ref())?;
             }
-            write_document(doc, output.format, output.output.as_deref())?;
+            write_document(doc, output.format, target.as_ref())?;
         }
         Command::Batch {
             directory,
@@ -207,7 +217,8 @@ fn run() -> Result<()> {
             let mut paths = Vec::new();
             collect(&directory, recursive, &mut paths)?;
             paths.sort();
-            fs::create_dir_all(&output_dir).map_err(io_error)?;
+            let inputs = ProtectedInputs::new(&paths)?;
+            let report_file = inputs.plan(&output_dir.join("batch-report.json"))?;
             let mut failures = Vec::new();
             let mut success = 0;
             for path in paths {
@@ -222,15 +233,19 @@ fn run() -> Result<()> {
                     format.extension()
                 ));
                 let result = (|| {
+                    let target_file = inputs.plan(&target)?;
+                    target_file.ensure_distinct(&report_file)?;
                     let bytes = read_input(&path, &options.limits)?;
                     let doc = parse_document(&path, &bytes, &options)?;
-                    if let Some(parent) = target.parent() {
-                        fs::create_dir_all(parent).map_err(io_error)?;
-                    }
                     if assets {
-                        export_assets(&doc, &target.with_extension("assets"))?;
+                        export_assets(
+                            &doc,
+                            &target.with_extension("assets"),
+                            &inputs,
+                            [&target_file, &report_file],
+                        )?;
                     }
-                    write_document(doc, format, Some(&target))
+                    write_document(doc, format, Some(&target_file))
                 })();
                 match result {
                     Ok(()) => success += 1,
@@ -238,11 +253,10 @@ fn run() -> Result<()> {
                 }
             }
             let report = serde_json::json!({"succeeded":success,"failed":failures.len(),"failures":failures});
-            fs::write(
-                output_dir.join("batch-report.json"),
-                serde_json::to_vec_pretty(&report).unwrap(),
-            )
-            .map_err(io_error)?;
+            report_file.write(|file| {
+                file.write_all(&serde_json::to_vec_pretty(&report).unwrap())
+                    .map_err(io_error)
+            })?;
             println!("{report}");
             if !failures.is_empty() {
                 return Err(OfficeError::new(
@@ -312,13 +326,21 @@ fn collect(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> Result<()> {
     }
     Ok(())
 }
-fn write_document(doc: OfficeDocument, format: OutputFormat, path: Option<&Path>) -> Result<()> {
-    // Parsing has already succeeded before opening any output file.
-    let mut out: Box<dyn Write> = if let Some(path) = path {
-        Box::new(fs::File::create(path).map_err(io_error)?)
+fn write_document(
+    doc: OfficeDocument,
+    format: OutputFormat,
+    output: Option<&OutputFile>,
+) -> Result<()> {
+    if let Some(output) = output {
+        output.write(|file| render_document(doc, format, file))
     } else {
-        Box::new(io::stdout().lock())
-    };
+        let mut stdout = io::stdout().lock();
+        render_document(doc, format, &mut stdout)?;
+        stdout.flush().map_err(io_error)
+    }
+}
+
+fn render_document(doc: OfficeDocument, format: OutputFormat, out: &mut impl Write) -> Result<()> {
     match format {
         OutputFormat::Jsonl => {
             for event in doc.into_event_iter() {
@@ -416,7 +438,7 @@ fn write_document(doc: OfficeDocument, format: OutputFormat, path: Option<&Path>
             }
         }
     }
-    out.flush().map_err(io_error)
+    Ok(())
 }
 fn md(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -428,7 +450,12 @@ fn md(text: &str) -> String {
 fn csv(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"\""))
 }
-fn export_assets(doc: &OfficeDocument, dir: &Path) -> Result<()> {
+fn export_assets<'a>(
+    doc: &OfficeDocument,
+    dir: &Path,
+    inputs: &ProtectedInputs,
+    reserved: impl IntoIterator<Item = &'a OutputFile>,
+) -> Result<()> {
     if doc
         .assets
         .iter()
@@ -440,24 +467,38 @@ fn export_assets(doc: &OfficeDocument, dir: &Path) -> Result<()> {
             true,
         ));
     }
-    fs::create_dir_all(dir).map_err(io_error)?;
+    let reserved: Vec<_> = reserved.into_iter().collect();
+    let manifest_file = inputs.plan(&dir.join("manifest.json"))?;
+    for output in &reserved {
+        manifest_file.ensure_distinct(output)?;
+    }
+    let mut assets = BTreeMap::new();
     let mut manifest = Vec::new();
     for asset in &doc.assets {
         let extension = Path::new(&asset.file_name)
             .extension()
             .and_then(|s| s.to_str())
-            .filter(|s| s.bytes().all(|c| c.is_ascii_alphanumeric()))
+            .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()))
             .unwrap_or("bin");
-        let filename = format!("{}.{}", asset.sha256, extension);
+        let filename = format!("{}.{}", asset.sha256, extension.to_ascii_lowercase());
+        if !assets.contains_key(&filename) {
+            let target = inputs.plan(&dir.join(&filename))?;
+            target.ensure_distinct(&manifest_file)?;
+            for output in &reserved {
+                target.ensure_distinct(output)?;
+            }
+            assets.insert(filename.clone(), (target, asset));
+        }
+        manifest.push(serde_json::json!({"id":asset.id,"file":filename,"source_ref":asset.source_ref,"sha256":asset.sha256,"alt_text":asset.alt_text}));
+    }
+    for (target, asset) in assets.into_values() {
         let data = base64::engine::general_purpose::STANDARD
             .decode(&asset.data_base64)
             .map_err(|e| OfficeError::new("INVALID_ASSET", e.to_string(), false))?;
-        fs::write(dir.join(&filename), data).map_err(io_error)?;
-        manifest.push(serde_json::json!({"id":asset.id,"file":filename,"source_ref":asset.source_ref,"sha256":asset.sha256,"alt_text":asset.alt_text}));
+        target.write(|file| file.write_all(&data).map_err(io_error))?;
     }
-    fs::write(
-        dir.join("manifest.json"),
-        serde_json::to_vec_pretty(&manifest).unwrap(),
-    )
-    .map_err(io_error)
+    manifest_file.write(|file| {
+        file.write_all(&serde_json::to_vec_pretty(&manifest).unwrap())
+            .map_err(io_error)
+    })
 }

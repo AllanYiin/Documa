@@ -257,11 +257,6 @@ pub(super) fn parse(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result
                             .get(style)
                             .map(String::as_str)
                             .ok_or_else(|| invalid("Invalid cell style index."))?;
-                        let kind = if raw.is_number() && formatting::is_date(format) {
-                            "datetime"
-                        } else {
-                            kind
-                        };
                         let record = cell_record(
                             pos,
                             raw,

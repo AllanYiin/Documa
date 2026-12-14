@@ -27,14 +27,114 @@ pub(super) fn builtin(id: u32) -> String {
     }
     .into()
 }
-pub(super) fn is_date(format: &str) -> bool {
-    let lower = format.to_ascii_lowercase();
-    !lower.starts_with("builtin:")
-        && !lower.contains('[')
-        && (lower.contains('y')
-            || lower.contains('d')
-            || lower.contains("h:")
-            || lower.contains("mm:ss"))
+#[derive(Clone, Copy)]
+enum FormatChar {
+    Code(char),
+    Literal(char),
+}
+
+fn format_chars(format: &str) -> Option<Vec<FormatChar>> {
+    let mut chars = format.chars();
+    let mut quoted = false;
+    let mut output = Vec::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => quoted = !quoted,
+            '\\' => output.push(FormatChar::Literal(chars.next()?)),
+            ch if quoted => output.push(FormatChar::Literal(ch)),
+            ch => output.push(FormatChar::Code(ch)),
+        }
+    }
+    (!quoted).then_some(output)
+}
+
+pub(super) fn is_date(format: &str, value: f64) -> bool {
+    if !format.bytes().any(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let Some(chars) = format_chars(format) else {
+        return false;
+    };
+    let code: String = chars
+        .iter()
+        .filter_map(|ch| match ch {
+            FormatChar::Code(ch) => Some(ch.to_ascii_lowercase()),
+            FormatChar::Literal(_) => None,
+        })
+        .collect();
+    if code.contains(['[', ']']) {
+        return false;
+    }
+    let sections: Vec<_> = code.split(';').collect();
+    let date = match sections.as_slice() {
+        [only] => *only,
+        [positive, negative] => {
+            if value < 0.0 {
+                *negative
+            } else {
+                *positive
+            }
+        }
+        [positive, negative, zero] | [positive, negative, zero, _] => {
+            if value == 0.0 {
+                *zero
+            } else if value < 0.0 {
+                *negative
+            } else {
+                *positive
+            }
+        }
+        _ => return false,
+    };
+    let date = date.replace("am/pm", "").replace("a/p", "");
+    let date = date
+        .rsplit_once('.')
+        .map_or(date.as_str(), |(main, fraction)| {
+            if main.ends_with('s') && !fraction.is_empty() && fraction.bytes().all(|ch| ch == b'0')
+            {
+                main
+            } else {
+                &date
+            }
+        });
+    date.contains(['y', 'm', 'd', 'h', 's'])
+        && date.chars().all(|ch| {
+            matches!(
+                ch,
+                'y' | 'm' | 'd' | 'h' | 's' | ' ' | '-' | '/' | ':' | '.' | ','
+            )
+        })
+}
+
+fn numeric_pattern(format: &str) -> Option<(String, String, String)> {
+    let chars = format_chars(format)?;
+    let start = chars
+        .iter()
+        .position(|ch| matches!(ch, FormatChar::Code(_)))?;
+    let end = chars
+        .iter()
+        .rposition(|ch| matches!(ch, FormatChar::Code(_)))?;
+    let literal = |chars: &[FormatChar]| {
+        chars
+            .iter()
+            .map(|ch| match ch {
+                FormatChar::Literal(ch) => *ch,
+                FormatChar::Code(_) => unreachable!("outside numeric pattern"),
+            })
+            .collect::<String>()
+    };
+    let pattern = chars[start..=end]
+        .iter()
+        .map(|ch| match ch {
+            FormatChar::Code(ch) => Some(*ch),
+            FormatChar::Literal(_) => None,
+        })
+        .collect::<Option<String>>()?;
+    Some((
+        literal(&chars[..start]),
+        pattern,
+        literal(&chars[end + 1..]),
+    ))
 }
 pub(super) fn display(
     raw: &Value,
@@ -54,7 +154,7 @@ pub(super) fn display(
     let Some(n) = raw.as_f64() else {
         return (basic.clone(), true, (kind == "datetime").then_some(basic));
     };
-    if is_date(format) || kind == "datetime" {
+    if kind == "datetime" {
         if !n.is_finite() || !(0.0..=2_958_465.999_99).contains(&n) {
             return (basic, false, None);
         }
@@ -78,50 +178,61 @@ pub(super) fn display(
     if matches!(format, "General" | "@") {
         return (basic, true, None);
     }
-    let percent = format.ends_with('%');
-    let pattern = format.trim_end_matches('%');
-    if !pattern.is_empty()
-        && pattern.chars().all(|c| matches!(c, '0' | '#' | ',' | '.'))
-        && pattern.matches('.').count() <= 1
-        && pattern
-            .split_once('.')
-            .is_none_or(|(_, fraction)| fraction.bytes().all(|c| c == b'0'))
+    let Some((prefix, pattern, suffix)) = numeric_pattern(format) else {
+        return (basic, false, None);
+    };
+    let percent = pattern.ends_with('%');
+    let pattern = pattern.strip_suffix('%').unwrap_or(&pattern);
+    let (integer, fraction) = pattern.split_once('.').unwrap_or((pattern, ""));
+    let grouped = matches!(integer, "#,##0" | "#,###");
+    if integer.is_empty()
+        || (!grouped && !integer.bytes().all(|ch| matches!(ch, b'0' | b'#')))
+        || !fraction.bytes().all(|ch| ch == b'0')
+        || fraction.len() > 15
+        || pattern.ends_with('.')
     {
-        let decimals = pattern.split_once('.').map(|(_, s)| s.len()).unwrap_or(0);
-        if decimals > 15 {
-            return (basic, false, None);
-        }
-        let value = if percent { n * 100.0 } else { n };
-        let mut result = format!("{value:.decimals$}");
-        if pattern.contains(',') {
-            let (integer, fraction) = result.split_once('.').unwrap_or((&result, ""));
-            let negative = integer.starts_with('-');
-            let digits = integer.trim_start_matches('-');
-            let mut grouped = String::new();
-            for (i, c) in digits.chars().enumerate() {
-                if i > 0 && (digits.len() - i) % 3 == 0 {
-                    grouped.push(',');
-                }
-                grouped.push(c);
-            }
-            result = format!(
-                "{}{}{}",
-                if negative { "-" } else { "" },
-                grouped,
-                if fraction.is_empty() {
-                    String::new()
-                } else {
-                    format!(".{fraction}")
-                }
-            );
-        } else if decimals == 0 && pattern.bytes().all(|c| c == b'0') {
-            let width = pattern.len();
-            result = format!("{:0>width$}", result);
-        }
-        if percent {
-            result.push('%');
-        }
-        return (result, true, None);
+        return (basic, false, None);
     }
-    (basic, false, None)
+    let value = if percent { n * 100.0 } else { n };
+    if !value.is_finite() {
+        return (basic, false, None);
+    }
+    let magnitude = value.abs();
+    let decimals = fraction.len();
+    let rendered = format!("{magnitude:.decimals$}");
+    let (digits, fraction) = rendered.split_once('.').unwrap_or((&rendered, ""));
+    let mut display = String::new();
+    if value < 0.0 {
+        display.push('-');
+    }
+    display.push_str(&prefix);
+    let required_digits = integer.bytes().filter(|&ch| ch == b'0').count();
+    let digits = if required_digits == 0 && digits == "0" {
+        ""
+    } else {
+        digits
+    };
+    display.extend(std::iter::repeat_n(
+        '0',
+        required_digits.saturating_sub(digits.len()),
+    ));
+    if grouped {
+        for (offset, digit) in digits.bytes().enumerate() {
+            if offset != 0 && (digits.len() - offset) % 3 == 0 {
+                display.push(',');
+            }
+            display.push(char::from(digit));
+        }
+    } else {
+        display.push_str(digits);
+    }
+    if !fraction.is_empty() {
+        display.push('.');
+        display.push_str(fraction);
+    }
+    if percent {
+        display.push('%');
+    }
+    display.push_str(&suffix);
+    (display, true, None)
 }
