@@ -1,0 +1,173 @@
+[
+  {
+    "coordinate_space": "cell_grid",
+    "event": "document_start",
+    "format": "xlsx",
+    "metadata": {
+      "chart_inventory_count": 0,
+      "defined_names": [],
+      "formula_mode": "formula_and_cached_value"
+    },
+    "schema_version": 1,
+    "source_hash": "d770f48824b7d50fdd1cfbac9ce5744cd346a60bffcc60aff12df71ee11b0355",
+    "source_name": "shared.xlsx",
+    "unit_count": 1,
+    "warnings": []
+  },
+  {
+    "event": "unit",
+    "unit": {
+      "blocks": [
+        {
+          "bbox": null,
+          "confidence": "high",
+          "id": "sheet1_region1",
+          "kind": "table",
+          "metadata": {
+            "cell_records": [
+              {
+                "address": "A1",
+                "cache_status": "present_unverified",
+                "column": 1,
+                "data_type": "float",
+                "date_iso": null,
+                "date_system": "1900",
+                "display_exact": true,
+                "display_text": "5",
+                "formula": "B1+$C$1+LEN(\"D1\")",
+                "number_format": "General",
+                "raw_value": 5.0,
+                "row": 1,
+                "source_ref": "xlsx:sheet:Data:cell:A1",
+                "value": "5"
+              },
+              {
+                "address": "B1",
+                "cache_status": "not_applicable",
+                "column": 2,
+                "data_type": "float",
+                "date_iso": null,
+                "date_system": "1900",
+                "display_exact": true,
+                "display_text": "1",
+                "formula": null,
+                "number_format": "General",
+                "raw_value": 1.0,
+                "row": 1,
+                "source_ref": "xlsx:sheet:Data:cell:B1",
+                "value": "1"
+              },
+              {
+                "address": "C1",
+                "cache_status": "not_applicable",
+                "column": 3,
+                "data_type": "float",
+                "date_iso": null,
+                "date_system": "1900",
+                "display_exact": true,
+                "display_text": "2",
+                "formula": null,
+                "number_format": "General",
+                "raw_value": 2.0,
+                "row": 1,
+                "source_ref": "xlsx:sheet:Data:cell:C1",
+                "value": "2"
+              },
+              {
+                "address": "A2",
+                "cache_status": "present_unverified",
+                "column": 1,
+                "data_type": "float",
+                "date_iso": null,
+                "date_system": "1900",
+                "display_exact": true,
+                "display_text": "7",
+                "formula": "B2+$C$1+LEN(\"D1\")",
+                "number_format": "General",
+                "raw_value": 7.0,
+                "row": 2,
+                "source_ref": "xlsx:sheet:Data:cell:A2",
+                "value": "7"
+              },
+              {
+                "address": "B2",
+                "cache_status": "not_applicable",
+                "column": 2,
+                "data_type": "float",
+                "date_iso": null,
+                "date_system": "1900",
+                "display_exact": true,
+                "display_text": "3",
+                "formula": null,
+                "number_format": "General",
+                "raw_value": 3.0,
+                "row": 2,
+                "source_ref": "xlsx:sheet:Data:cell:B2",
+                "value": "3"
+              }
+            ],
+            "hyperlinks": [],
+            "merged_ranges": [],
+            "page_ref_kind": "worksheet",
+            "range": "A1:C2",
+            "representation": "dense",
+            "worksheet": "Data"
+          },
+          "order_index": 1,
+          "source_refs": [
+            "xlsx:sheet:Data:range:A1:C2"
+          ],
+          "spans": [],
+          "text": "5 | 1 | 2\n7 | 3 | "
+        }
+      ],
+      "height": 2.0,
+      "hidden": false,
+      "id": "sheet_1",
+      "kind": "worksheet",
+      "label": "Data",
+      "metadata": {
+        "graphics": [],
+        "hidden_columns": [],
+        "hidden_rows": [],
+        "images": [],
+        "page_ref_kind": "worksheet",
+        "tables": [],
+        "visibility": "visible"
+      },
+      "number": 1,
+      "tables": [
+        {
+          "block_id": "sheet1_region1",
+          "id": "table_sheet1_region1",
+          "metadata": {
+            "merged_ranges": [],
+            "range": "A1:C2",
+            "representation": "dense",
+            "worksheet": "Data"
+          },
+          "rows": [
+            [
+              "5",
+              "1",
+              "2"
+            ],
+            [
+              "7",
+              "3",
+              null
+            ]
+          ],
+          "source_refs": [
+            "xlsx:sheet:Data:range:A1:C2"
+          ]
+        }
+      ],
+      "width": 3.0
+    }
+  },
+  {
+    "event": "document_end",
+    "status": "ok"
+  }
+]

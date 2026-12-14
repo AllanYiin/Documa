@@ -1,0 +1,85 @@
+[
+  {
+    "coordinate_space": "logical_flow",
+    "event": "document_start",
+    "format": "docx",
+    "metadata": {
+      "external_links": "metadata_only",
+      "page_model": "logical_flow",
+      "revision_mode": "final"
+    },
+    "schema_version": 1,
+    "source_hash": "8615efe934e5bd51a044cdf0e2bc974278683eb334c262ac712a04acedd0bb2b",
+    "source_name": "fraction.docx",
+    "unit_count": 1,
+    "warnings": [
+      {
+        "code": "UNSUPPORTED_WORD_STRUCTURE",
+        "context": {
+          "count": 1,
+          "element": "oMath",
+          "source_part": "word/document.xml"
+        },
+        "message": "oMath is not fully interpreted."
+      }
+    ]
+  },
+  {
+    "event": "unit",
+    "unit": {
+      "blocks": [
+        {
+          "bbox": null,
+          "confidence": "high",
+          "id": "word_b000001",
+          "kind": "paragraph",
+          "metadata": {
+            "annotation_refs": [],
+            "asset_ids": [],
+            "hyperlinks": [],
+            "images": [],
+            "source_part": "word/document.xml"
+          },
+          "order_index": 1,
+          "source_refs": [
+            "docx:part:word/document.xml:paragraph:1"
+          ],
+          "spans": [
+            {
+              "id": "word_b000001_run1",
+              "metadata": {},
+              "styles": [],
+              "text": "check="
+            },
+            {
+              "id": "word_b000001_run2",
+              "metadata": {},
+              "styles": [],
+              "text": "x"
+            },
+            {
+              "id": "word_b000001_run3",
+              "metadata": {},
+              "styles": [],
+              "text": "y"
+            }
+          ],
+          "text": "check=xy"
+        }
+      ],
+      "height": 1.0,
+      "hidden": false,
+      "id": "word_flow_1",
+      "kind": "logical_flow",
+      "label": "Document",
+      "metadata": {},
+      "number": 1,
+      "tables": [],
+      "width": 0.0
+    }
+  },
+  {
+    "event": "document_end",
+    "status": "ok"
+  }
+]
