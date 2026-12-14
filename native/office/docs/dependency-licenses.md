@@ -9,7 +9,8 @@ dependencies were selected from permissive-license projects:
 | --- | --- | --- |
 | base64 | Asset event encoding | MIT OR Apache-2.0 |
 | calamine | XLS workbook values/formulas and Excel date conversion | MIT |
-| cfb | OLE compound-file inspection for BIFF8 | MIT |
+| cfb | BIFF8 containers and Equation Native streams | MIT |
+| windows-sys 0.61.2 | Windows CLI file identity | MIT OR Apache-2.0 |
 | clap | Diagnostic CLI | MIT OR Apache-2.0 |
 | PyO3 | ABI3 Python binding | MIT OR Apache-2.0 |
 | quick-xml | Streaming OOXML parsing | MIT |
@@ -39,4 +40,13 @@ advice and does not replace upstream license texts.
 - `xlrd==2.0.1` (BSD): independent BIFF8 corpus comparison; test tooling only.
 - `jsonschema` (MIT): nested IR validation in tests; not included in the wheel.
 - Private regression documents are not distributed with this repository. License/permission records belong in the explicitly configured local corpus directory; the workspace MIT license does not apply to external documents.
-- Runtime dependency families remain unchanged; shared SHA-256 and serde dependencies are reused by additional workspace crates.
+
+## Office Math inventory update (2026-12-15)
+
+The math crate reuses cfb and serde_json. The Python OCR interface uses the
+standard library and a caller-supplied provider. No OCR model is bundled.
+The [independent fixture tool](../scripts/math-oracle/Cargo.toml) has a separate
+lockfile. It uses docboss-mtef and docboss-model 0.3.0, mt-mtef and mt-tex
+1.4.0, each declared MIT OR Apache-2.0. They are test-only dependencies.
+See [sample provenance](../fixtures/math/ole/README.md) for the synthetic
+equation objects. GitHub macOS validation used public MIT fixtures only.

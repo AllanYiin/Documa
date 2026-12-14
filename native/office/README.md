@@ -6,6 +6,8 @@
 
 ## 功能概覽
 
+使用 `--math-output latex` 將原生方程式或儲存格公式另列為 LaTeX，`--math-output both` 同時產生 MathML。預設關閉。資料介面、使用限制和重新收錄方式見 [Office Math](docs/api-reference.md) 與 [Documa 公式搜尋](../../docs/office-math.md)。
+
 - DOCX：段落、runs、標題、修訂檢視、表格跨度與巢狀表格、頁首頁尾、註腳／尾註／註解關聯、超連結與圖片關聯。
 - XLS（BIFF8）／XLSX：型別值、顯示文字、數字格式、日期系統、公式與快取狀態、合併範圍、隱藏工作表／列／欄、範圍選取與列批次。XLSX 額外提供 Tables、defined names、圖片 anchor 與圖表資料。
 - PPTX：實際投影片順序、隱藏狀態、relationships 備註配對、文字／表格／圖片 bbox、圖表儲存數據與 SmartArt 文字。
