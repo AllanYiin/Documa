@@ -1,0 +1,66 @@
+[
+  {
+    "coordinate_space": "slide_points",
+    "event": "document_start",
+    "format": "pptx",
+    "metadata": {
+      "chart_inventory_count": 0,
+      "page_ref_kind": "slide",
+      "smartart_inventory_count": 0
+    },
+    "schema_version": 1,
+    "source_hash": "266def6d6237ff7f0f79582a1dfceb0f6d12b5538366663c22c9089d796788c1",
+    "source_name": "fraction.pptx",
+    "unit_count": 1,
+    "warnings": []
+  },
+  {
+    "event": "unit",
+    "unit": {
+      "blocks": [
+        {
+          "bbox": [
+            1.0,
+            2.0,
+            101.0,
+            52.0
+          ],
+          "confidence": "high",
+          "id": "pptx_s1_b0001",
+          "kind": "paragraph",
+          "metadata": {
+            "alt_text": null,
+            "asset_ids": [],
+            "hyperlinks": [],
+            "shape_kind": "shape",
+            "shape_name": "Equation",
+            "z_order": 1
+          },
+          "order_index": 1,
+          "source_refs": [
+            "pptx:slide:1:shape:1"
+          ],
+          "spans": [],
+          "text": "ratio=xy"
+        }
+      ],
+      "height": 540.0,
+      "hidden": false,
+      "id": "slide_1",
+      "kind": "slide",
+      "label": "Slide 1",
+      "metadata": {
+        "graphics": [],
+        "page_ref_kind": "slide",
+        "source_part": "ppt/slides/slide1.xml"
+      },
+      "number": 1,
+      "tables": [],
+      "width": 720.0
+    }
+  },
+  {
+    "event": "document_end",
+    "status": "ok"
+  }
+]
