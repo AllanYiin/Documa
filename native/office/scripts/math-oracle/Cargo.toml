@@ -1,0 +1,13 @@
+[package]
+name = "math-oracle"
+version = "0.1.0"
+publish = false
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+docboss-mtef = "=0.3.0"
+docboss-model = "=0.3.0"
+mt-mtef = "=1.4.0"
+mt-tex = "=1.4.0"
