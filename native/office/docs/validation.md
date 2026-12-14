@@ -71,3 +71,9 @@ Linux sanitizer fuzz 需由其實際執行結果判定，不能使用 Windows co
 - 已收錄的受影響 Office 文件需從原始文件重新解析並重建索引，才會更新圖片位置、數值及儲存格引用。若回退，請用回退版本的 wheel、CLI 及 Documa adapter 一併重建這些資料。
 
 維護者更新工具參數時應同步更新本頁、CI 與測試；API 欄位見 [reference](api-reference.md)。
+
+## Office Math
+
+從 Documa 根目錄用配對的 0.2.1 wheel 執行 `python -m pytest -q -o pythonpath= tests/test_office_math_search.py tests/test_rust_office_adapter.py`。執行前確認 `rust_office.__file__` 指向預期建置，避免載入其他專案的原生模組。從 `native/office` 執行 `python scripts/seed_math_fuzz.py`，再用 Linux nightly 執行 math_omml、math_excel、math_mtef 三個目標各至少 60 秒。
+
+[獨立版 macOS 工作](https://github.com/AllanYiin/Documa/actions/runs/49378099537) 使用 0.2.0 和公開測試資料。Python 3.9 與 3.13 各 291 項通過。0.2.1 內嵌版另以本機 Windows 整合測試驗證。這次沒有合併或發行套件。詳見[收錄與回滾](../../../docs/office-math.md)。

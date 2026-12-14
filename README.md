@@ -245,6 +245,8 @@ print(result["warnings"])
 
 ### Rust Office
 
+本機內嵌 0.2.1 支援 Office Math。透過 Python 的 `office_options` 啟用公式收錄，以 LaTeX 或 Excel 原式搜尋，再從 `office_math_refs` 回查段落、投影片或儲存格。詳見[公式收錄與回滾](docs/office-math.md)。
+
 | 格式 | 原生抽取內容 | 來源語意 |
 | --- | --- | --- |
 | DOCX | 段落、runs、標題、修訂檢視、巢狀表格、註腳／註解、連結與圖片關聯。 | Logical flow，使用結構引用，不虛構 Word 排版頁碼。 |

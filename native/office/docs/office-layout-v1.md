@@ -45,3 +45,19 @@ CLI 亦逐筆轉換事件，單檔輸出 IO 失敗不能被視為成功完成。
 - 圖片 metadata mode 保留 hash 與來源，`data_base64=""` 並設 `metadata.data_omitted=true`。
 - 增加型別值、display/cache 狀態、圖片／超連結／註解關聯及 graphics metadata，詳見 [API reference](api-reference.md)。
 - 同版 parser 對相同內容的 IDs 與順序穩定；0.2 修正解析語意後，不能假設與 0.1 的 IDs／閱讀順序相同。下游應以 parser version 使快取失效。
+
+## 可選的數學表示
+
+`unit.metadata.office_math` 按閱讀順序保存每個公式。區塊的 `metadata.math_ids`、`cell_records[].math_ids` 或表格格位的 `math_ids` 指向同單元的 `id`。引用可重複，內容只存一份。未開啟、沒有可選取的公式時，這些欄位省略。事件次序和 v1 原有必填欄位不變。
+
+| 欄位 | 讀取規則 |
+|---|---|
+| `id`、`order` | `math_` 加來源身分 SHA-256，與檔名、輸出模式或列分批無關。序號在每個單元從 1 開始 |
+| `source_format`、`source_part`、`source_ref`、`locator` | 區分 omml、xls_formula、xlsx_formula、mtef3、mtef5 及 ole_unknown。以原始結構定位，勿用文字搜尋推測位置 |
+| `display`、`anchor` | inline、display、cell。`start` 與 `end` 依最終宿主文字的 Unicode 純量計算，左閉右開。row、column 從 1 起算，其他依物件提供 |
+| `original`、`source_asset_id` | 可取得的文字或預覽資產 ID，缺少時為 null |
+| `latex`、`mathml` | LaTeX 不帶美元符號，MathML 有完整 math 根元素。未要求 MathML 時為 null |
+| `requested_mode`、`effective_mode` | 儲存格用 faithful 或 mathematical，原生方程式用 native。無有效結果時後者為 null |
+| `status`、`codes` | converted 成功，fallback 保留忠實式。unsupported 或 invalid 兩種表示皆為 null，依 MATH／MTEF 診斷碼與來源回查 |
+
+接收端先建立 `id` 對照表，再依宿主引用取值。資料超限時整份文件失敗。單一方程式不支援時，其餘項目仍可讀。舊讀取器可忽略新增欄位，切回 `math_output="off"` 時也須將 `math_mode` 還原為 `faithful`。
