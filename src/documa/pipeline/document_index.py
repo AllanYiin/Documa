@@ -18,7 +18,7 @@ from documa.pipeline.page_refs import ensure_page_citation_map
 from documa.pipeline.search_metadata import DocumentSearchMetadata
 
 _PROJECTION_VERSION = "2"
-_SEARCH_METADATA = ("search_terms", "keyword_terms", "new_word_terms", "source_block_type", "role")
+_SEARCH_METADATA = ("search_terms", "keyword_terms", "new_word_terms", "source_block_type", "role", "office_math_refs", "office_cell_refs")
 
 
 @dataclass(slots=True)

@@ -178,6 +178,7 @@ def cite_block(document: DocumentIR, block_id: str, style: str = "page-bbox") ->
         return _error("BLOCK_NOT_FOUND", f"No block with id {block_id!r} in document.", block_id=block_id)
     kind, resolved = hit
     facts = _block_facts(document, kind, resolved)
+    metadata = (resolved[1] if kind == "page_block" else resolved).metadata
     label_meta = page_citation_metadata(facts["page_refs"], _page_citations(document))
     label = label_meta["citation_label"] or "no page reference"
     return {
@@ -192,6 +193,7 @@ def cite_block(document: DocumentIR, block_id: str, style: str = "page-bbox") ->
         "excerpt": facts["excerpt"],
         "title": facts["title"],
         "citation_string": _citation_string(style, label, facts, block_id),
+        **{key: metadata[key] for key in ("office_math_refs", "office_cell_refs") if metadata.get(key)},
     }
 
 
@@ -244,6 +246,8 @@ def cite_chunk(document: DocumentIR, chunk_id: str, style: str = "page-bbox") ->
         "source_blocks": sources,
         "citation_string": _citation_string(style, label, facts, chunk_id),
     }
+    if chunk.metadata.get("office_math_refs"):
+        result["office_math_refs"] = chunk.metadata["office_math_refs"]
     cell_refs = chunk.metadata.get("office_cell_refs")
     if cell_refs:
         result["office_cell_refs"] = cell_refs

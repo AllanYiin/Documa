@@ -357,6 +357,59 @@ def _attach_images(document: DocumentIR) -> None:
                 )
 
 
+def _math_blocks(page: PageIR, document: DocumentIR, options: ParseOptions) -> None:
+    """Project one searchable view per occurrence without changing the host text."""
+    equations = _sequence(page.metadata.get("office_math", []), "office_math")
+    if not equations:
+        return
+    hosts = {b.id: b for b in page.blocks}
+    for b in page.blocks:
+        for cell in b.metadata.get("cells", []):
+            for paragraph in cell.get("paragraphs", []):
+                hosts[paragraph["id"]] = b
+    seen: set[str] = set()
+    limit = int(options.metadata.get("_math_max_chars", 1200))
+    for item in equations:
+        item = _mapping(item, "office_math.item")
+        anchor = _mapping(item.get("anchor"), "office_math.anchor")
+        key = item.get("id")
+        if not isinstance(key, str) or not key or key in seen:
+            raise _layout_error("Missing or repeated Office Math identifier.")
+        seen.add(key)
+        if item.get("display") == "cell" and options.metadata.get("formula_mode") == "cached_value":
+            raise _layout_error("Unexpected cell formula in cached-only output.")
+        if item.get("status") not in {"converted", "fallback"}:
+            continue
+        tex = item.get("latex")
+        if not isinstance(tex, str) or not tex:
+            raise _layout_error("Converted equation lacks LaTeX.")
+        host = hosts.get(anchor.get("block_id"))
+        ref = {field: item[field] for field in ("id", "source_ref", "locator", "anchor", "status")}
+        if host:
+            host.metadata.setdefault("office_math_refs", []).append(ref)
+        original = item.get("original") or ""
+        body = "\n".join(dict.fromkeys(x for x in (tex, original) if x))
+        if len(body) > limit:
+            document.metadata["warnings"].append({"code": "MATH_INDEX_LIMIT", "id": key, "source_ref": ref["source_ref"]})
+            continue
+        meta = {"office_math_refs": [ref], "office_math_view": True}
+        if item["display"] == "cell":
+            meta["office_cell_refs"] = [{"worksheet": page.metadata["label"], "address": anchor["address"], "source_ref": ref["source_ref"]}]
+        elif host and host.text and "start" in anchor and not anchor.get("table_id"):
+            text = host.text.raw_text
+            left = text[max(0, anchor["start"] - 36):anchor["start"]]
+            right = text[anchor["end"]:anchor["end"] + 36]
+            snippet = (left + " … " + right).strip()
+            if (left or right) and len(body) + 1 + len(snippet) <= limit:
+                body += "\n" + snippet
+        page.blocks.append(BlockIR(
+            id=key, type=BlockType.TEXT, page_number=page.page_number,
+            text=TextContent(body), bbox=host.bbox if host else None,
+            source_refs=[ref["source_ref"]], order_index=len(page.blocks) + 1,
+            confidence=host.confidence if host else Confidence.UNKNOWN, metadata=meta,
+        ))
+
+
 class RustOfficeAdapter(ParserAdapter):
     """Map versioned rust_office events into Documa's existing IR."""
 
@@ -380,6 +433,18 @@ class RustOfficeAdapter(ParserAdapter):
         for key in ("asset_mode", "sheets", "cell_range", "batch_rows", "sparse", "limits", "external_links"):
             if key in options.metadata:
                 rust_options[key] = options.metadata[key]
+        output = options.metadata.get("math_output", "off")
+        mode = options.metadata.get("math_mode", "faithful")
+        if output != "off" or mode != "faithful":
+            features = rust_office.capabilities().get("office_math") or {}
+            if (output not in features.get("outputs", ()) or mode not in features.get("modes", ())
+                    or source_path.suffix[1:].lower() not in features.get("hosts", ())):
+                raise DocumaError(DocumaErrorDetail(
+                    code="RUST_OFFICE_MATH_UNAVAILABLE",
+                    message="Requested math extraction is unavailable. Install a compatible binding or select math_output=off.",
+                    recoverable=True,
+                ))
+            rust_options.update(math_output=output, math_mode=mode)
         try:
             stream = rust_office.open(source_path, rust_options)
         except Exception as exc:
@@ -425,6 +490,8 @@ class RustOfficeAdapter(ParserAdapter):
                     if document is None:
                         raise _layout_error("unit was emitted before document_start.")
                     page, tables = _page(event.get("unit"), coordinate_space)
+                    if output != "off":
+                        _math_blocks(page, document, options)
                     document.pages.append(page)
                     document.tables.extend(tables)
                 elif event_type == "asset":

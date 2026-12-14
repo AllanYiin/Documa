@@ -168,6 +168,7 @@ def process_document(
     office_provider: str = "auto",
     keyword_provider: str = "lingxi",
     source_url: str | None = None,
+    office_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     try:
         return process_cached_source(
@@ -183,6 +184,7 @@ def process_document(
                 "pdf_provider": pdf_provider,
                 "office_provider": office_provider,
                 "keyword_provider": keyword_provider,
+                **({"office_options": office_options} if office_options else {}),
             },
             lambda resolved, output: _process_local_document_tool(
                 resolved.path,
@@ -195,6 +197,7 @@ def process_document(
                 office_provider,
                 keyword_provider,
                 resolved,
+                office_options,
             ),
         )
     except DocumaError as exc:
@@ -212,6 +215,7 @@ def _process_local_document_tool(
     office_provider: str,
     keyword_provider: str,
     resolved: MaterializedSource,
+    office_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     output_dir = Path(out) if out else None
     asset_dir = output_dir / "assets" if output_dir else None
@@ -221,6 +225,10 @@ def _process_local_document_tool(
         export_formats = [export_formats]
     export_formats = export_formats or []
 
+    if office_options and (Path(source).suffix.lower() not in {".docx", ".pptx", ".xlsx", ".xls"}
+                           or office_provider == "python"):
+        return {"status": "error", "code": "RUST_OFFICE_MATH_UNAVAILABLE",
+                "message": "Office options require a supported Rust Office input."}
     source_is_pdf = Path(source).suffix.casefold() == ".pdf"
     effective_pdf_provider = (
         "pymupdf" if ocr and source_is_pdf and pdf_provider == "auto" else pdf_provider
@@ -232,7 +240,8 @@ def _process_local_document_tool(
             office_provider=office_provider,
         ).parse(
             source,
-            ParseOptions(languages=languages or ["auto"], asset_dir=asset_dir),
+            ParseOptions(languages=languages or ["auto"], asset_dir=asset_dir,
+                         metadata={**office_options, "_math_max_chars": max_chars} if office_options else {}),
         )
     except DocumaError as exc:
         return document_error_payload(exc)
@@ -271,6 +280,7 @@ def _process_local_document_tool(
                 "pdf_provider": effective_pdf_provider,
                 "office_provider": office_provider,
                 "keyword_provider": keyword_provider,
+                **({"office_options": office_options} if office_options else {}),
             },
         )
     payload = to_plain_data(pipeline_run.document)

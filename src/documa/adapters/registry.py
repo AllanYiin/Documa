@@ -108,6 +108,7 @@ class RustFirstOfficeAdapter(ParserAdapter):
 
             if (
                 suffix not in {".docx", ".pptx"}
+                or (options is not None and options.metadata.get("math_output", "off") != "off")
                 or exc.detail.code not in _FALLBACK_CODES
             ):
                 raise

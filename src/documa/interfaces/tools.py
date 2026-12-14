@@ -874,6 +874,7 @@ def _format_search_row(
                 "coverage": f'{row.get("query_matched_terms_count", row["matched_terms_count"])}/{term_count}',
                 "snippet": snippets[0]["snippet"] if snippets else "",
                 "read_chars": selection["recommended_read_chars"],
+                **{k: block.metadata[k] for k in ("office_math_refs", "office_cell_refs") if block.metadata.get(k)},
                 # Only worth tokens when it changes the next action.
                 "needs_next": selection["neighbors"]["needs_next"] or None,
             }
@@ -916,6 +917,7 @@ def _format_search_row(
         "neighbors": neighbors,
         "flags": selection["flags"],
     }
+    output.update({k: block.metadata[k] for k in ("office_math_refs", "office_cell_refs") if block.metadata.get(k)})
     if profile == "debug" or legacy_verbosity in {"standard", "debug"}:
         output.update(
             {
@@ -2424,6 +2426,7 @@ def ingest_document_tool(
     office_provider: str = "auto",
     keyword_provider: str = "lingxi",
     store_path: str | None = None,
+    office_options: dict[str, Any] | None = None,
 ) -> ToolPayload:
     if store_path is not None:
         try:
@@ -2431,10 +2434,23 @@ def ingest_document_tool(
             if not update_index:
                 raise CollectionStoreError("COLLECTION_INDEX_REQUIRED", "Packed ingestion commits its search index")
             before = packed.inspect()
+            if office_options:
+                digest = registry_store.compute_content_hash(Path(source))
+                variant = registry_store.office_variant(digest, office_options, lang, max_chars, keyword_provider)
+                previous = next((e for e in packed.list_documents()["documents"]
+                                 if e.get("office_variant") == variant), None)
+                if previous:
+                    return {"status": "ok", "document_id": previous["document_id"], "updated": False,
+                            "generation": before["generation"], "deduplicated": True}
+                if office_options.get("formula_mode") == "cached_value":
+                    before["generation"] = packed.retire_office_formulas(
+                        Path(source), before["generation"], variant
+                    )
             with TemporaryDirectory(prefix="documa-packed-ingest-") as scratch:
                 result = registry_store.ingest_document(
                     source, store_dir=scratch, lang=lang, max_chars=max_chars, ocr=ocr,
                     pdf_provider=pdf_provider, office_provider=office_provider, keyword_provider=keyword_provider,
+                    **({"office_options": office_options} if office_options else {}),
                 )
                 if result.get("status") != "ok":
                     return result
@@ -2463,6 +2479,7 @@ def ingest_document_tool(
         pdf_provider=pdf_provider,
         office_provider=office_provider,
         keyword_provider=keyword_provider,
+        **({"office_options": office_options} if office_options else {}),
     )
     # Keep the derived collection index coherent with the registry: upsert the
     # ingested document (a content-hash no-op for dedup hits) and drop rows of

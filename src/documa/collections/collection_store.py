@@ -431,6 +431,24 @@ class CollectionStore:
             ]
             return {"status": "ok", "document_count": len(documents), "documents": documents}
 
+    def retire_office_formulas(self, source: Path, expected_generation: int, variant: str) -> int:
+        """Do not expose old formula hits while rebuilding a cached-only view."""
+        from documa.collections.registry import compute_content_hash
+
+        digest = compute_content_hash(source)
+        path = source.resolve().as_posix()
+        with self._write(expected_generation) as (conn, header):
+            entries = conn.execute("SELECT document_id,entry FROM packed_documents WHERE status='active'").fetchall()
+            previous = []
+            for row in entries:
+                entry = _decoded(row["entry"])
+                same_source = entry.get("content_hash") == digest or entry.get("source_path") == path
+                if same_source and entry.get("office_variant") != variant:
+                    previous.append(row["document_id"])
+            for identifier in previous:
+                _retire_document(conn, header["collection_id"], identifier, "superseded")
+            return _advance(conn, header) if previous else expected_generation
+
     def put_document(
         self, entry: dict[str, Any], payload: dict[str, Any], expected_generation: int | None = None,
         *, assets: dict[str, bytes] | None = None, source_bytes: bytes | None = None,
