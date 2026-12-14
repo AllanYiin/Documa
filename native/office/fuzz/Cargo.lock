@@ -336,6 +336,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "office-math"
+version = "0.2.1"
+dependencies = [
+ "cfb",
+ "office-core",
+ "office-ooxml",
+ "serde_json",
+]
+
+[[package]]
 name = "office-ooxml"
 version = "0.2.1"
 dependencies = [
@@ -354,6 +364,7 @@ dependencies = [
  "calamine",
  "cfb",
  "office-core",
+ "office-math",
  "office-ooxml",
  "quick-xml",
  "serde_json",
@@ -364,6 +375,7 @@ name = "office-slide"
 version = "0.2.1"
 dependencies = [
  "office-core",
+ "office-math",
  "office-ooxml",
  "quick-xml",
  "serde_json",
@@ -374,6 +386,7 @@ name = "office-word"
 version = "0.2.1"
 dependencies = [
  "office-core",
+ "office-math",
  "office-ooxml",
  "quick-xml",
  "serde_json",
@@ -431,6 +444,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "office-core",
+ "office-math",
  "office-ooxml",
  "office-sheet",
  "office-slide",
