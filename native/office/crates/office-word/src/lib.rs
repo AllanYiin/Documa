@@ -2,6 +2,7 @@ use office_core::{
     Block, LogicalUnit, OfficeDocument, OfficeFormat, ParseBudget, ParseOptions, Result, Span,
     Table,
 };
+use office_math::{Equations, Occurrence};
 use office_ooxml::{Node, OoxmlPackage, asset_id, parse_xml};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -29,6 +30,8 @@ pub fn parse_docx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
         .map(|b| parse_xml(b, &options.limits))
         .transpose()?;
     let mut context = Context {
+        hash: &document.source_hash,
+        math: Equations::new(options),
         package: &package,
         options,
         budget: ParseBudget::default(),
@@ -39,7 +42,7 @@ pub fn parse_docx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
         list_counters: BTreeMap::new(),
     };
     let mut unit = LogicalUnit::new("word_flow_1", 1, "Document", "logical_flow");
-    let main = parse_xml(package.get("word/document.xml")?, &options.limits)?;
+    let main = office_ooxml::xml::parse_content(package.get("word/document.xml")?, options)?;
     if main.name != "document" || main.child("body").is_none() {
         return Err(office_core::OfficeError::new(
             "OOXML_DOCUMENT_INVALID",
@@ -56,7 +59,22 @@ pub fn parse_docx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
         "oMath",
         "oMathPara",
     ] {
-        let count = main.descendants(tag).len();
+        // When enabled, selected equations have per-occurrence diagnostics.
+        if options.math_output != "off" && matches!(tag, "oMath" | "oMathPara") {
+            continue;
+        }
+        let count = main
+            .descendants(tag)
+            .iter()
+            .filter(|n| {
+                options.math_output == "off"
+                    || tag != "object"
+                    || !n
+                        .descendants("OLEObject")
+                        .iter()
+                        .any(|o| office_math::is_equation(o))
+            })
+            .count();
         if count > 0 {
             document.warnings.push(office_core::Warning {
                 code: "UNSUPPORTED_WORD_STRUCTURE".into(),
@@ -77,7 +95,7 @@ pub fn parse_docx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
         ("comments", "comment"),
     ] {
         for part in package.related_by_type("word/document.xml", rel_type)? {
-            let root = parse_xml(package.get(&part)?, &options.limits)?;
+            let root = office_ooxml::xml::parse_content(package.get(&part)?, options)?;
             if matches!(rel_type, "footnotes" | "endnotes" | "comments") {
                 for annotation in &root.children {
                     let id = annotation.attr("id").unwrap_or("");
@@ -137,11 +155,32 @@ pub fn parse_docx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
             }
         }
     }
+    context
+        .math
+        .finish_unit(&mut unit, &mut document.warnings, &options.limits)?;
     document.units.push(unit);
     Ok(document)
 }
 
+struct Position<'a> {
+    preview: Option<&'a str>,
+    node: &'a Node,
+    start: usize,
+    end: usize,
+    display: bool,
+}
+
+fn hidden(n: &Node, options: &ParseOptions) -> bool {
+    n.name == "r"
+        && !options.include_hidden
+        && n.children
+            .iter()
+            .any(|p| p.name == "rPr" && p.child("vanish").is_some_and(on))
+}
+
 struct Context<'a> {
+    hash: &'a str,
+    math: Equations,
     package: &'a OoxmlPackage,
     options: &'a ParseOptions,
     budget: ParseBudget,
@@ -175,8 +214,13 @@ impl Context<'_> {
                     self.container(branch, part, kind, parent, unit)?;
                 }
             }
+            "oMathPara" | "oMath" if self.options.math_output != "off" && node.is_math => {
+                if let Some(block) = self.paragraph(node, part, kind, None)? {
+                    unit.blocks.push(block);
+                }
+            }
             "p" => {
-                if let Some(block) = self.paragraph(node, part, kind)? {
+                if let Some(block) = self.paragraph(node, part, kind, None)? {
                     unit.blocks.push(block);
                 }
             }
@@ -192,31 +236,88 @@ impl Context<'_> {
         Ok(())
     }
     fn run_text(&self, node: &Node) -> String {
-        if self.excluded(node)
-            || (node.name == "r"
-                && !self.options.include_hidden
-                && node
-                    .child("rPr")
-                    .is_some_and(|p| p.child("vanish").is_some_and(on)))
+        let mut text = String::new();
+        self.collect_text(node, &mut text, None, false);
+        text
+    }
+
+    fn collect_text<'n>(
+        &self,
+        node: &'n Node,
+        text: &mut String,
+        mut equations: Option<&mut Vec<Position<'n>>>,
+        display: bool,
+    ) {
+        if self.excluded(node) || hidden(node, self.options) {
+            return;
+        }
+        let display = display || (node.is_math && node.name == "oMathPara");
+        if node.name == "object"
+            && let Some(items) = equations.as_deref_mut()
+            && let Some(ole) = node
+                .descendants("OLEObject")
+                .into_iter()
+                .find(|n| office_math::is_equation(n))
         {
-            return String::new();
+            let preview = node
+                .descendants("imagedata")
+                .first()
+                .and_then(|n| n.attr("id"));
+            items.push(Position {
+                node: ole,
+                start: text.len(),
+                end: text.len(),
+                display,
+                preview,
+            });
+            return;
+        }
+        if node.is_math
+            && node.name == "oMath"
+            && let Some(items) = equations
+        {
+            let start = text.len();
+            self.collect_text(node, text, None, display);
+            items.push(Position {
+                preview: None,
+                node,
+                display,
+                start,
+                end: text.len(),
+            });
+            return;
         }
         match node.name.as_str() {
-            "AlternateContent" => node
-                .child("Choice")
-                .or_else(|| node.child("Fallback"))
-                .map(|n| self.run_text(n))
-                .unwrap_or_default(),
-            "t" | "delText" => node.content(),
-            "tab" => "\t".into(),
-            "br" | "cr" => "\n".into(),
-            "instrText" | "rPr" | "pPr" | "drawing" | "pict" => String::new(),
-            _ => node.children.iter().map(|c| self.run_text(c)).collect(),
+            "AlternateContent" => {
+                if let Some(n) = node.child("Choice").or_else(|| node.child("Fallback")) {
+                    self.collect_text(n, text, equations, display);
+                }
+            }
+            "t" | "delText" => text.push_str(&node.content()),
+            "tab" => text.push('\t'),
+            "br" | "cr" => text.push('\n'),
+            "instrText" | "rPr" | "pPr" | "drawing" | "pict" => (),
+            _ => {
+                for child in &node.children {
+                    self.collect_text(child, text, equations.as_deref_mut(), display);
+                }
+            }
         }
     }
     fn visible_nodes<'a>(&self, node: &'a Node, name: &str, out: &mut Vec<&'a Node>) {
         if self.excluded(node) {
             return;
+        }
+        if self.options.math_output != "off" {
+            if hidden(node, self.options) {
+                return;
+            }
+            if node.name == "AlternateContent" {
+                if let Some(branch) = node.child("Choice").or_else(|| node.child("Fallback")) {
+                    self.visible_nodes(branch, name, out);
+                }
+                return;
+            }
         }
         if node.name == name {
             out.push(node);
@@ -230,9 +331,17 @@ impl Context<'_> {
         node: &Node,
         part: &str,
         forced_kind: Option<&str>,
+        cell: Option<(&str, usize, usize)>,
     ) -> Result<Option<Block>> {
         self.paragraph_index += 1;
-        let text = self.run_text(node);
+        let mut positions = Vec::new();
+        let mut text = String::new();
+        self.collect_text(
+            node,
+            &mut text,
+            (self.options.math_output != "off").then_some(&mut positions),
+            false,
+        );
         self.budget.add_text(&text, &self.options.limits)?;
         let props = node.child("pPr");
         let style = props
@@ -251,6 +360,52 @@ impl Context<'_> {
             format!("docx:part:{part}:paragraph:{}", self.paragraph_index),
         );
         block.metadata.insert("source_part".into(), json!(part));
+        if !positions.is_empty() {
+            let mut ids = Vec::with_capacity(positions.len());
+            // Move through the trimmed paragraph once, using Unicode scalar offsets.
+            let left = text.len() - text.trim_start().len();
+            let right = left + block.text.len();
+            let (mut pos, mut offset) = (left, 0);
+            let options = self.options;
+            for p in positions {
+                let begin = p.start.clamp(left, right);
+                let finish = p.end.clamp(left, right);
+                let start = offset + text[pos..begin].chars().count();
+                let end = start + text[begin..finish].chars().count();
+                pos = finish;
+                offset = end;
+                let mut anchor = json!({"block_id":block.id,"paragraph_index":self.paragraph_index,"start":start,"end":end});
+                if let Some((table, row, column)) = cell {
+                    anchor["table_id"] = json!(format!("table_{table}"));
+                    anchor["row"] = json!(row);
+                    anchor["column"] = json!(column);
+                }
+                if self.options.extract_images
+                    && let Some(rid) = p.preview
+                {
+                    anchor["preview_rel"] = json!(rid);
+                }
+                let candidate = Occurrence {
+                    node: p.node,
+                    part,
+                    locator: format!("p[{}]/{}[{}]", node.ordinal, p.node.name, p.node.ordinal),
+                    source_ref: &block.source_refs[0],
+                    anchor,
+                    original: &text[p.start..p.end],
+                    display: p.display,
+                };
+                ids.push(if p.node.is_math {
+                    self.math
+                        .add_omml(self.hash, candidate, &options.limits, |n| {
+                            hidden(n, options)
+                        })?
+                } else {
+                    self.math
+                        .add_ole(self.hash, candidate, self.package, &options.limits)?
+                });
+            }
+            block.metadata.insert("math_ids".into(), json!(ids));
+        }
         if let Some(style) = style {
             block.metadata.insert("style_name".into(), json!(style));
         }
@@ -352,10 +507,10 @@ impl Context<'_> {
             json!(images.iter().map(|i| &i["asset_id"]).collect::<Vec<_>>()),
         );
         block.metadata.insert("images".into(), json!(images));
-        if block.text.is_empty() && images.is_empty() {
+        if block.text.is_empty() && images.is_empty() && !block.metadata.contains_key("math_ids") {
             return Ok(None);
         }
-        if block.text.is_empty() {
+        if block.text.is_empty() && !images.is_empty() {
             block.kind = "image".into();
         }
         Ok(Some(block))
@@ -479,7 +634,9 @@ impl Context<'_> {
                 let mut nested = Vec::new();
                 for child in &cell.children {
                     if child.name == "p" {
-                        if let Some(block) = self.paragraph(child, part, None)? {
+                        if let Some(block) =
+                            self.paragraph(child, part, None, Some((&id, r + 1, c + 1)))?
+                        {
                             text.push(block.text.clone());
                             paragraphs.push(block);
                         }
@@ -500,6 +657,16 @@ impl Context<'_> {
                 } else {
                     let anchor = cells.len();
                     cells.push(json!({"row": r + 1, "column": c + 1, "rowspan": 1, "colspan": colspan, "text": text, "source_ref": format!("docx:part:{part}:table:{index}:cell:{},{}", r + 1, c + 1), "paragraphs": paragraphs, "nested_table_ids": nested}));
+                    if self.options.math_output != "off" {
+                        let ids: Vec<_> = paragraphs
+                            .iter()
+                            .filter_map(|p| p.metadata.get("math_ids")?.as_array())
+                            .flatten()
+                            .collect();
+                        if !ids.is_empty() {
+                            cells[anchor]["math_ids"] = json!(ids);
+                        }
+                    }
                     if merge.is_some() {
                         for col in c..c + colspan {
                             next_vertical.insert(col, anchor);
