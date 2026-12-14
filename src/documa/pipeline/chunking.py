@@ -204,6 +204,17 @@ class ChunkingStage(PipelineStage):
             for block in blocks:
                 if block.type in {BlockType.PAGE_HEADER, BlockType.PAGE_FOOTER, BlockType.TOC, BlockType.UNKNOWN}:
                     continue
+                if block.metadata.get("office_math_view"):
+                    flush()
+                    body = block_text(block)
+                    if len(body) <= max_chars:
+                        buffer_texts.append(body)
+                        buffer_blocks.append(block)
+                        flush(kind="office_math", cell_refs=block.metadata.get("office_cell_refs"))
+                        document.chunks[-1].metadata["office_math_refs"] = block.metadata["office_math_refs"]
+                    else:
+                        document.metadata.setdefault("warnings", []).append({"code": "MATH_INDEX_LIMIT", "id": block.id})
+                    continue
                 if block.type == BlockType.TABLE and document.parser == "rust_office":
                     cells = office_sparse_cells(block)
                     if cells is not None:
@@ -411,6 +422,15 @@ class ChunkingStage(PipelineStage):
                     )
                 continue
 
+            if block.metadata.get("office_math_view"):
+                body = document_block_text(document, block)
+                if len(body) <= max_chars:
+                    append_chunk(block, body, "office_math", {
+                        k: block.metadata[k] for k in ("office_math_refs", "office_cell_refs") if k in block.metadata
+                    })
+                else:
+                    document.metadata.setdefault("warnings", []).append({"code": "MATH_INDEX_LIMIT", "id": block.id})
+                continue
             text = clean_retrieval_text(document_block_text(document, block))
             for index, piece in enumerate(_split_text_within_block(text, max_chars), start=1):
                 append_chunk(

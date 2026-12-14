@@ -323,6 +323,8 @@ class BlockTreeBuildingStage(PipelineStage):
                         "role": "figure_text" if figure_parent else "body",
                         "source_block_type": source.type.value,
                         "build_strategy": "page_local_block",
+                        **{k: source.metadata[k] for k in ("office_math_view", "office_math_refs", "office_cell_refs")
+                           if source.metadata.get(k)},
                         **page_citation_metadata(source_pages, page_citations),
                         **({"paragraph_continuation": chains[source.id]} if source.id in chains else {}),
                         "source_range": {

@@ -122,20 +122,38 @@ def get_entry(store_dir: str | Path, document_id: str) -> dict[str, Any] | None:
 
 def resolve_ir_path(store_dir: str | Path, document_id: str) -> Path | None:
     entry = get_entry(store_dir, document_id)
-    if entry is None:
+    if entry is None or (entry.get("office_variant") and entry.get("status") != "active"):
         return None
     return Path(store_dir) / Path(PurePosixPath(entry["ir_path"]))
 
 
-def _find_active_by_hash(registry: dict[str, Any], content_hash: str) -> dict[str, Any] | None:
+def _find_active_by_hash(registry: dict[str, Any], content_hash: str, variant: str = "") -> dict[str, Any] | None:
     return next(
         (
             entry
             for entry in registry["documents"]
             if entry.get("content_hash") == content_hash and entry.get("status") == "active"
+            and entry.get("office_variant", "") == variant
         ),
         None,
     )
+
+
+def office_variant(content_hash: str, office_options: dict[str, Any] | None, lang: str, max_chars: int,
+                   keyword_provider: str) -> str:
+    variant = ""
+    if office_options:
+        from documa.adapters.rust_office_adapter import EXPECTED_PACKAGE_VERSION
+        params = {"math_output": "off", "math_mode": "faithful", "formula_mode": "formula_and_cached_value",
+                  "include_hidden": False, "revision_mode": "final", "sparse": False,
+                  "batch_rows": 0, "cell_range": None, "sheets": [], "external_links": "metadata_only",
+                  "asset_mode": "inline", "limits": {}}
+        if not isinstance(office_options, dict) or set(office_options) - params.keys():
+            raise ValueError("Invalid Office options.")
+        params.update(office_options)
+        settings = [content_hash, EXPECTED_PACKAGE_VERSION, "office-math-1", params, lang, max_chars, keyword_provider]
+        variant = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+    return variant
 
 
 def ingest_document(
@@ -148,6 +166,7 @@ def ingest_document(
     office_provider: str = "auto",
     keyword_provider: str = "lingxi",
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+    office_options: dict[str, Any] | None = None,
 ) -> ToolPayload:
     """Parse + process a document into the store and register a document_id.
 
@@ -163,13 +182,17 @@ def ingest_document(
     store = Path(store_dir)
     content_hash = compute_content_hash(source_path)
     document_id = document_id_for_hash(content_hash)
+    try:
+        variant = office_variant(content_hash, office_options, lang, max_chars, keyword_provider)
+    except (TypeError, ValueError) as exc:
+        return {"status": "error", "code": "INVALID_OPTIONS", "message": str(exc)}
     locks = store / ".ingest-locks"
     locks.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(str(locks / f"{document_id}.lock"), timeout=lock_timeout):
             return _ingest_document_under_lock(
                 source_path, store, content_hash, document_id, lang, max_chars, ocr, pdf_provider,
-                office_provider, keyword_provider, lock_timeout,
+                office_provider, keyword_provider, lock_timeout, office_options, variant,
             )
     except Timeout:
         return {
@@ -181,6 +204,7 @@ def ingest_document(
 def _ingest_document_under_lock(
     source_path: Path, store: Path, content_hash: str, document_id: str, lang: str, max_chars: int,
     ocr: bool, pdf_provider: str, office_provider: str, keyword_provider: str, lock_timeout: float,
+    office_options: dict[str, Any] | None = None, variant: str = "",
 ) -> ToolPayload:
     from documa.pipeline.document_processing import process_document
 
@@ -190,7 +214,7 @@ def _ingest_document_under_lock(
             registry = load_registry(store)
             if registry.get("code") == "REGISTRY_CORRUPTED":
                 return registry
-            existing = _find_active_by_hash(registry, content_hash)
+            existing = _find_active_by_hash(registry, content_hash, variant)
             if existing is not None:
                 return {
                     "status": "ok",
@@ -201,6 +225,30 @@ def _ingest_document_under_lock(
     except Timeout:
         return _lock_timeout_payload(store)
 
+    # Privacy changes retire previous searchable versions before parsing.
+    if office_options and office_options.get("formula_mode") == "cached_value":
+        from documa.collections.sqlite_index import remove_document_index
+        from documa.storage.payloads import write_payload
+        try:
+            with _registry_write_lock(store, lock_timeout):
+                registry = load_registry(store)
+                if registry.get("status") == "error":
+                    return registry
+                for prior in registry["documents"]:
+                    if prior.get("status") != "active":
+                        continue
+                    if prior.get("content_hash") != content_hash and prior.get("source_path") != source_path.resolve().as_posix():
+                        continue
+                    removed = remove_document_index(store, prior["document_id"])
+                    if removed.get("status") == "error":
+                        return removed
+                    prior["status"] = "superseded"
+                    write_payload(_documents_dir(store) / prior["document_id"] / "ingest.json", prior)
+                _save_registry(store, registry)
+        except Timeout:
+            return _lock_timeout_payload(store)
+    if variant:
+        document_id = document_id_for_hash(variant)
     # Expensive work happens unlocked.
     document_dir = _documents_dir(store) / document_id
     result = process_document(
@@ -212,6 +260,7 @@ def _ingest_document_under_lock(
         pdf_provider=pdf_provider,
         office_provider=office_provider,
         keyword_provider=keyword_provider,
+        **({"office_options": office_options} if office_options else {}),
     )
     if result.get("status") != "ok":
         return result
@@ -224,6 +273,7 @@ def _ingest_document_under_lock(
         "source_name": source_path.name,
         "content_hash": content_hash,
         "ir_path": str(ir_rel),
+        **({"office_variant": variant} if variant else {}),
         "ir_document_id": ir_payload.get("id"),
         "ir_version": ir_payload.get("ir_version"),
         "producer_version": ir_payload.get("producer_version"),
@@ -239,7 +289,7 @@ def _ingest_document_under_lock(
             registry = load_registry(store)
             if registry.get("code") == "REGISTRY_CORRUPTED":
                 return registry
-            winner = _find_active_by_hash(registry, content_hash)
+            winner = _find_active_by_hash(registry, content_hash, variant)
             if winner is not None:  # another process committed while we parsed
                 return {
                     "status": "ok",
@@ -254,6 +304,9 @@ def _ingest_document_under_lock(
                     old["status"] = "superseded"
                     old["superseded_by"] = document_id
                     superseded_ids.append(old["document_id"])
+                    if variant or old.get("office_variant"):
+                        write_payload(_documents_dir(store) / old["document_id"] / "ingest.json", old)
+            registry["documents"] = [old for old in registry["documents"] if old.get("document_id") != document_id]
             registry["documents"].append(entry)
             # Per-document copy makes documents/ the source of truth for rebuilds.
             write_payload(document_dir / "ingest.json", entry)
