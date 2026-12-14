@@ -3,6 +3,48 @@
   "$id": "urn:rust-office:office-layout-v1",
   "title": "Office Layout IR event",
   "$defs": {
+    "math_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {"type": "string", "pattern": "^math_[a-f0-9]{64}$"}
+    },
+    "office_math": {
+      "type": "object",
+      "required": ["id", "order", "source_format", "display", "source_part", "locator", "source_ref", "anchor", "original", "source_asset_id", "requested_mode", "effective_mode", "status", "codes", "latex", "mathml"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^math_[a-f0-9]{64}$"},
+        "order": {"type": "integer", "minimum": 1},
+        "source_format": {"enum": ["omml", "xls_formula", "xlsx_formula", "mtef3", "mtef5", "ole_unknown"]},
+        "display": {"enum": ["inline", "display", "cell"]},
+        "source_part": {"type": "string", "minLength": 1},
+        "locator": {"type": "string", "minLength": 1},
+        "source_ref": {"type": "string", "minLength": 1},
+        "anchor": {
+          "type": "object",
+          "dependentRequired": {"start": ["end"], "end": ["start"]},
+          "properties": {
+            "start": {"type": "integer", "minimum": 0},
+            "end": {"type": "integer", "minimum": 0},
+            "block_id": {"type": "string"},
+            "paragraph_index": {"type": "integer", "minimum": 1},
+            "row": {"type": "integer", "minimum": 1},
+            "column": {"type": "integer", "minimum": 1}
+          }
+        },
+        "original": {"type": ["string", "null"]},
+        "source_asset_id": {"type": ["string", "null"]},
+        "requested_mode": {"enum": ["native", "faithful", "mathematical"]},
+        "effective_mode": {"enum": ["native", "faithful", "mathematical", null]},
+        "status": {"enum": ["converted", "fallback", "unsupported", "invalid"]},
+        "codes": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "latex": {"type": ["string", "null"]},
+        "mathml": {"type": ["string", "null"], "pattern": "^<math xmlns=\"http://www\\.w3\\.org/1998/Math/MathML\" display=\"(inline|block)\">"}
+      },
+      "if": {"properties": {"status": {"enum": ["unsupported", "invalid"]}}},
+      "then": {"properties": {"latex": {"type": "null"}, "mathml": {"type": "null"}, "effective_mode": {"type": "null"}}},
+      "else": {"properties": {"latex": {"type": "string", "minLength": 1}, "effective_mode": {"type": "string"}}}
+    },
     "span": {
       "type": "object",
       "properties": {
@@ -78,6 +120,7 @@
         "metadata": {
           "type": "object",
           "properties": {
+            "math_ids": {"$ref": "#/$defs/math_ids"},
             "cells": {
               "type": "array",
               "items": {
@@ -198,7 +241,10 @@
           }
         },
         "metadata": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "office_math": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/office_math"}}
+          }
         }
       },
       "required": [
@@ -288,6 +334,7 @@
         "source_ref"
       ],
       "properties": {
+        "math_ids": {"$ref": "#/$defs/math_ids"},
         "row": {
           "type": "integer",
           "minimum": 1
@@ -341,6 +388,7 @@
         "source_ref"
       ],
       "properties": {
+        "math_ids": {"$ref": "#/$defs/math_ids"},
         "address": {
           "type": "string",
           "pattern": "^[A-Z]+[1-9][0-9]*$"

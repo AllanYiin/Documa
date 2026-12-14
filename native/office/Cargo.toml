@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/office-core",
+  "crates/office-math",
   "crates/office-ooxml",
   "crates/office-word",
   "crates/office-sheet",
