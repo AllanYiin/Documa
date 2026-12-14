@@ -5,7 +5,7 @@
   "acceptance": {
     "A01": ["test_disabled_output_is_identical", "test_invalid_math_options", "test_cli_matches_python_and_rejects_invalid_exports"],
     "A02": ["test_equation_location_and_duplicates"],
-    "A03": ["test_revision_scope_namespaces_and_hidden_runs", "test_table_anchor_and_unrelated_warnings", "test_related_parts"],
+    "A03": ["test_revision_scope_namespaces_and_hidden_runs", "test_table_anchor_and_unrelated_warnings", "test_related_parts", "test_style_normalization_is_per_equation"],
     "A04": ["test_shape_and_hidden_page", "test_group_alternate_and_notes", "test_table_math"],
     "A05": ["test_originals_and_gating", "test_range_and_cached_only"],
     "A06": ["test_faithful", "test_excel_cli_parity"],

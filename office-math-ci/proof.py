@@ -71,7 +71,7 @@ elif sys.argv[1] == "audit":
     path = Path("reports/pytest.xml")
     root = ElementTree.parse(path)
     cases = root.findall(".//testcase")
-    assert len(cases) == 290, len(cases)
+    assert len(cases) == 291, len(cases)
     assert not [c for c in cases if any(c.find(k) is not None for k in ("skipped","error","failure"))]
     assert sum("test_real_world_golden_and_independent_reader" in c.attrib["name"] for c in cases) == 4
     info = load("reports/identity.json")

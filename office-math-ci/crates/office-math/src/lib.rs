@@ -67,6 +67,7 @@ pub struct Equations {
 }
 
 struct Source<'a> {
+    normalized_style: bool,
     preview: Option<String>,
     format: &'a str,
     display: &'a str,
@@ -100,11 +101,16 @@ impl Equations {
             original,
             display,
         } = occurrence;
-        let tree = omml::read(node, limits, excluded)?;
+        let mut normalized_style = false;
+        let tree = omml::read(node, limits, |n| {
+            normalized_style |= omml::normalizes_style(n);
+            excluded(n)
+        })?;
         self.record(
             hash,
             Source {
                 format: "omml",
+                normalized_style,
                 preview: None,
                 display: if display { "display" } else { "inline" },
                 part,
@@ -158,6 +164,7 @@ impl Equations {
                 }
                 let address = record["address"].as_str().expect("cell record address");
                 let source = Source {
+                    normalized_style: false,
                     preview: None,
                     format,
                     display: "cell",
@@ -278,6 +285,7 @@ impl Equations {
         self.count += 1;
         check_limit(self.count, limits.max_math_items, "math items")?;
         let Source {
+            normalized_style,
             preview,
             format,
             display,
@@ -323,6 +331,8 @@ impl Equations {
                         ]),
                     });
                     ("fallback", vec!["MATH_UNPROVEN"], Some(tex), xml)
+                } else if normalized_style {
+                    ("converted", vec!["STYLE_NORMALIZED"], Some(tex), xml)
                 } else {
                     ("converted", vec![], Some(tex), xml)
                 }

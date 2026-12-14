@@ -154,6 +154,24 @@ def test_omml_structures(xml, latex):
     assert unit["metadata"]["office_math"][0]["latex"] == latex
 
 
+def test_style_normalization_is_per_equation():
+    styled = FRACTION.replace(
+        "<m:r>", '<m:r><m:rPr><m:sty m:val="bi"/></m:rPr><w:rPr><w:color w:val="00AA00"/></w:rPr>'
+    )
+    data = word("<w:p>" + styled + FRACTION + "</w:p>")
+    for output in ("latex", "both"):
+        events = list(rust_office.open(data, source_name="style.docx", math_output=output))
+        first, second = events[1]["unit"]["metadata"]["office_math"]
+        assert first["latex"] == second["latex"] == r"\frac{x}{y}"
+        assert first["mathml"] == second["mathml"]
+        assert first["status"] == second["status"] == "converted"
+        assert first["codes"] == ["STYLE_NORMALIZED"] and not second["codes"]
+        with pytest.raises(rust_office.OfficeError, match="PARSE_LIMIT_EXCEEDED"):
+            rust_office.open(data, source_name="style.docx", math_output=output,
+                             limits={"max_math_bytes": math_size(events) - 1})
+    assert "office_math" not in list(rust_office.open(data, source_name="style.docx"))[1]["unit"]["metadata"]
+
+
 def test_revision_scope_namespaces_and_hidden_runs():
     from math_samples import MATH
     alternate = FRACTION.replace("m:", "other:").replace(

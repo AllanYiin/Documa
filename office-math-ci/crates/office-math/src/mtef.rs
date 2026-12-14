@@ -356,6 +356,7 @@ impl Equations {
         self.record(
             hash,
             Source {
+                normalized_style: false,
                 format,
                 display: if occ.display { "display" } else { "inline" },
                 part: occ.part,

@@ -7,7 +7,7 @@ type Parsed<'a> = std::result::Result<Expr<'a>, Failure>;
 pub fn read<'a>(
     root: &'a Node,
     limits: &ParseLimits,
-    excluded: impl Fn(&Node) -> bool,
+    mut excluded: impl FnMut(&Node) -> bool,
 ) -> Result<Parsed<'a>> {
     // Charge the entire structure, including unknown nodes, before interpreting it.
     let mut count = 0;
@@ -27,6 +27,34 @@ pub fn read<'a>(
         stack.extend(n.children.iter().map(|child| (child, depth + 1)));
     }
     Ok(parse(root))
+}
+
+/// Explicit typographic properties that the presentation writers discard.
+/// In contrast, m:nor is interpreted as text and w:vanish controls selection.
+pub(super) fn normalizes_style(n: &Node) -> bool {
+    n.name == "rPr"
+        && (n.children.iter().any(|prop| {
+            matches!(
+                prop.name.as_str(),
+                "sty"
+                    | "scr"
+                    | "b"
+                    | "i"
+                    | "u"
+                    | "rFonts"
+                    | "sz"
+                    | "szCs"
+                    | "color"
+                    | "highlight"
+                    | "solidFill"
+                    | "latin"
+                    | "ea"
+                    | "cs"
+            )
+        }) || n
+            .attrs
+            .keys()
+            .any(|name| matches!(name.as_str(), "b" | "i" | "u" | "sz")))
 }
 
 fn property<'a>(node: &'a Node, group: &str, key: &str) -> Option<&'a str> {
