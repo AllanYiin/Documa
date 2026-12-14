@@ -13,6 +13,7 @@ use serde_json::json;
 
 const EMU_PER_POINT: f64 = 12_700.0;
 mod enrich;
+mod math;
 use enrich::enrich_slide;
 
 pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<OfficeDocument> {
@@ -33,6 +34,7 @@ pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
         ));
     }
     let mut budget = office_core::ParseBudget::default();
+    let mut equations = office_math::Equations::new(options);
     for (index, slide_id) in root.descendants("sldId").iter().enumerate() {
         let id = slide_id.attrs.get("r:id").ok_or_else(|| {
             OfficeError::new(
@@ -46,7 +48,7 @@ pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
             .ok_or_else(|| {
                 OfficeError::new("INVALID_RELATIONSHIP", "Missing slide relationship.", false)
             })?;
-        let slide = parse_xml(package.get(&name)?, &options.limits)?;
+        let slide = office_ooxml::xml::parse_content(package.get(&name)?, options)?;
         if slide.name != "sld" {
             return Err(OfficeError::new(
                 "OOXML_SLIDE_INVALID",
@@ -84,9 +86,17 @@ pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
             options,
             &mut budget,
         )?;
+        let mut reader = math::SlideMath {
+            equations: &mut equations,
+            limits: &options.limits,
+            hash: &document.source_hash,
+        };
+        if options.math_output != "off" {
+            reader.slide(&slide, &name, &mut unit, &package, options.extract_images)?;
+        }
         for notes_part in package.related_by_type(&name, "notesSlide")? {
-            let notes = parse_xml(package.get(&notes_part)?, &options.limits)?;
-            let note_text = notes
+            let notes = office_ooxml::xml::parse_content(package.get(&notes_part)?, options)?;
+            let note_shapes: Vec<_> = notes
                 .descendants("sp")
                 .iter()
                 .filter(|s| {
@@ -97,6 +107,10 @@ pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
                         )
                     })
                 })
+                .copied()
+                .collect();
+            let note_text = note_shapes
+                .iter()
                 .map(|s| s.drawing_text())
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -113,9 +127,13 @@ pub fn parse_pptx(path: &Path, bytes: &[u8], options: &ParseOptions) -> Result<O
                     .metadata
                     .insert("source_type".into(), json!("speaker_notes"));
                 block.metadata.insert("visual".into(), json!(false));
+                if options.math_output != "off" {
+                    reader.notes(&note_shapes, &notes_part, &mut block)?;
+                }
                 unit.blocks.push(block);
             }
         }
+        equations.finish_unit(&mut unit, &mut document.warnings, &options.limits)?;
         document.units.push(unit);
     }
 
@@ -196,6 +214,7 @@ fn presentation_size(bytes: &[u8]) -> Result<(f64, f64)> {
 }
 
 struct ShapeState {
+    equation: bool,
     text: String,
     name: Option<String>,
     placeholder_key: Option<String>,
@@ -211,6 +230,7 @@ struct ShapeState {
 impl ShapeState {
     fn new(kind: &'static str) -> Self {
         Self {
+            equation: false,
             text: String::new(),
             name: None,
             placeholder_key: None,
@@ -272,6 +292,12 @@ fn parse_slide(
                     }
                 } else if shape.is_some() && matches!(name, b"grpSp" | b"spTree") {
                     shape_depth += 1;
+                }
+                if name == b"oleObj"
+                    && options.math_output != "off"
+                    && let Some(current) = shape.as_mut()
+                {
+                    current.equation = true;
                 }
                 if name == b"tbl" {
                     table_depth += 1;
@@ -439,7 +465,7 @@ fn parse_slide(
                                 )],
                                 metadata: BTreeMap::new(),
                             });
-                        } else if !text.is_empty() || current.kind == "image" {
+                        } else if !text.is_empty() || current.kind == "image" || current.equation {
                             let kind = if current.title {
                                 "heading"
                             } else if current.kind == "image" {
