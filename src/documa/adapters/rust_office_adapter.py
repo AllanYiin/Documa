@@ -30,7 +30,7 @@ from documa.core.ir import (
 from documa.storage.assets import AssetStore, safe_asset_name
 
 
-EXPECTED_PACKAGE_VERSION = "0.2.0"
+EXPECTED_PACKAGE_VERSION = "0.2.1"
 EXPECTED_LAYOUT_CONTRACT = "office-layout-v1"
 _RUST_OFFICE_BINDING = NativeBindingSpec(
     parser_id="rust_office",

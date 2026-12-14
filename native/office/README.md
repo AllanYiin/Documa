@@ -1,7 +1,7 @@
 # rust-office-parser
 
 以 Rust 為核心的本機 Office 結構化抽取器，供 Documa 與文件檢索流程使用。
-目前套件版本 **0.2.0**，事件契約維持 `office-layout-v1`。
+目前套件版本 **0.2.1**，事件契約維持 `office-layout-v1`。
 本文供整合 Python／CLI 的開發者入門；參數與資料語意見 [API reference](docs/api-reference.md)。
 
 ## 功能概覽
@@ -19,8 +19,8 @@ Windows 原始碼建置需要 MSVC C++ Build Tools。命令於本 repo 根目錄
 
 ```powershell
 python -m pip install maturin pytest jsonschema psutil xlwt xlrd python-docx openpyxl python-pptx
-maturin build --release --locked --out dist/v0.2.0
-python -m pip install --force-reinstall dist/v0.2.0/rust_office_parser-0.2.0-cp39-abi3-win_amd64.whl
+maturin build --release --locked --out dist/v0.2.1
+python -m pip install --force-reinstall dist/v0.2.1/rust_office_parser-0.2.1-cp39-abi3-win_amd64.whl
 ```
 
 上例 wheel 檔名適用 Windows x64；Linux／macOS 使用當次建置產生的 wheel 路徑。
@@ -30,7 +30,7 @@ python -m pip install --force-reinstall dist/v0.2.0/rust_office_parser-0.2.0-cp3
 ```python
 import rust_office
 
-assert rust_office.version_info() == ("0.2.0", "office-layout-v1")
+assert rust_office.version_info() == ("0.2.1", "office-layout-v1")
 for event in rust_office.open("fixtures/smoke.xlsx", sparse=True, batch_rows=500):
     print(event["event"])
 ```

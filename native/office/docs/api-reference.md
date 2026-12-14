@@ -1,6 +1,6 @@
-# Python／CLI API reference — 0.2.0
+# Python／CLI API reference — 0.2.1
 
-供使用 `rust_office` 與 `office-cli` 的整合者查詢。已安裝 0.2.0 wheel 後可使用本頁 API；建置見 [README](../README.md)。
+供使用 `rust_office` 與 `office-cli` 的整合者查詢。已安裝 0.2.1 wheel 後可使用本頁 API；建置見 [README](../README.md)。
 
 ## API 概覽
 
@@ -114,5 +114,5 @@ CSV 採 `unit,table,row,column,value` 長表，保留工作表儲存格的絕對
 
 ## 相容性與維護
 
-適用 0.2.0／`office-layout-v1`。支援值以 `capabilities()` 與解析器驗證為準；加入新欄位時同步更新 Schema、`types.py` 與 tests。
+適用 0.2.1／`office-layout-v1`。支援值以 `capabilities()` 與解析器驗證為準；加入新欄位時同步更新 Schema、`types.py` 與 tests。
 限制及遷移見 [migration guide](migration-0.2.md)，發布證據見 [validation](validation.md)。

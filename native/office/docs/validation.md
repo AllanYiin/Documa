@@ -2,7 +2,7 @@
 
 ## 目標與前置條件
 
-供 0.2.0 維護者驗證 parser、Python facade 與 CLI。需先建置／安裝 wheel，並安裝 pytest、jsonschema、xlwt、xlrd、python-docx、openpyxl、python-pptx、psutil。
+供 0.2.1 維護者驗證 parser、Python facade 與 CLI。需先建置／安裝 wheel，並安裝 pytest、jsonschema、xlwt、xlrd、python-docx、openpyxl、python-pptx、psutil。
 在 Documa monorepo 中，以下命令的工作目錄為 `native/office`。
 
 ## Step 1：公開程式碼驗證

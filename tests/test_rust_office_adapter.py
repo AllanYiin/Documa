@@ -170,7 +170,7 @@ def test_office_02_binding_and_selection_metadata() -> None:
         FIXTURE_ROOT / "smoke.xlsx",
         ParseOptions(metadata={"cell_range": "A1", "sparse": True}),
     )
-    assert document.metadata["office_binding_version"] == "0.2.0"
+    assert document.metadata["office_binding_version"] == "0.2.1"
     cells = document.pages[0].blocks[0].metadata["cell_records"]
     assert [cell["address"] for cell in cells] == ["A1"]
 
