@@ -87,4 +87,10 @@ def open(path: str | Path | bytes | BinaryIO, options: ParseOptions | None = Non
         raise OfficeError("INPUT_LIMIT_EXCEEDED", "Input exceeds max_input_bytes.")
     return OfficeEventStream(_call(_core.open_bytes_native, data, str(name), encoded))
 
-__all__ = ["OfficeError", "OfficeEvent", "OfficeEventStream", "ParseLimits", "ParseOptions", "capabilities", "detect_format", "open", "schema", "version_info"]
+def recognize_math(asset, provider, *, timeout_ms=5000, cancel=None):
+    """Read a selected image using a trusted local provider. Always review the result."""
+    from .math_ocr import recognize_math as recognize
+    return recognize(asset, provider, timeout_ms=timeout_ms, cancel=cancel)
+
+
+__all__ = ["OfficeError", "OfficeEvent", "OfficeEventStream", "ParseLimits", "ParseOptions", "capabilities", "detect_format", "open", "recognize_math", "schema", "version_info"]
