@@ -472,6 +472,7 @@ cargo test --manifest-path native/office/Cargo.toml --workspace --locked
 | ContextIR／Skill Loader | [進階 agent 使用方式](docs/documa/advanced-agent-usage.md) |
 | 回答與引用驗證 | [Answer verification example](examples/answer_verification/README.md) |
 | 選用檢索器與規模 | [檢索器設定](docs/documa/collection-retrievers.md) · [Collection 規模基準](benchmarks/collection_scale/README.md) |
+| 單檔文件問答 | [NoRAG 問答、指定頁碼取證與補查](docs/documa/answer-index.md) · [單檔 Collection](docs/documa/collection-store.md) |
 | 可靠性改版 | [P0／P1／P2 實作與驗收對照](docs/spec/reliability-p0-p2/implementation-evidence.md) |
 
 ## 授權

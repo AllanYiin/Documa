@@ -1,0 +1,57 @@
+{
+  "documents": 60,
+  "requests": 360,
+  "check": "windows_rollback_probe",
+  "pack_ms": 353.1435,
+  "build_ms": 9.3885,
+  "independent_ms": {
+    "n": 360,
+    "p50_ms": 0.0311,
+    "p95_ms": 0.0561
+  },
+  "predictions_sha256": "c4d08e485e6f5740b284b64657b3929d5e98713b8a26c4215b029c98a837d266",
+  "inputs": {
+    "iris.csv": "f9e3809b56cc0f2f2f69554b7a0ea04e94d0e2c21343c86593eaf5581551dab6",
+    "wine_data.csv": "a5f9961298dc86deafae12b9ee88a283508cefa03cd1f719e9dfe581ec898777",
+    "linnerud_exercise.csv": "f274d9e28743bc6819e421f862aebe7c8786af1675f1c65d60e7dd3aa166df0e"
+  },
+  "scores": {
+    "counts": {
+      "correct_answer": 200,
+      "correct_abstain": 120,
+      "missed": 40
+    },
+    "answerable": 240,
+    "unanswerable": 120,
+    "answerable_correct": 0.8333333333333334,
+    "abstention_recall": 1.0,
+    "answered_precision": 1.0,
+    "overall": 0.8888888888888888
+  },
+  "domains": {
+    "wine_data.csv": {
+      "correct_answer": 60,
+      "correct_abstain": 40,
+      "missed": 20
+    },
+    "linnerud_exercise.csv": {
+      "correct_answer": 60,
+      "missed": 20,
+      "correct_abstain": 40
+    },
+    "iris.csv": {
+      "correct_answer": 80,
+      "correct_abstain": 40
+    }
+  },
+  "source_hashes": {
+    "src/documa/collections/answer_index.py": "c8ccb467146d82a18439281a7d1258fe7780b90332c62175b8e1eff1fc0c17b9",
+    "src/documa/collections/_answer_rules.py": "47fb7e090189367e6086c42c9b403085bd39bad6b7d198a31a7dda48248d7c87",
+    "src/documa/collections/_answer_prose.py": "5801036f0aaa6c8fc1d7d2ded6e6e7b7a2fade6e674ae2545130c0aab0a65a23",
+    "src/documa/collections/_answer_revision.py": "9d903d49e97131acb97d2c179542f2878ce6cfcf8ff2c0865019088ed66297c8",
+    "benchmarks/answer_index/blind.py": "99e09314ecd5c7a6ab879654d4eaee06ab59d0c456aceeb4e897f643ddb14017",
+    "benchmarks/answer_index/replay.py": "56be25d345043337f3756bb3c3412a0421dbc853d059729954f6ea2a66d83594",
+    "benchmarks/answer_index/structured.py": "ecef0ef970b19ef6a496b877ac89d431739b6b7e0ff3e6aa517cc6a542e6b7bb"
+  },
+  "blocked_attempts": []
+}

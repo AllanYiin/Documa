@@ -1,0 +1,9 @@
+{
+  "src/documa/collections/answer_index.py": "c8ccb467146d82a18439281a7d1258fe7780b90332c62175b8e1eff1fc0c17b9",
+  "src/documa/collections/_answer_rules.py": "47fb7e090189367e6086c42c9b403085bd39bad6b7d198a31a7dda48248d7c87",
+  "src/documa/collections/_answer_prose.py": "5801036f0aaa6c8fc1d7d2ded6e6e7b7a2fade6e674ae2545130c0aab0a65a23",
+  "src/documa/collections/_answer_revision.py": "9d903d49e97131acb97d2c179542f2878ce6cfcf8ff2c0865019088ed66297c8",
+  "benchmarks/answer_index/blind.py": "99e09314ecd5c7a6ab879654d4eaee06ab59d0c456aceeb4e897f643ddb14017",
+  "benchmarks/answer_index/replay.py": "56be25d345043337f3756bb3c3412a0421dbc853d059729954f6ea2a66d83594",
+  "benchmarks/answer_index/structured.py": "ecef0ef970b19ef6a496b877ac89d431739b6b7e0ff3e6aa517cc6a542e6b7bb"
+}

@@ -1,0 +1,24 @@
+{
+  "seal": "088bd4cea42e1e1540fa2945066f7b1fee9f05d703444c0a961ff28ec2a2fd73",
+  "counts": {
+    "quac": {
+      "answerable": 5824,
+      "outside_span_grammar": 2005,
+      "no_interrogative": 2100,
+      "sentence_not_selected": 817,
+      "retained": 586,
+      "lost_in_shortlist": 301,
+      "endpoint_filter": 15
+    },
+    "nq": {
+      "answerable": 12831,
+      "outside_span_grammar": 4243,
+      "retained": 4928,
+      "lost_in_shortlist": 1043,
+      "no_interrogative": 1045,
+      "sentence_not_selected": 1506,
+      "endpoint_filter": 66
+    }
+  },
+  "blocked_attempts": []
+}

@@ -1,0 +1,146 @@
+{
+  "seal": "901b3ec533e8ab89baa5cbf9b18a3e56c48e9efc48bd0a74d770a4e4d542f68c",
+  "blocked_attempts": [],
+  "report": {
+    "dev": {
+      "counts": {
+        "all": 11873,
+        "answerable": 5928
+      },
+      "recall": {
+        "v5": {
+          "retained": 4646,
+          "top24": 4646
+        },
+        "v6": {
+          "retained": 5368,
+          "top24": 5061
+        }
+      },
+      "prose_only": {
+        "v5": {
+          "counts": {
+            "correct_answer": 941,
+            "missed": 4642,
+            "correct_abstain": 5337,
+            "false_answer": 608,
+            "wrong": 345
+          },
+          "answerable": 5928,
+          "unanswerable": 5945,
+          "answerable_correct": 0.1587381916329285,
+          "abstention_recall": 0.8977291841883936,
+          "answered_precision": 0.4968321013727561,
+          "overall": 0.5287627389876189
+        },
+        "v6": {
+          "counts": {
+            "missed": 4981,
+            "correct_answer": 756,
+            "correct_abstain": 5426,
+            "false_answer": 519,
+            "wrong": 191
+          },
+          "answerable": 5928,
+          "unanswerable": 5945,
+          "answerable_correct": 0.12753036437246965,
+          "abstention_recall": 0.912699747687132,
+          "answered_precision": 0.5156889495225102,
+          "overall": 0.5206771666807041
+        }
+      }
+    },
+    "quac": {
+      "counts": {
+        "all": 7354,
+        "answerable": 5868
+      },
+      "recall": {
+        "v5": {
+          "retained": 591,
+          "top24": 591
+        },
+        "v6": {
+          "retained": 3133,
+          "top24": 1246
+        }
+      },
+      "prose_only": {
+        "v5": {
+          "counts": {
+            "missed": 5480,
+            "correct_abstain": 1445,
+            "wrong": 279,
+            "correct_answer": 109,
+            "false_answer": 41
+          },
+          "answerable": 5868,
+          "unanswerable": 1486,
+          "answerable_correct": 0.018575323790047716,
+          "abstention_recall": 0.9724091520861373,
+          "answered_precision": 0.2540792540792541,
+          "overall": 0.21131357084579822
+        },
+        "v6": {
+          "counts": {
+            "missed": 5656,
+            "correct_abstain": 1469,
+            "wrong": 167,
+            "correct_answer": 45,
+            "false_answer": 17
+          },
+          "answerable": 5868,
+          "unanswerable": 1486,
+          "answerable_correct": 0.007668711656441718,
+          "abstention_recall": 0.9885598923283984,
+          "answered_precision": 0.1965065502183406,
+          "overall": 0.2058743540930106
+        }
+      }
+    },
+    "nq": {
+      "counts": {
+        "all": 12836,
+        "answerable": 12836
+      },
+      "recall": {
+        "v5": {
+          "retained": 4933,
+          "top24": 4933
+        },
+        "v6": {
+          "retained": 8086,
+          "top24": 6930
+        }
+      },
+      "prose_only": {
+        "v5": {
+          "counts": {
+            "missed": 11704,
+            "correct_answer": 511,
+            "wrong": 621
+          },
+          "answerable": 12836,
+          "unanswerable": 0,
+          "answerable_correct": 0.039809909629167965,
+          "abstention_recall": null,
+          "answered_precision": 0.45141342756183744,
+          "overall": 0.039809909629167965
+        },
+        "v6": {
+          "counts": {
+            "missed": 11425,
+            "wrong": 750,
+            "correct_answer": 661
+          },
+          "answerable": 12836,
+          "unanswerable": 0,
+          "answerable_correct": 0.051495793081956995,
+          "abstention_recall": null,
+          "answered_precision": 0.4684620836286322,
+          "overall": 0.051495793081956995
+        }
+      }
+    }
+  }
+}

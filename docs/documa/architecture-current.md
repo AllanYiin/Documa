@@ -34,6 +34,7 @@ Linux x86_64 與 ARM64 預建 wheel 對應 CPython 3.10、3.11、3.12 及 glibc 
 
 - `filters` 可用於單文件和集合搜尋。條件套用在順位與分頁之前。續讀時帶回 `next_cursor`，並保留原查詢和條件。 [Metadata 與篩選](metadata-and-filtering.md)
 - 集合搜尋支援 `query_groups` 和命中欄位，`documa_search_collection_batch` 可一次查多題。引文、儲存格及公式定位可用 `documa_verify_citation_fragments` 核對。 [查詢與引用片段](collection-retrievers.md)
+- 單檔 Collection 可用 `documa_query_passages` 同時定位及回讀證據。Python 另提供四種選用的 NoRAG 問答索引。[問答與補查](answer-index.md)
 - `include_evidence_receipt` 可在文件讀取、引用與程式碼證據讀取取得來源、原文與索引摘要。回條使用 `fresh`、`stale`、`unknown`、`missing` 表示查核狀態。`documa_verify_evidence` 在 advanced／admin profile 逐筆驗證並彙整 claim。 [引用回條與重驗](code-graph.md)
 - `retriever` 選用宿主已核准的候選檢索器。未指定時使用 lexical 路徑。選用檢索器回退時，`retrieval` 會提供原因。 [檢索器設定](collection-retrievers.md)
 
@@ -77,7 +78,7 @@ python -m documa.cli tools --profile advanced
 
 ### CLI 指令
 
-`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `export-collection-ir`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `pack-collection`, `parse`, `process`, `read-blocks`, `search-blocks`, `search-collection`, `search-collection-batch`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `snapshot-collection`, `source-window`, `summarize`, `tools`, `validate-ir`, `verify-citation-fragments`, `view`
+`benchmark`, `block`, `block-demo`, `block-tree`, `block-xref`, `blocks`, `cite-block`, `cite-chunk`, `code-graph-clear`, `code-graph-query`, `code-graph-read`, `code-graph-status`, `code-graph-sync`, `code-graph-watch`, `context-build`, `context-read`, `context-search`, `delete-document`, `diff`, `doctor`, `export`, `export-collection-ir`, `index-collection`, `ingest`, `ingest-mailbox`, `inspect`, `inspect-store`, `list-documents`, `pack-collection`, `parse`, `process`, `query-passages`, `read-blocks`, `search-blocks`, `search-collection`, `search-collection-batch`, `skills graph`, `skills load`, `skills read-resource`, `skills root-add`, `skills status`, `skills sync`, `snapshot-collection`, `source-window`, `summarize`, `tools`, `validate-ir`, `verify-citation-fragments`, `view`
 
 ### 工具與 profile
 
@@ -115,6 +116,7 @@ python -m documa.cli tools --profile advanced
 | `documa_snapshot_collection` | `snapshot_collection_tool` | `snapshot-collection` | — | admin |
 | `documa_search_collection` | `search_collection_tool` | `search-collection` | 發布 | agent, advanced, admin |
 | `documa_search_collection_batch` | `search_collection_batch_tool` | `search-collection-batch` | 發布 | agent, advanced, admin |
+| `documa_query_passages` | `query_passages_tool` | `query-passages` | 發布 | agent, advanced, admin |
 | `documa_validate_ir` | `validate_ir_tool` | `validate-ir` | — | admin |
 | `documa_load_skill` | `load_skill_tool` | `skills load` | 發布 | agent, advanced, admin |
 | `documa_read_skill_resource` | `read_skill_resource_tool` | `skills read-resource` | 發布 | agent, advanced, admin |

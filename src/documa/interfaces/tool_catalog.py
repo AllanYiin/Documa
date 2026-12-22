@@ -2253,6 +2253,56 @@ SEARCH_COLLECTION = ToolSpec(
 )
 
 
+QUERY_PASSAGES = ToolSpec(
+    name="documa_query_passages",
+    title="Read matching passages from a packed Collection",
+    description=(
+        "Search body and appendix paragraphs and tables with all terms, then read up to three "
+        "blocks (600 tokens each). Continue with next_offset. Check truncated passages before citing. "
+        "A normalized scan matches a single literal within each block and can be slow."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "store_path": {"type": "string"},
+            "query": {"type": "string", "minLength": 1, "maxLength": 512},
+            "document_id": {"type": ["string", "null"]},
+            "page": {"type": ["integer", "null"], "minimum": 1, "description": "Requires document_id."},
+            "offset": {"type": "integer", "minimum": 0, "default": 0},
+            "normalized": {"type": "boolean", "default": False},
+        },
+        "required": ["store_path", "query"],
+    },
+    output_schema={
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"}, "generation": {"type": "string"},
+            "evidence": {"type": "array"}, "next_offset": {"type": ["integer", "null"]},
+            "search_ms": {"type": "number"}, "read_ms": {"type": "number"},
+        },
+        "required": ["status"],
+    },
+    annotations={"readOnlyHint": True},
+    handler_name="query_passages_tool",
+    mcp_description="Read up to three passages from a packed Collection. Use page with document_id, then next_offset. Set normalized only to scan for one literal.",
+    profiles=_EVIDENCE_PROFILES,
+    mcp_order=39,
+    cli_mapping=CliMapping(
+        command="query-passages",
+        help="Search a packed Collection and read matching paragraphs and tables.",
+        arguments=(
+            CliArgument("store_path", ("--store-path",), "Packed Collection file."),
+            CliArgument("query", ("--query",), "All terms or quoted phrases."),
+            CliArgument("document_id", ("--document-id",), "Restrict to one registry document."),
+            CliArgument("page", ("--page",), "One-based physical page within --document-id."),
+            CliArgument("offset", ("--offset",), "Use next_offset from the previous page of hits."),
+            CliArgument("normalized", ("--normalized",), "Scan for one normalized literal.", options={"action": "store_true"}),
+        ),
+        order=15,
+    ),
+)
+
+
 SEARCH_COLLECTION_BATCH = ToolSpec(
     name="documa_search_collection_batch",
     title="Search a collection for multiple questions",
@@ -3138,6 +3188,7 @@ TOOL_SPECS = (
     SNAPSHOT_COLLECTION,
     SEARCH_COLLECTION,
     SEARCH_COLLECTION_BATCH,
+    QUERY_PASSAGES,
     VALIDATE_IR,
     LOAD_SKILL,
     READ_SKILL_RESOURCE,

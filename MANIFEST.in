@@ -1,4 +1,6 @@
 graft native
+recursive-include benchmarks/answer_index *.py *.json
+recursive-include docs/spec/answer-index *.md
 include scripts/build_manylinux_release.sh
 include scripts/smoke_installed_release.py
 include scripts/verify_release_artifacts.py
@@ -10,6 +12,8 @@ include CHANGELOG.md
 prune native/pdf/target
 prune native/office/target
 prune native/lingxi/target
+prune native/reading/target
+prune native/intervals/target
 recursive-include src/documa/_vendor/lingxi/assets *.bin
 prune native/pdf/bindings/wasm/pkg-*
 prune native/pdf/bindings/wasm/pkg

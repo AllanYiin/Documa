@@ -5,3 +5,23 @@
 *.xlsx binary
 *.ppt binary
 *.pptx binary
+
+# Preserve the exact source bytes sealed in the answer-index evaluation manifests.
+benchmarks/answer_index/*.py text eol=lf
+benchmarks/answer_index/replay.py text eol=crlf
+benchmarks/answer_index/train_reader.py text eol=crlf
+benchmarks/answer_index/train_cascade.py text eol=crlf
+benchmarks/answer_index/*-freeze.json text eol=crlf
+native/intervals/** text eol=lf
+native/reading/** text eol=lf
+src/documa/collections/*_profile.json text eol=lf
+src/documa/collections/answer_index.py text eol=crlf
+src/documa/collections/_answer_rules.py text eol=crlf
+src/documa/collections/_answer_revision.py text eol=crlf
+src/documa/collections/_answer_prose.py text eol=lf
+src/documa/collections/_reading_features.py text eol=crlf
+src/documa/collections/collection_store.py text eol=crlf
+src/documa/collections/reading_index.py text eol=lf
+src/documa/collections/cascade_index.py text eol=lf
+src/documa/collections/_interval_terms.py text eol=lf
+src/documa/collections/interval_index.py text eol=lf

@@ -1,0 +1,48 @@
+{
+  "cross_language": [
+    ["iterative-ga-board-decoupling.pdf", "FR-4 的標稱損耗角正切為多少？", "0.02", 6],
+    ["iterative-ga-board-decoupling.pdf", "FR4 的标称相对介电常数是多少？", "4.3", 6],
+    ["saftac.pdf", "文中用哪個符號表示差模增益？", "Adm", 16],
+    ["saftac.pdf", "共模增益的符號為何？", "Acm", 16],
+    ["saftac.pdf", "单位增益频率的符号是什么？", "fu", 16],
+    ["fem-circuit-ir-drop.pdf", "外部源表面電流密度用什麼符號表示？", "Js", 2],
+    ["analogcoder-pro.pdf", "輸出序列的符號是什麼？", "y", 3],
+    ["ns-place.pdf", "印刷電路板的英文縮寫是什麼？", "PCB", 1],
+    ["omnisch.pdf", "電子設計自動化的縮寫為何？", "EDA", 1],
+    ["dreamplace.pdf", "快速傅立葉轉換的縮寫是什麼？", "FFT", 4],
+    ["lamagic.pdf", "請問占空比為多少？", "0.3", 8],
+    ["analogcoder-pro.pdf", "最大嘗試次數是多少？", "3", 4]
+  ],
+  "paraphrase": [
+    ["fft-iterative-peec-pcb.pdf", "Expand PEEC", "partial element equivalent circuit", 2],
+    ["iterative-ga-ml-pcb-decoupling.pdf", "ML 代表什麼？", "Machine Learning", 2],
+    ["methodical-pdn-decoupling-ga.pdf", "What is the full form of PDN?", "Power Distribution Network", 1],
+    ["legalized-routing-linear-programming.pdf", "What is the proposed legalized routing algorithm based on?", "linear programming", 1],
+    ["post-route-meander-alleviation.pdf", "Why does arrival time mismatch occur even with equal wire length?", "crosstalks", 1],
+    ["fem-circuit-ir-drop.pdf", "Which symbol denotes the metal layer thickness?", "h", 2],
+    ["analogcoder-pro.pdf", "What is the maximum attempts?", "3", 4],
+    ["pcb-design-flexible-abstraction.pdf", "Give me the output voltage", "3.3 V", 56]
+  ],
+  "inference": [
+    ["pcb-design-flexible-abstraction.pdf", "輸出電壓是否大於 3200 mV？", "是", 56, "3.3 V", ">", "3200 mV"],
+    ["pcb-design-flexible-abstraction.pdf", "Is the output voltage above 3.3 V?", "否", 56, "3.3 V", ">", "3.3 V"],
+    ["pcb-design-flexible-abstraction.pdf", "Convert output voltage to mV", "3300 mV", 56, "3.3 V", "convert", "mV"],
+    ["iterative-ga-board-decoupling.pdf", "銅層厚度換算成 µm 是多少？", "17.5 µm", 6, "0.0175 mm", "convert", "µm"],
+    ["iterative-ga-board-decoupling.pdf", "銅層厚度是否至少 18 µm？", "否", 6, "0.0175 mm", ">=", "18 µm"],
+    ["iterative-ga-board-decoupling.pdf", "FR4 的標稱相對介電常數是否高於 4？", "是", 6, "4.3", ">", "4"],
+    ["analogcoder-pro.pdf", "最大嘗試次數是否至多 3？", "是", 4, "3", "<=", "3"],
+    ["lamagic.pdf", "Is the duty cycle below 0.2?", "否", 8, "0.3", "<", "0.2"]
+  ],
+  "negative": [
+    ["iterative-ga-board-decoupling.pdf", "FR5 的標稱相對介電常數是多少？", "no_evidence"],
+    ["iterative-ga-board-decoupling.pdf", "FR4 的最大相對介電常數是多少？", "no_evidence"],
+    ["iterative-ga-board-decoupling.pdf", "FR4 的標稱損耗正切在 1 GHz 是多少？", "no_evidence"],
+    ["iterative-ga-board-decoupling.pdf", "銅層厚度是否小於 5 mV？", "incompatible_unit"],
+    ["pcb-design-flexible-abstraction.pdf", "輸入電壓換算成 mV 是多少？", "no_evidence"],
+    ["pcb-design-flexible-abstraction.pdf", "Is the output voltage above 3.2?", "incompatible_unit"],
+    ["post-route-meander-alleviation.pdf", "為什麼不等長走線的到達時間仍可能不同？", "no_evidence"],
+    ["post-route-meander-alleviation.pdf", "Why does crosstalk occur even with arrival time mismatch?", "no_evidence"],
+    ["fem-circuit-ir-drop.pdf", "用哪個符號表示介電層厚度？", "no_evidence"],
+    ["legalized-routing-linear-programming.pdf", "提出的電源模擬演算法以哪種規劃方法為基礎？", "no_evidence"]
+  ]
+}

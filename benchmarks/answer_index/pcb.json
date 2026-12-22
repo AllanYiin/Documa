@@ -1,0 +1,36 @@
+{
+  "direct": [
+    ["ns-place.pdf", "PCB 的全名是什麼？", "printed circuit board", 1],
+    ["hierarchical-ga-pdn-via-capacitor.pdf", "PDN 的英文全名是什麼？", "power delivery network", 1],
+    ["methodical-pdn-decoupling-ga.pdf", "What does PDN stand for?", "Power Distribution Network", 1],
+    ["iterative-ga-board-decoupling.pdf", "GA 的全稱是什麼？", "genetic algorithm", 2],
+    ["iterative-ga-ml-pcb-decoupling.pdf", "What does ML stand for?", "Machine Learning", 2],
+    ["modified-nodal-network-analysis.pdf", "MNA 的全名是什麼？", "modified nodal analysis", 1],
+    ["fft-iterative-peec-pcb.pdf", "What does PEEC stand for?", "partial element equivalent circuit", 2],
+    ["dreamplace.pdf", "FFT 的英文全稱是什麼？", "fast Fourier transform", 4],
+    ["analogcoder-pro.pdf", "LLM 的全名是什麼？", "large language model", 1],
+    ["omnisch.pdf", "What does EDA stand for?", "electronic design automation", 1],
+    ["iterative-ga-board-decoupling.pdf", "nominal relative dielectric permittivity εr 是多少？", "4.3", 6],
+    ["iterative-ga-board-decoupling.pdf", "What is the value of nominal loss tangent tgδ?", "0.02", 6],
+    ["iterative-ga-board-decoupling.pdf", "thickness tcu 的值是多少？", "0.0175 mm", 6],
+    ["pcb-design-flexible-abstraction.pdf", "voltage_out 是多少？", "3.3 V", 56],
+    ["analogcoder-pro.pdf", "Max Attempts 是多少？", "3", 4],
+    ["lamagic.pdf", "Duty cycle 是多少？", "0.3", 8]
+  ],
+  "unknown": [
+    [["hierarchical-ga-pdn-via-capacitor.pdf", "methodical-pdn-decoupling-ga.pdf"], "PDN 的全名是什麼？", "conflict"],
+    [["ns-place.pdf", "hieplace.pdf"], "What does IC stand for?", "conflict"],
+    ["iterative-ga-board-decoupling.pdf", "nominal relative dielectric permittivity εz 是多少？", "no_evidence"],
+    ["iterative-ga-board-decoupling.pdf", "nominal loss tangent tgδ at 900 °C 是多少？", "no_evidence"],
+    ["pcb-design-flexible-abstraction.pdf", "voltage_out_9000 是多少？", "no_evidence"],
+    ["analogcoder-pro.pdf", "Max Attempts 2049 是多少？", "no_evidence"],
+    ["lamagic.pdf", "Duty cycle at 900 °C 是多少？", "no_evidence"],
+    ["ns-place.pdf", "What does XQZJK stand for?", "no_evidence"]
+  ],
+  "other_answerable": [
+    ["iterative-ga-board-decoupling.pdf", "這篇測試板 FR4 的標稱相對介電常數是多少？", "4.3", 6],
+    ["legalized-routing-linear-programming.pdf", "論文提出的合法化佈線演算法以哪種規劃方法為基礎？", "linear programming", 1],
+    ["post-route-meander-alleviation.pdf", "為什麼等長走線的到達時間仍可能不同？", "crosstalks", 1],
+    ["fem-circuit-ir-drop.pdf", "文中用哪個符號表示金屬層厚度？", "h", 2]
+  ]
+}

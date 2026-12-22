@@ -1,0 +1,264 @@
+{
+  "source": "quac",
+  "documents": 1000,
+  "questions": 7299,
+  "excluded": {
+    "duplicate_question": 55
+  },
+  "native": true,
+  "build_ms": {
+    "v4": 2725.9082,
+    "v5": 3964.3451
+  },
+  "scores": {
+    "v4": {
+      "counts": {
+        "missed": 5520,
+        "correct_abstain": 1442,
+        "wrong": 208,
+        "correct_answer": 96,
+        "false_answer": 33
+      },
+      "answerable": 5824,
+      "unanswerable": 1475,
+      "answerable_correct": 0.016483516483516484,
+      "abstention_recall": 0.9776271186440678,
+      "answered_precision": 0.28486646884273,
+      "overall": 0.2107137964104672
+    },
+    "v5": {
+      "counts": {
+        "missed": 5442,
+        "correct_abstain": 1435,
+        "wrong": 277,
+        "correct_answer": 105,
+        "false_answer": 40
+      },
+      "answerable": 5824,
+      "unanswerable": 1475,
+      "answerable_correct": 0.018028846153846152,
+      "abstention_recall": 0.9728813559322034,
+      "answered_precision": 0.24881516587677724,
+      "overall": 0.2109878065488423
+    }
+  },
+  "all_references_over_12_words": 1216,
+  "answerable_token_f1": {
+    "v4": 0.02493949609531388,
+    "v5": 0.028527466198592383
+  },
+  "first_question_only": {
+    "v4": {
+      "counts": {
+        "missed": 827,
+        "wrong": 57,
+        "correct_answer": 32,
+        "correct_abstain": 65,
+        "false_answer": 1
+      },
+      "answerable": 916,
+      "unanswerable": 66,
+      "answerable_correct": 0.034934497816593885,
+      "abstention_recall": 0.9848484848484849,
+      "answered_precision": 0.35555555555555557,
+      "overall": 0.09877800407331976
+    },
+    "v5": {
+      "counts": {
+        "missed": 806,
+        "wrong": 74,
+        "correct_answer": 36,
+        "correct_abstain": 63,
+        "false_answer": 3
+      },
+      "answerable": 916,
+      "unanswerable": 66,
+      "answerable_correct": 0.039301310043668124,
+      "abstention_recall": 0.9545454545454546,
+      "answered_precision": 0.3185840707964602,
+      "overall": 0.10081466395112017
+    }
+  },
+  "changes": {
+    "missed->missed": 5380,
+    "correct_abstain->correct_abstain": 1426,
+    "wrong->wrong": 161,
+    "correct_answer->missed": 15,
+    "correct_answer->correct_answer": 81,
+    "false_answer->false_answer": 24,
+    "missed->wrong": 116,
+    "false_answer->correct_abstain": 9,
+    "missed->correct_answer": 24,
+    "wrong->missed": 47,
+    "correct_abstain->false_answer": 16
+  },
+  "reasons": {
+    "insufficient_support": {
+      "missed": 2650,
+      "correct_abstain": 516
+    },
+    "unsupported_question": {
+      "missed": 2089,
+      "correct_abstain": 740
+    },
+    "missing_constraint": {
+      "missed": 75,
+      "correct_abstain": 18
+    },
+    "no_candidate": {
+      "missed": 538,
+      "correct_abstain": 150
+    },
+    "extractive": {
+      "wrong": 272,
+      "correct_answer": 103,
+      "false_answer": 40
+    },
+    "missing_predicate": {
+      "missed": 19,
+      "correct_abstain": 2
+    },
+    "polarity_mismatch": {
+      "correct_abstain": 4,
+      "missed": 16
+    },
+    "missing_entity": {
+      "missed": 6,
+      "correct_abstain": 1
+    },
+    "no_evidence": {
+      "correct_abstain": 2,
+      "missed": 14
+    },
+    "missing_qualifier": {
+      "missed": 14
+    },
+    "literal": {
+      "wrong": 5,
+      "correct_answer": 2
+    },
+    "hypothetical": {
+      "missed": 17,
+      "correct_abstain": 1
+    },
+    "wrong_clause": {
+      "missed": 3,
+      "correct_abstain": 1
+    },
+    "incomplete_evidence": {
+      "missed": 1
+    }
+  },
+  "correct_by_version": {
+    "v4": {
+      "n": 96,
+      "p50_ms": 1.20445,
+      "p95_ms": 2.3494
+    },
+    "v5": {
+      "n": 105,
+      "p50_ms": 0.669,
+      "p95_ms": 0.9201
+    }
+  },
+  "paired": {
+    "all": {
+      "reference": {
+        "n": 7299,
+        "p50_ms": 0.3432,
+        "p95_ms": 2.4192
+      },
+      "index": {
+        "n": 7299,
+        "p50_ms": 0.3895,
+        "p95_ms": 0.9201
+      },
+      "speedup_p50": 0.8811296534017972,
+      "speedup_p95": 2.6292794261493317,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "missed": {
+      "reference": {
+        "n": 5380,
+        "p50_ms": 0.31385,
+        "p95_ms": 2.4367
+      },
+      "index": {
+        "n": 5380,
+        "p50_ms": 0.37065000000000003,
+        "p95_ms": 0.924
+      },
+      "speedup_p50": 0.8467556994469175,
+      "speedup_p95": 2.637121212121212,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_abstain": {
+      "reference": {
+        "n": 1426,
+        "p50_ms": 0.038349999999999995,
+        "p95_ms": 2.1761
+      },
+      "index": {
+        "n": 1426,
+        "p50_ms": 0.042249999999999996,
+        "p95_ms": 0.8279
+      },
+      "speedup_p50": 0.9076923076923077,
+      "speedup_p95": 2.628457543181544,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "wrong": {
+      "reference": {
+        "n": 161,
+        "p50_ms": 1.1648,
+        "p95_ms": 2.4459
+      },
+      "index": {
+        "n": 161,
+        "p50_ms": 0.6514,
+        "p95_ms": 1.0298
+      },
+      "speedup_p50": 1.788148603008904,
+      "speedup_p95": 2.3751213827927753,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_answer": {
+      "reference": {
+        "n": 81,
+        "p50_ms": 1.2016,
+        "p95_ms": 2.2625
+      },
+      "index": {
+        "n": 81,
+        "p50_ms": 0.6563,
+        "p95_ms": 0.9139
+      },
+      "speedup_p50": 1.8308700289501751,
+      "speedup_p95": 2.475653791443265,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "false_answer": {
+      "reference": {
+        "n": 24,
+        "p50_ms": 1.12665,
+        "p95_ms": 2.0204
+      },
+      "index": {
+        "n": 24,
+        "p50_ms": 0.63365,
+        "p95_ms": 0.8408
+      },
+      "speedup_p50": 1.778032036613272,
+      "speedup_p95": 2.4029495718363463,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    }
+  },
+  "blocked_attempts": [],
+  "seal": "088bd4cea42e1e1540fa2945066f7b1fee9f05d703444c0a961ff28ec2a2fd73"
+}

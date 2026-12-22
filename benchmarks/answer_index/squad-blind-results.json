@@ -1,0 +1,257 @@
+{
+  "documents": 1204,
+  "requests": 11873,
+  "check": "windows_rollback_probe",
+  "pack_ms": 5623.4264,
+  "build_ms": 264.0841,
+  "independent_ms": {
+    "n": 11873,
+    "p50_ms": 0.0337,
+    "p95_ms": 0.0597
+  },
+  "predictions_sha256": "7d9934cc743656d40919438a02552b9a8489731a561b7fd612ad4300c1079224",
+  "input_sha256": "80a5225e94905956a6446d296ca1093975c4d3b3260f1d6c8f68bc2ab77182d8",
+  "scores": {
+    "counts": {
+      "missed": 5788,
+      "correct_abstain": 5924,
+      "correct_answer": 116,
+      "false_answer": 21,
+      "wrong": 24
+    },
+    "answerable": 5928,
+    "unanswerable": 5945,
+    "answerable_correct": 0.019568151147098516,
+    "abstention_recall": 0.9964676198486123,
+    "answered_precision": 0.7204968944099379,
+    "overall": 0.5087172576433926
+  },
+  "articles": {
+    "Normans": {
+      "missed": 90,
+      "correct_abstain": 111,
+      "correct_answer": 6,
+      "false_answer": 1
+    },
+    "Computational_complexity_theory": {
+      "missed": 197,
+      "correct_abstain": 221
+    },
+    "Southern_California": {
+      "missed": 170,
+      "correct_abstain": 144,
+      "correct_answer": 8,
+      "wrong": 2
+    },
+    "Sky_(United_Kingdom)": {
+      "missed": 103,
+      "correct_abstain": 100,
+      "correct_answer": 5,
+      "false_answer": 2
+    },
+    "Victoria_(Australia)": {
+      "missed": 119,
+      "correct_answer": 5,
+      "correct_abstain": 121,
+      "false_answer": 2
+    },
+    "Huguenot": {
+      "missed": 214,
+      "correct_abstain": 203,
+      "false_answer": 4,
+      "wrong": 1,
+      "correct_answer": 2
+    },
+    "Steam_engine": {
+      "missed": 213,
+      "correct_abstain": 229,
+      "correct_answer": 2
+    },
+    "Oxygen": {
+      "missed": 239,
+      "correct_abstain": 172,
+      "correct_answer": 2,
+      "false_answer": 2
+    },
+    "1973_oil_crisis": {
+      "correct_answer": 4,
+      "missed": 101,
+      "false_answer": 2,
+      "correct_abstain": 147,
+      "wrong": 1
+    },
+    "European_Union_law": {
+      "missed": 221,
+      "correct_abstain": 190,
+      "correct_answer": 8,
+      "wrong": 2
+    },
+    "Amazon_rainforest": {
+      "missed": 180,
+      "correct_answer": 2,
+      "correct_abstain": 101,
+      "wrong": 1
+    },
+    "Ctenophora": {
+      "missed": 168,
+      "wrong": 1,
+      "correct_abstain": 155,
+      "correct_answer": 1
+    },
+    "Fresno,_California": {
+      "missed": 132,
+      "correct_abstain": 139,
+      "correct_answer": 4
+    },
+    "Packet_switching": {
+      "missed": 103,
+      "correct_abstain": 266,
+      "false_answer": 3,
+      "wrong": 1
+    },
+    "Black_Death": {
+      "missed": 103,
+      "false_answer": 1,
+      "correct_abstain": 110,
+      "correct_answer": 5
+    },
+    "Geology": {
+      "missed": 115,
+      "wrong": 1,
+      "correct_abstain": 246
+    },
+    "Pharmacy": {
+      "missed": 128,
+      "correct_abstain": 116
+    },
+    "Civil_disobedience": {
+      "missed": 197,
+      "correct_abstain": 130
+    },
+    "Construction": {
+      "correct_answer": 4,
+      "missed": 93,
+      "correct_abstain": 134,
+      "wrong": 1
+    },
+    "Private_school": {
+      "missed": 113,
+      "correct_abstain": 127
+    },
+    "Harvard_University": {
+      "missed": 106,
+      "correct_abstain": 150,
+      "correct_answer": 6
+    },
+    "Jacksonville,_Florida": {
+      "missed": 96,
+      "correct_abstain": 96
+    },
+    "Economic_inequality": {
+      "missed": 295,
+      "correct_abstain": 218,
+      "correct_answer": 1,
+      "wrong": 1
+    },
+    "University_of_Chicago": {
+      "missed": 171,
+      "correct_abstain": 178,
+      "correct_answer": 5,
+      "false_answer": 2
+    },
+    "Yuan_dynasty": {
+      "missed": 225,
+      "correct_abstain": 217,
+      "correct_answer": 2,
+      "wrong": 1
+    },
+    "Immune_system": {
+      "missed": 213,
+      "correct_abstain": 243,
+      "correct_answer": 1,
+      "wrong": 1
+    },
+    "Intergovernmental_Panel_on_Climate_Change": {
+      "missed": 100,
+      "correct_abstain": 118,
+      "correct_answer": 3,
+      "wrong": 1
+    },
+    "Prime_number": {
+      "missed": 153,
+      "correct_abstain": 155
+    },
+    "Rhine": {
+      "missed": 280,
+      "correct_abstain": 208,
+      "correct_answer": 9,
+      "wrong": 1
+    },
+    "Scottish_Parliament": {
+      "wrong": 4,
+      "missed": 183,
+      "correct_abstain": 168,
+      "correct_answer": 2
+    },
+    "Islamism": {
+      "missed": 191,
+      "correct_abstain": 187,
+      "correct_answer": 5,
+      "wrong": 1
+    },
+    "Imperialism": {
+      "missed": 182,
+      "correct_abstain": 177,
+      "correct_answer": 4,
+      "wrong": 1
+    },
+    "Warsaw": {
+      "missed": 221,
+      "wrong": 2,
+      "correct_abstain": 242,
+      "correct_answer": 19,
+      "false_answer": 2
+    },
+    "French_and_Indian_War": {
+      "missed": 171,
+      "correct_abstain": 230,
+      "correct_answer": 1
+    },
+    "Force": {
+      "missed": 202,
+      "correct_abstain": 175
+    }
+  },
+  "by_route": {
+    "unsupported_question": {
+      "missed": 5079,
+      "correct_abstain": 5287
+    },
+    "no_evidence": {
+      "correct_abstain": 631,
+      "missed": 681
+    },
+    "span": {
+      "correct_answer": 114,
+      "false_answer": 21,
+      "wrong": 24
+    },
+    "conflict": {
+      "missed": 28,
+      "correct_abstain": 6
+    },
+    "expansion": {
+      "correct_answer": 2
+    }
+  },
+  "source_hashes": {
+    "src/documa/collections/answer_index.py": "c8ccb467146d82a18439281a7d1258fe7780b90332c62175b8e1eff1fc0c17b9",
+    "src/documa/collections/_answer_rules.py": "47fb7e090189367e6086c42c9b403085bd39bad6b7d198a31a7dda48248d7c87",
+    "src/documa/collections/_answer_prose.py": "5801036f0aaa6c8fc1d7d2ded6e6e7b7a2fade6e674ae2545130c0aab0a65a23",
+    "src/documa/collections/_answer_revision.py": "9d903d49e97131acb97d2c179542f2878ce6cfcf8ff2c0865019088ed66297c8",
+    "benchmarks/answer_index/blind.py": "99e09314ecd5c7a6ab879654d4eaee06ab59d0c456aceeb4e897f643ddb14017",
+    "benchmarks/answer_index/replay.py": "56be25d345043337f3756bb3c3412a0421dbc853d059729954f6ea2a66d83594",
+    "benchmarks/answer_index/structured.py": "ecef0ef970b19ef6a496b877ac89d431739b6b7e0ff3e6aa517cc6a542e6b7bb"
+  },
+  "blocked_attempts": []
+}

@@ -1,0 +1,291 @@
+{
+  "generation": "53fd9068e9fe46958e93278b2453e61c:1:560aeb7fa2914ee7b7e39a8eccf57c75",
+  "documents": 40,
+  "blocks": 22273,
+  "keys": 385,
+  "facts": 497,
+  "build_ms": 1791.1973,
+  "rounds": 20,
+  "python": "3.10.10",
+  "platform": "win32",
+  "sqlite": "3.39.4",
+  "quality": {
+    "direct": {
+      "reference": {
+        "total": 16,
+        "correct": 16,
+        "answered": 16,
+        "failures": []
+      },
+      "index": {
+        "total": 16,
+        "correct": 16,
+        "answered": 16,
+        "failures": []
+      }
+    },
+    "unknown": {
+      "reference": {
+        "total": 8,
+        "correct": 8,
+        "answered": 0,
+        "failures": []
+      },
+      "index": {
+        "total": 8,
+        "correct": 8,
+        "answered": 0,
+        "failures": []
+      }
+    },
+    "other_answerable": {
+      "reference": {
+        "total": 4,
+        "correct": 4,
+        "answered": 4,
+        "failures": []
+      },
+      "index": {
+        "total": 4,
+        "correct": 4,
+        "answered": 4,
+        "failures": []
+      }
+    },
+    "cross_language": {
+      "reference": {
+        "total": 12,
+        "correct": 12,
+        "answered": 12,
+        "failures": []
+      },
+      "index": {
+        "total": 12,
+        "correct": 12,
+        "answered": 12,
+        "failures": []
+      }
+    },
+    "paraphrase": {
+      "reference": {
+        "total": 8,
+        "correct": 8,
+        "answered": 8,
+        "failures": []
+      },
+      "index": {
+        "total": 8,
+        "correct": 8,
+        "answered": 8,
+        "failures": []
+      }
+    },
+    "inference": {
+      "reference": {
+        "total": 8,
+        "correct": 8,
+        "answered": 8,
+        "failures": []
+      },
+      "index": {
+        "total": 8,
+        "correct": 8,
+        "answered": 8,
+        "failures": []
+      }
+    },
+    "negative": {
+      "reference": {
+        "total": 10,
+        "correct": 10,
+        "answered": 0,
+        "failures": []
+      },
+      "index": {
+        "total": 10,
+        "correct": 10,
+        "answered": 0,
+        "failures": []
+      }
+    }
+  },
+  "timings": {
+    "direct": {
+      "reference": {
+        "n": 320,
+        "p50_ms": 14.750350000000001,
+        "p95_ms": 109.2199
+      },
+      "index": {
+        "n": 320,
+        "p50_ms": 0.3508,
+        "p95_ms": 0.7998
+      },
+      "speedup_p50": 42.04774800456101,
+      "speedup_p95": 136.55901475368842,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 40
+    },
+    "unknown": {
+      "reference": {
+        "n": 160,
+        "p50_ms": 0.4578,
+        "p95_ms": 42.9027
+      },
+      "index": {
+        "n": 160,
+        "p50_ms": 0.24325,
+        "p95_ms": 0.5743
+      },
+      "speedup_p50": 1.8820143884892087,
+      "speedup_p95": 74.70433571304197,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 18
+    },
+    "other_answerable": {
+      "reference": {
+        "n": 80,
+        "p50_ms": 3.46495,
+        "p95_ms": 8.625
+      },
+      "index": {
+        "n": 80,
+        "p50_ms": 0.35814999999999997,
+        "p95_ms": 0.7873
+      },
+      "speedup_p50": 9.67457769091163,
+      "speedup_p95": 10.95516321605487,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "cross_language": {
+      "reference": {
+        "n": 240,
+        "p50_ms": 5.148899999999999,
+        "p95_ms": 15.8306
+      },
+      "index": {
+        "n": 240,
+        "p50_ms": 0.3872,
+        "p95_ms": 0.8741
+      },
+      "speedup_p50": 13.297778925619834,
+      "speedup_p95": 18.11074247797735,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "paraphrase": {
+      "reference": {
+        "n": 160,
+        "p50_ms": 4.6002,
+        "p95_ms": 129.7092
+      },
+      "index": {
+        "n": 160,
+        "p50_ms": 0.36324999999999996,
+        "p95_ms": 0.8251
+      },
+      "speedup_p50": 12.664005505849968,
+      "speedup_p95": 157.2042176705854,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 23
+    },
+    "inference": {
+      "reference": {
+        "n": 160,
+        "p50_ms": 8.6079,
+        "p95_ms": 34.7655
+      },
+      "index": {
+        "n": 160,
+        "p50_ms": 0.43775,
+        "p95_ms": 0.9212
+      },
+      "speedup_p50": 19.663963449457455,
+      "speedup_p95": 37.73936170212766,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 5
+    },
+    "negative": {
+      "reference": {
+        "n": 200,
+        "p50_ms": 0.5035499999999999,
+        "p95_ms": 24.5655
+      },
+      "index": {
+        "n": 200,
+        "p50_ms": 0.22975,
+        "p95_ms": 0.5196
+      },
+      "speedup_p50": 2.1917301414581063,
+      "speedup_p95": 47.277713625866056,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 11
+    },
+    "batch": {
+      "reference": {
+        "n": 20,
+        "p50_ms": 845.4625000000001,
+        "p95_ms": 935.3085
+      },
+      "index": {
+        "n": 20,
+        "p50_ms": 2.09495,
+        "p95_ms": 4.7328
+      },
+      "speedup_p50": 403.5716842884079,
+      "speedup_p95": 197.6226546653144,
+      "both_at_least_100x": true,
+      "pairs_at_least_100x": 20
+    },
+    "pinned_all": {
+      "reference": {
+        "n": 1320,
+        "p50_ms": 4.37355,
+        "p95_ms": 46.4069
+      },
+      "index": {
+        "n": 1320,
+        "p50_ms": 0.0247,
+        "p95_ms": 0.0647
+      },
+      "speedup_p50": 177.0668016194332,
+      "speedup_p95": 717.2627511591963,
+      "both_at_least_100x": true,
+      "pairs_at_least_100x": 809
+    },
+    "all_single": {
+      "reference": {
+        "n": 1320,
+        "p50_ms": 4.50755,
+        "p95_ms": 42.5862
+      },
+      "index": {
+        "n": 1320,
+        "p50_ms": 0.3379,
+        "p95_ms": 0.8123
+      },
+      "speedup_p50": 13.339893459603434,
+      "speedup_p95": 52.426689646682256,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 97
+    },
+    "answerable_single": {
+      "reference": {
+        "n": 960,
+        "p50_ms": 5.89235,
+        "p95_ms": 50.9273
+      },
+      "index": {
+        "n": 960,
+        "p50_ms": 0.37365,
+        "p95_ms": 0.8536
+      },
+      "speedup_p50": 15.769704268700657,
+      "speedup_p95": 59.66178537956888,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 68
+    }
+  },
+  "blocked_attempts": []
+}

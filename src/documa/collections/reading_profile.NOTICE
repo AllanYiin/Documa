@@ -1,0 +1,16 @@
+English extractive reading profiles (reading_profile.json, cascade_profile.json
+and interval_profile.json)
+
+This profile contains aggregated lexical occurrence statistics and decision
+tree parameters fitted to the SQuAD 2.0 training corpus (Rajpurkar, Jia,
+Liang and contributors, 2018). The original texts and example answers are
+not shipped as a question/answer lookup table.
+
+Source: https://rajpurkar.github.io/SQuAD-explorer/
+Data: https://rajpurkar.github.io/SQuAD-explorer/dataset/train-v2.0.json
+License for the data and this derived profile: CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The data were partitioned by article and converted into corpus statistics,
+a span ranker and an abstention gate. This notice applies to the profile;
+the implementation remains under the repository software license.

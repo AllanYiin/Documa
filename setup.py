@@ -12,6 +12,18 @@ run_path(str(Path(__file__).parent / "native/lingxi/verify.py"))["verify"]()
 setup(
     rust_extensions=[
         RustExtension(
+            "documa.collections._intervals",
+            path="native/intervals/Cargo.toml",
+            binding=Binding.PyO3,
+            optional=True,
+        ),
+        RustExtension(
+            "documa.collections._reading_native",
+            path="native/reading/Cargo.toml",
+            binding=Binding.PyO3,
+            optional=True,
+        ),
+        RustExtension(
             "rust_pdf._native",
             path="native/pdf/bindings/python/Cargo.toml",
             binding=Binding.PyO3,

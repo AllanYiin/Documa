@@ -1,0 +1,121 @@
+{
+  "generation": "53fd9068e9fe46958e93278b2453e61c:1:560aeb7fa2914ee7b7e39a8eccf57c75",
+  "documents": 40,
+  "blocks": 22273,
+  "keys": 188,
+  "facts": 259,
+  "build_ms": 1643.2224,
+  "rounds": 20,
+  "quality": {
+    "direct": {
+      "reference": {
+        "total": 16,
+        "correct": 16,
+        "answered": 16,
+        "failures": []
+      },
+      "index": {
+        "total": 16,
+        "correct": 16,
+        "answered": 16,
+        "failures": []
+      }
+    },
+    "unknown": {
+      "reference": {
+        "total": 8,
+        "correct": 8,
+        "answered": 0,
+        "failures": []
+      },
+      "index": {
+        "total": 8,
+        "correct": 8,
+        "answered": 0,
+        "failures": []
+      }
+    },
+    "other_answerable": {
+      "reference": {
+        "total": 4,
+        "correct": 0,
+        "answered": 0,
+        "failures": [
+          "這篇測試板 FR4 的標稱相對介電常數是多少？",
+          "論文提出的合法化佈線演算法以哪種規劃方法為基礎？",
+          "為什麼等長走線的到達時間仍可能不同？",
+          "文中用哪個符號表示金屬層厚度？"
+        ]
+      },
+      "index": {
+        "total": 4,
+        "correct": 0,
+        "answered": 0,
+        "failures": [
+          "這篇測試板 FR4 的標稱相對介電常數是多少？",
+          "論文提出的合法化佈線演算法以哪種規劃方法為基礎？",
+          "為什麼等長走線的到達時間仍可能不同？",
+          "文中用哪個符號表示金屬層厚度？"
+        ]
+      }
+    }
+  },
+  "timings": {
+    "direct": {
+      "reference": {
+        "n": 320,
+        "p50_ms": 11.994800000000001,
+        "p95_ms": 106.9133
+      },
+      "index": {
+        "n": 320,
+        "p50_ms": 0.3235,
+        "p95_ms": 0.6409
+      },
+      "speedup_p50": 37.07820710973725,
+      "speedup_p95": 166.81744421906694
+    },
+    "unknown": {
+      "reference": {
+        "n": 160,
+        "p50_ms": 0.40449999999999997,
+        "p95_ms": 38.4413
+      },
+      "index": {
+        "n": 160,
+        "p50_ms": 0.21139999999999998,
+        "p95_ms": 0.48
+      },
+      "speedup_p50": 1.913434247871334,
+      "speedup_p95": 80.08604166666666
+    },
+    "batch": {
+      "reference": {
+        "n": 20,
+        "p50_ms": 327.8139,
+        "p95_ms": 375.3308
+      },
+      "index": {
+        "n": 20,
+        "p50_ms": 0.68405,
+        "p95_ms": 1.2607
+      },
+      "speedup_p50": 479.22505664790583,
+      "speedup_p95": 297.716189418577
+    },
+    "pinned_direct": {
+      "reference": {
+        "n": 320,
+        "p50_ms": 10.10365,
+        "p95_ms": 99.9026
+      },
+      "index": {
+        "n": 320,
+        "p50_ms": 0.0096,
+        "p95_ms": 0.0471
+      },
+      "speedup_p50": 1052.4635416666667,
+      "speedup_p95": 2121.0743099787687
+    }
+  }
+}

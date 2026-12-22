@@ -1,0 +1,102 @@
+{
+  "predictions_sha256": "7d9934cc743656d40919438a02552b9a8489731a561b7fd612ad4300c1079224",
+  "check": "windows_rollback_probe",
+  "timings": {
+    "all": {
+      "reference": {
+        "n": 11873,
+        "p50_ms": 0.4394,
+        "p95_ms": 0.7898
+      },
+      "index": {
+        "n": 11873,
+        "p50_ms": 0.0449,
+        "p95_ms": 0.0857
+      },
+      "speedup_p50": 9.78619153674833,
+      "speedup_p95": 9.215869311551925,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_abstain": {
+      "reference": {
+        "n": 5924,
+        "p50_ms": 0.4355,
+        "p95_ms": 0.7729
+      },
+      "index": {
+        "n": 5924,
+        "p50_ms": 0.0436,
+        "p95_ms": 0.0805
+      },
+      "speedup_p50": 9.988532110091743,
+      "speedup_p95": 9.601242236024845,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "missed": {
+      "reference": {
+        "n": 5788,
+        "p50_ms": 0.4417,
+        "p95_ms": 0.8037
+      },
+      "index": {
+        "n": 5788,
+        "p50_ms": 0.0459,
+        "p95_ms": 0.0887
+      },
+      "speedup_p50": 9.62309368191721,
+      "speedup_p95": 9.060879368658398,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_answer": {
+      "reference": {
+        "n": 116,
+        "p50_ms": 0.4767,
+        "p95_ms": 0.8631
+      },
+      "index": {
+        "n": 116,
+        "p50_ms": 0.0695,
+        "p95_ms": 0.1232
+      },
+      "speedup_p50": 6.8589928057553955,
+      "speedup_p95": 7.0056818181818175,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "wrong": {
+      "reference": {
+        "n": 24,
+        "p50_ms": 0.4485,
+        "p95_ms": 0.95
+      },
+      "index": {
+        "n": 24,
+        "p50_ms": 0.07335,
+        "p95_ms": 0.1509
+      },
+      "speedup_p50": 6.114519427402863,
+      "speedup_p95": 6.295559973492378,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "false_answer": {
+      "reference": {
+        "n": 21,
+        "p50_ms": 0.514,
+        "p95_ms": 1.1859
+      },
+      "index": {
+        "n": 21,
+        "p50_ms": 0.0644,
+        "p95_ms": 0.1323
+      },
+      "speedup_p50": 7.9813664596273295,
+      "speedup_p95": 8.963718820861677,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    }
+  }
+}

@@ -20,6 +20,8 @@ python -m documa.cli list-documents --store-path $store
 
 ## 搜尋與回讀
 
+需要在同一個快照搜尋並回讀段落、限定 PDF 頁碼或查核表格比較組時，請見[文件問答與逐段查證](answer-index.md)。
+
 ```powershell
 python -m documa.cli search-collection --store-path $store --query 'relative permittivity' --filters-json '{"page":{"min":1,"max":20}}' --limit 2
 python -m documa.cli search-blocks DOC_ID --store-path $store --query 'permittivity'

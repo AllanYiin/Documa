@@ -1115,6 +1115,7 @@ def _read_document_block(
     evidence: DocumentEvidence | None = None,
     count_full_response: bool = True,
     text_by_id: dict[str, str] | None = None,
+    local_only: bool = False,
 ) -> ToolPayload:
     _ensure_document_blocks(document)
     page_citations = ensure_page_citation_map(document)
@@ -1137,7 +1138,7 @@ def _read_document_block(
                 continue
             selected.append(child)
             pending.extend(child.child_ids)
-    counter = token_counting.get_token_counter()
+    counter = token_counting.get_local_token_counter() if local_only else token_counting.get_token_counter()
     if max_tokens is not None and counter is None:
         return _token_counter_unavailable_payload()
     if text_by_id is None:
@@ -2710,6 +2711,74 @@ def search_collection_tool(
         if group_by_document:
             payload["document_count"] = payload["result_count"]
     return payload
+
+
+def query_passages_tool(
+    store_path: str, query: str, document_id: str | None = None, page: int | None = None,
+    offset: int = 0, normalized: bool = False,
+) -> ToolPayload:
+    """Locate and read one page of evidence in a single packed Collection snapshot."""
+    from documa.collections.passages import locate_passages
+
+    if (
+        not isinstance(query, str) or not query.strip() or len(query) > 512
+        or type(offset) is not int or not 0 <= offset <= 2**63 - 4
+        or type(normalized) is not bool
+        or (document_id is not None and (not isinstance(document_id, str) or not document_id.strip()))
+        or (page is not None and (type(page) is not int or not 1 <= page <= 2**31 - 1 or not document_id))
+    ):
+        return {
+            "status": "error", "code": "INVALID_QUERY",
+            "message": "Use 1–512 query characters, a nonnegative offset and a document ID for a one-based page.",
+        }
+    document_id = document_id.strip() if document_id else None
+    started = perf_counter()
+    try:
+        if not isinstance(store_path, (str, Path)) or not store_path or not Path(store_path).is_file():
+            return {"status": "error", "code": "COLLECTION_NOT_FOUND", "message": "Packed Collection not found."}
+        store = _select_store(store_path)
+        with store.connection() as conn:
+            conn.execute("BEGIN")
+            generation, hits, more = locate_passages(store, conn, query, document_id, page, offset, normalized)
+            searched = perf_counter()
+            grouped = {}
+            for hit in hits:
+                grouped.setdefault(hit["registry_document_id"], []).append(hit["block_id"])
+            passages = {}
+            for doc, ids in grouped.items():
+                document = store.read_document_at(conn, doc, ids)
+                texts = block_text_by_id(document)
+                by_id = _block_index(document)
+                for block_id in ids:
+                    block = by_id.get(block_id)
+                    if block is None or any(source not in texts for source in block.source_block_ids):
+                        raise CollectionStoreError("EVIDENCE_NOT_RETURNED", f"Missing block: {doc}/{block_id}")
+                    item = _read_document_block(document, block_id, max_tokens=600, text_by_id=texts, local_only=True)
+                    if item.get("status") != "ok":
+                        return item
+                    if not item.get("content", "").strip():
+                        raise CollectionStoreError("EVIDENCE_NOT_RETURNED", f"Empty block: {doc}/{block_id}")
+                    for key in ("status", "block_id_prefix", "token_counter"):
+                        item.pop(key, None)
+                    item.update(document_id=doc, block_id=block_id, source_block_ids=block.source_block_ids)
+                    if "continuation" in item:
+                        item["continuation"]["block_id"] = block_id
+                    passages[doc, block_id] = item
+    except CollectionStoreError as exc:
+        return {"status": "error", "code": exc.code, "message": str(exc)}
+    except (OSError, sqlite3.Error, KeyError, ValueError, OverflowError) as exc:
+        return {"status": "error", "code": "COLLECTION_QUERY_FAILED", "message": str(exc)}
+    evidence = [
+        {**passages[hit["registry_document_id"], hit["block_id"]], "source": hit["source_name"]}
+        for hit in hits
+    ]
+    return {
+        "status": "ok", "query": query, "document_id": document_id, "page": page,
+        "generation": generation, "normalized": normalized, "offset": offset,
+        "evidence": evidence, "next_offset": offset + len(hits) if more and hits else None,
+        "search_ms": round((searched - started) * 1000, 3),
+        "read_ms": round((perf_counter() - searched) * 1000, 3),
+    }
 
 
 def search_collection_batch_tool(

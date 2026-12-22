@@ -1,0 +1,58 @@
+{
+  "prior": {
+    "implementation": {
+      "src/documa/collections/answer_index.py": "c8ccb467146d82a18439281a7d1258fe7780b90332c62175b8e1eff1fc0c17b9",
+      "src/documa/collections/_answer_rules.py": "47fb7e090189367e6086c42c9b403085bd39bad6b7d198a31a7dda48248d7c87",
+      "src/documa/collections/_answer_prose.py": "5801036f0aaa6c8fc1d7d2ded6e6e7b7a2fade6e674ae2545130c0aab0a65a23",
+      "src/documa/collections/_answer_revision.py": "9d903d49e97131acb97d2c179542f2878ce6cfcf8ff2c0865019088ed66297c8",
+      "benchmarks/answer_index/blind.py": "99e09314ecd5c7a6ab879654d4eaee06ab59d0c456aceeb4e897f643ddb14017",
+      "benchmarks/answer_index/replay.py": "56be25d345043337f3756bb3c3412a0421dbc853d059729954f6ea2a66d83594",
+      "benchmarks/answer_index/structured.py": "ecef0ef970b19ef6a496b877ac89d431739b6b7e0ff3e6aa517cc6a542e6b7bb",
+      "benchmarks/answer_index/train_reader.py": "65e23f887f7e766a64f6cc8f7e620d7faa96643ce35a179cc3511a71206cbabd",
+      "benchmarks/answer_index/evaluate_reading.py": "6633ce8d87c3f29fcc7bc6be5ca532c35e15703cf1a51e551d49d599d762a342",
+      "benchmarks/answer_index/partition.py": "3638f203adc608e726b0db5d14f836f0caf499f690a5f57f648823fbcb7745eb",
+      "src/documa/collections/reading_profile.json": "6750e060128b188b3237dbefb08c56a8036f5dd323beca75929cb5e43bea59d1",
+      "src/documa/collections/_reading_features.py": "362629aa83b6ba554231d5ada4e146b43819afdcd8204c70ffbbb8d6194fad0a",
+      "src/documa/collections/reading_index.py": "b76f52549ea1b9ad693beae0cf7399c54c484bbe7a66a1374a68a4b9ad05cc33",
+      "src/documa/collections/collection_store.py": "a38e24cf091e781148be5dfdace56c2763387acc859c34cc4dc3d983df039a24",
+      "native/reading/src/lib.rs": "74ec5e50e7ea6566d3e43dc189663ec1232aaf5b0b47802269cef04ef9123805",
+      "native/reading/Cargo.toml": "013edf89de09e5fca465f326bb5e7a17011d9c014a7a9454d4d995098735ca32",
+      "native/reading/Cargo.lock": "65aa56b18ce2516e7776a9f3f9e6b3b48a2db7232704969d7816d509fed1ce3c"
+    },
+    "corpus": {
+      "blind": {
+        "articles": 68,
+        "sha256": "23149d9caf3b1b83e0ea5631658d284a770e191d9b0ab2bba3b0a022ca033d03"
+      },
+      "calibrate": {
+        "articles": 42,
+        "sha256": "9447e4635b7dc552cf7ccb79865c6b827b13c64f2cbad2238a9e01e95c2597ae"
+      },
+      "gate": {
+        "articles": 69,
+        "sha256": "90c6acd3c6d11bef52542d69c429478f1db6351a045d4dceed966036aa83800e"
+      },
+      "fit": {
+        "articles": 263,
+        "sha256": "4b21d325a27de765c205bfc69eae4c86d0f23b362da97dac569c3c19667c398b"
+      }
+    },
+    "news": "66bfb10cab2029bbc7d1afaece20c35fac341b1c179d15b70fde22a207f096ae",
+    "primary": "standard",
+    "requested_calibration_rejection": 0.9,
+    "timer": "single request + UTF-8 JSON, randomized path order, no shared transaction"
+  },
+  "files": {
+    "benchmarks/answer_index/evaluate_cascade.py": "a41239347e2bc52e3f68b3e6b8366d5b2aa6e8430820b78eb903e166dc3c3f0e",
+    "src/documa/collections/cascade_index.py": "2578ccf49bf3a97ba264a0b6107a96cc3d7a8a921f3d395426d35f3d4e1e4d09",
+    "src/documa/collections/cascade_profile.json": "91ad92c0ba3f8d7af12bd11082315c96a55f2eb5c36794edf1ac7d893d5686fc",
+    "benchmarks/answer_index/train_cascade.py": "3068b8679ee0cbf7a2425a796d1745576fb4f5a693a9697e8d04d502ba0c5a5d"
+  },
+  "external": {
+    "quac": "09e622916280ba04c9352acb1bc5bbe80f11a2598f6f34e934c51d9e6570f378",
+    "nq": "2ba8b2181b520f81b49d62c0e4a23819f33d5dec0e8cf4a623edcda0feb73530"
+  },
+  "policy": "standard",
+  "metric": "normalized exact match with gold location in cited text; no dialogue history",
+  "timing": "paired V4 vs V5 on common correct answers, independent calls with UTF-8 JSON"
+}

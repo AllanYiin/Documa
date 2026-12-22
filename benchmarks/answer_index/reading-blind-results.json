@@ -1,0 +1,657 @@
+{
+  "dataset": "blind",
+  "excluded": {
+    "question_overlap": 13,
+    "passage_overlap_questions": 10
+  },
+  "documents": 2652,
+  "questions": 19209,
+  "native": true,
+  "version_check": "windows_rollback_probe",
+  "packing_ms": 17519.9823,
+  "build_both_ms": 3969.4799,
+  "scores": {
+    "previous": {
+      "counts": {
+        "correct_answer": 208,
+        "missed": 12007,
+        "wrong": 71,
+        "correct_abstain": 6894,
+        "false_answer": 28,
+        "error_answerable": 1
+      },
+      "answerable": 12287,
+      "unanswerable": 6922,
+      "answerable_correct": 0.016928460975014242,
+      "abstention_recall": 0.9959549263218723,
+      "answered_precision": 0.6775244299674267,
+      "overall": 0.36972252589931803
+    },
+    "current": {
+      "counts": {
+        "wrong": 717,
+        "missed": 9795,
+        "correct_answer": 1774,
+        "correct_abstain": 6160,
+        "false_answer": 762,
+        "error_answerable": 1
+      },
+      "answerable": 12287,
+      "unanswerable": 6922,
+      "answerable_correct": 0.14438023927728494,
+      "abstention_recall": 0.8899162091880959,
+      "answered_precision": 0.5453427605287428,
+      "overall": 0.41303555624967464
+    }
+  },
+  "reread_vs_index": {
+    "all": {
+      "reference": {
+        "n": 19209,
+        "p50_ms": 2.9118,
+        "p95_ms": 6.4895
+      },
+      "index": {
+        "n": 19209,
+        "p50_ms": 1.896,
+        "p95_ms": 4.6463
+      },
+      "speedup_p50": 1.535759493670886,
+      "speedup_p95": 1.396702752727977,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "wrong": {
+      "reference": {
+        "n": 717,
+        "p50_ms": 2.8005,
+        "p95_ms": 6.5062
+      },
+      "index": {
+        "n": 717,
+        "p50_ms": 1.8357,
+        "p95_ms": 4.5981
+      },
+      "speedup_p50": 1.5255760745219806,
+      "speedup_p95": 1.4149757508536136,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "missed": {
+      "reference": {
+        "n": 9795,
+        "p50_ms": 2.9677,
+        "p95_ms": 6.6974
+      },
+      "index": {
+        "n": 9795,
+        "p50_ms": 1.9442,
+        "p95_ms": 4.8016
+      },
+      "speedup_p50": 1.5264376092994547,
+      "speedup_p95": 1.3948267244251917,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_answer": {
+      "reference": {
+        "n": 1774,
+        "p50_ms": 2.9320500000000003,
+        "p95_ms": 6.4046
+      },
+      "index": {
+        "n": 1774,
+        "p50_ms": 1.9288500000000002,
+        "p95_ms": 4.6433
+      },
+      "speedup_p50": 1.5201026518391787,
+      "speedup_p95": 1.3793207417138673,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_abstain": {
+      "reference": {
+        "n": 6160,
+        "p50_ms": 2.8349,
+        "p95_ms": 6.2736
+      },
+      "index": {
+        "n": 6160,
+        "p50_ms": 1.8191,
+        "p95_ms": 4.4206
+      },
+      "speedup_p50": 1.5584080039580013,
+      "speedup_p95": 1.419173867800751,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "false_answer": {
+      "reference": {
+        "n": 762,
+        "p50_ms": 2.82885,
+        "p95_ms": 6.0194
+      },
+      "index": {
+        "n": 762,
+        "p50_ms": 1.8866,
+        "p95_ms": 4.6186
+      },
+      "speedup_p50": 1.4994434432312096,
+      "speedup_p95": 1.3032953708916122,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "error_answerable": {
+      "reference": {
+        "n": 1,
+        "p50_ms": 0.4515,
+        "p95_ms": 0.4515
+      },
+      "index": {
+        "n": 1,
+        "p50_ms": 0.019,
+        "p95_ms": 0.019
+      },
+      "speedup_p50": 23.763157894736842,
+      "speedup_p95": 23.763157894736842,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    }
+  },
+  "previous_vs_current_common_correct": {
+    "reference": {
+      "n": 187,
+      "p50_ms": 0.1046,
+      "p95_ms": 0.2474
+    },
+    "index": {
+      "n": 187,
+      "p50_ms": 2.013,
+      "p95_ms": 4.7828
+    },
+    "speedup_p50": 0.05196224540486836,
+    "speedup_p95": 0.051727021828217784,
+    "both_at_least_100x": false,
+    "pairs_at_least_100x": 0
+  },
+  "by_reason": {
+    "extractive": {
+      "wrong": 716,
+      "correct_answer": 1773,
+      "false_answer": 762
+    },
+    "insufficient_support": {
+      "missed": 8865,
+      "correct_abstain": 4978
+    },
+    "missing_constraint": {
+      "missed": 542,
+      "correct_abstain": 960
+    },
+    "no_candidate": {
+      "missed": 65,
+      "correct_abstain": 67
+    },
+    "unsupported_question": {
+      "missed": 242,
+      "correct_abstain": 57
+    },
+    "incomplete_evidence": {
+      "missed": 32,
+      "correct_abstain": 46
+    },
+    "no_evidence": {
+      "missed": 49,
+      "correct_abstain": 52
+    },
+    "expansion": {
+      "correct_answer": 1
+    },
+    "error": {
+      "error_answerable": 1
+    },
+    "compound": {
+      "wrong": 1
+    }
+  },
+  "by_article": {
+    "Kanye_West": {
+      "wrong": 21,
+      "missed": 341,
+      "correct_answer": 66
+    },
+    "Dog": {
+      "missed": 338,
+      "correct_answer": 42,
+      "wrong": 12
+    },
+    "2008_Summer_Olympics_torch_relay": {
+      "missed": 407,
+      "wrong": 22,
+      "correct_answer": 71
+    },
+    "Comprehensive_school": {
+      "missed": 63,
+      "correct_abstain": 109,
+      "correct_answer": 7,
+      "false_answer": 16,
+      "wrong": 3
+    },
+    "Dutch_Republic": {
+      "missed": 52,
+      "wrong": 2,
+      "correct_abstain": 122,
+      "false_answer": 11,
+      "correct_answer": 14
+    },
+    "Separation_of_powers_under_the_United_States_Constitution": {
+      "missed": 71,
+      "correct_answer": 9,
+      "correct_abstain": 125,
+      "false_answer": 17,
+      "wrong": 8
+    },
+    "Warsaw_Pact": {
+      "wrong": 5,
+      "missed": 42,
+      "correct_abstain": 80,
+      "false_answer": 14,
+      "correct_answer": 5
+    },
+    "Tristan_da_Cunha": {
+      "missed": 24,
+      "correct_answer": 14,
+      "false_answer": 46,
+      "correct_abstain": 97,
+      "wrong": 6
+    },
+    "Ministry_of_Defence_(United_Kingdom)": {
+      "wrong": 6,
+      "missed": 84,
+      "correct_abstain": 119,
+      "correct_answer": 21,
+      "false_answer": 6
+    },
+    "Letter_case": {
+      "missed": 48,
+      "correct_answer": 3,
+      "wrong": 4
+    },
+    "Houston": {
+      "correct_answer": 52,
+      "missed": 221,
+      "wrong": 21,
+      "correct_abstain": 194,
+      "false_answer": 33
+    },
+    "Imperial_College_London": {
+      "correct_answer": 38,
+      "missed": 97,
+      "wrong": 15,
+      "correct_abstain": 89,
+      "false_answer": 16
+    },
+    "Aircraft_carrier": {
+      "missed": 135,
+      "correct_answer": 22,
+      "correct_abstain": 159,
+      "false_answer": 11,
+      "wrong": 10
+    },
+    "Gregorian_calendar": {
+      "missed": 96,
+      "correct_abstain": 90,
+      "correct_answer": 9,
+      "wrong": 7,
+      "false_answer": 8
+    },
+    "Melbourne": {
+      "wrong": 25,
+      "missed": 183,
+      "correct_answer": 102
+    },
+    "General_Electric": {
+      "missed": 59,
+      "correct_answer": 15,
+      "correct_abstain": 66,
+      "false_answer": 12,
+      "wrong": 5
+    },
+    "Pharmaceutical_industry": {
+      "missed": 276,
+      "correct_answer": 67,
+      "correct_abstain": 194,
+      "false_answer": 25,
+      "wrong": 24
+    },
+    "Asphalt": {
+      "missed": 148,
+      "wrong": 13,
+      "correct_abstain": 144,
+      "false_answer": 29,
+      "correct_answer": 18
+    },
+    "Buckingham_Palace": {
+      "missed": 182,
+      "wrong": 14,
+      "correct_answer": 52,
+      "correct_abstain": 121,
+      "false_answer": 18
+    },
+    "Greece": {
+      "missed": 310,
+      "correct_answer": 77,
+      "wrong": 18
+    },
+    "Film_speed": {
+      "missed": 115,
+      "correct_abstain": 118,
+      "wrong": 4,
+      "false_answer": 12,
+      "correct_answer": 9
+    },
+    "Intellectual_property": {
+      "wrong": 6,
+      "missed": 78,
+      "correct_answer": 10,
+      "correct_abstain": 87,
+      "false_answer": 7
+    },
+    "Florida": {
+      "missed": 122,
+      "wrong": 17,
+      "correct_abstain": 155,
+      "false_answer": 13,
+      "correct_answer": 2
+    },
+    "Presbyterianism": {
+      "missed": 93,
+      "correct_abstain": 146,
+      "wrong": 10,
+      "false_answer": 38,
+      "correct_answer": 30
+    },
+    "Botany": {
+      "missed": 213,
+      "correct_answer": 9,
+      "wrong": 11
+    },
+    "Pesticide": {
+      "missed": 102,
+      "wrong": 6,
+      "correct_abstain": 126,
+      "false_answer": 4,
+      "correct_answer": 3
+    },
+    "Mali": {
+      "missed": 85,
+      "correct_abstain": 91,
+      "false_answer": 11,
+      "wrong": 12,
+      "correct_answer": 13
+    },
+    "Tuberculosis": {
+      "missed": 141,
+      "correct_abstain": 127,
+      "false_answer": 20,
+      "correct_answer": 10
+    },
+    "Affirmative_action_in_the_United_States": {
+      "missed": 195,
+      "correct_abstain": 190,
+      "wrong": 8,
+      "correct_answer": 24,
+      "false_answer": 23
+    },
+    "Carnival": {
+      "missed": 188,
+      "correct_answer": 56,
+      "wrong": 15
+    },
+    "North_Carolina": {
+      "correct_answer": 63,
+      "missed": 220,
+      "wrong": 14
+    },
+    "Supreme_court": {
+      "missed": 98,
+      "false_answer": 5,
+      "correct_abstain": 86,
+      "wrong": 3,
+      "correct_answer": 7
+    },
+    "Hindu_philosophy": {
+      "missed": 105,
+      "correct_answer": 12,
+      "correct_abstain": 121,
+      "wrong": 4,
+      "false_answer": 3
+    },
+    "London": {
+      "missed": 298,
+      "correct_answer": 49,
+      "wrong": 12
+    },
+    "Exhibition_game": {
+      "missed": 82,
+      "correct_abstain": 93,
+      "correct_answer": 14,
+      "false_answer": 7,
+      "wrong": 2
+    },
+    "Strasbourg": {
+      "correct_answer": 52,
+      "wrong": 7,
+      "missed": 96,
+      "correct_abstain": 139,
+      "false_answer": 25
+    },
+    "European_Central_Bank": {
+      "missed": 114,
+      "correct_abstain": 113,
+      "wrong": 5,
+      "correct_answer": 8,
+      "false_answer": 13
+    },
+    "Group_(mathematics)": {
+      "missed": 102,
+      "correct_abstain": 133,
+      "wrong": 5,
+      "false_answer": 15,
+      "correct_answer": 4
+    },
+    "Annelid": {
+      "missed": 137,
+      "correct_abstain": 150,
+      "correct_answer": 12,
+      "false_answer": 6,
+      "wrong": 9
+    },
+    "Estonia": {
+      "missed": 231,
+      "wrong": 16,
+      "correct_answer": 51
+    },
+    "Apollo": {
+      "missed": 122,
+      "wrong": 12,
+      "correct_answer": 44
+    },
+    "Software_testing": {
+      "missed": 95,
+      "correct_abstain": 106,
+      "false_answer": 11,
+      "correct_answer": 2,
+      "wrong": 2
+    },
+    "Renewable_energy_commercialization": {
+      "missed": 83,
+      "correct_answer": 38,
+      "correct_abstain": 141,
+      "false_answer": 18,
+      "wrong": 9
+    },
+    "Green": {
+      "correct_answer": 20,
+      "missed": 71,
+      "correct_abstain": 127,
+      "wrong": 4,
+      "false_answer": 6
+    },
+    "IBM": {
+      "missed": 84,
+      "correct_answer": 33,
+      "correct_abstain": 110,
+      "false_answer": 20,
+      "wrong": 13
+    },
+    "Energy": {
+      "missed": 84,
+      "correct_answer": 30,
+      "correct_abstain": 144,
+      "false_answer": 21,
+      "wrong": 5
+    },
+    "Philadelphia": {
+      "missed": 181,
+      "correct_answer": 39,
+      "wrong": 19
+    },
+    "Rajasthan": {
+      "missed": 97,
+      "correct_answer": 14,
+      "correct_abstain": 106,
+      "false_answer": 14,
+      "wrong": 8
+    },
+    "Guam": {
+      "missed": 100,
+      "wrong": 10,
+      "correct_answer": 15,
+      "false_answer": 22,
+      "correct_abstain": 147
+    },
+    "Canadian_football": {
+      "missed": 81,
+      "correct_abstain": 128,
+      "false_answer": 16,
+      "correct_answer": 8,
+      "wrong": 3
+    },
+    "Geography_of_the_United_States": {
+      "missed": 77,
+      "false_answer": 7,
+      "correct_abstain": 92,
+      "wrong": 6,
+      "correct_answer": 8
+    },
+    "Antenna_(radio)": {
+      "missed": 287,
+      "correct_answer": 7,
+      "error_answerable": 1,
+      "wrong": 7
+    },
+    "Flowering_plant": {
+      "missed": 88,
+      "correct_answer": 17,
+      "correct_abstain": 114,
+      "false_answer": 6,
+      "wrong": 7
+    },
+    "Hyderabad": {
+      "wrong": 17,
+      "missed": 209,
+      "correct_answer": 33
+    },
+    "Washington_University_in_St._Louis": {
+      "correct_answer": 38,
+      "wrong": 19,
+      "missed": 113,
+      "correct_abstain": 135,
+      "false_answer": 35
+    },
+    "Greeks": {
+      "missed": 197,
+      "correct_abstain": 243,
+      "false_answer": 8,
+      "wrong": 9
+    },
+    "Premier_League": {
+      "wrong": 43,
+      "missed": 264,
+      "correct_answer": 50,
+      "correct_abstain": 151,
+      "false_answer": 43
+    },
+    "Liberia": {
+      "missed": 81,
+      "correct_answer": 24,
+      "wrong": 6,
+      "correct_abstain": 87,
+      "false_answer": 28
+    },
+    "Kievan_Rus%27": {
+      "missed": 103,
+      "correct_answer": 16,
+      "wrong": 12,
+      "correct_abstain": 175,
+      "false_answer": 11
+    },
+    "Sumer": {
+      "missed": 129,
+      "correct_abstain": 108,
+      "correct_answer": 21,
+      "false_answer": 6,
+      "wrong": 10
+    },
+    "Immaculate_Conception": {
+      "missed": 101,
+      "correct_abstain": 90,
+      "wrong": 3,
+      "false_answer": 3
+    },
+    "United_States_Air_Force": {
+      "missed": 217,
+      "wrong": 7,
+      "correct_answer": 17
+    },
+    "Bird": {
+      "missed": 157,
+      "wrong": 23,
+      "correct_answer": 50
+    },
+    "Qing_dynasty": {
+      "missed": 252,
+      "wrong": 20,
+      "correct_answer": 51
+    },
+    "Indigenous_peoples_of_the_Americas": {
+      "missed": 223,
+      "wrong": 22,
+      "correct_answer": 30
+    },
+    "Party_leaders_of_the_United_States_House_of_Representatives": {
+      "missed": 94,
+      "correct_answer": 10,
+      "correct_abstain": 147,
+      "false_answer": 8,
+      "wrong": 2
+    },
+    "Armenians": {
+      "missed": 92,
+      "correct_abstain": 109,
+      "false_answer": 11,
+      "correct_answer": 13,
+      "wrong": 8
+    },
+    "Geological_history_of_Earth": {
+      "missed": 121,
+      "correct_abstain": 116,
+      "correct_answer": 4,
+      "false_answer": 4,
+      "wrong": 4
+    }
+  },
+  "blocked_attempts": [],
+  "seal": "688d3945204fa1526e7f82c60fc29dc08148d14027c81e5e4577ebb4cecfab07"
+}

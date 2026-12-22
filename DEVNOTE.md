@@ -2,10 +2,18 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-13T23:30+08:00
+最後更新：2026-12-22T23:56+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
+
+將兩段對話的 NoRAG 索引與多文件查證流程整合到 Documa 原始碼。
+
+新文件問答索引採 NoRAG，不在建置或查詢使用語意向量。
+
+建構、更新與重建索引及抽取 block metadata 預設以零 LLM 呼叫和零 LLM token 為目標。
+
+設計能加速正確問答並在缺少證據時回答不知道的 Documa 索引，目標為端到端 100 倍。
 
 依單檔 Collection 開發計畫完成 Stage 0–7，以及原目錄唯讀匯入、逐區塊回讀、增量寫入及可攜快照。
 
@@ -18,6 +26,10 @@
 按時間線分題提交 Documa 內嵌的 PDF、Office、LingXi 上游同步與版本更新。
 
 ### 目前進度
+
+Documa 已提供四種選用的 Python 問答索引、單檔 query-passages、MCP 與 function calling、跨文件補查及四宿主查證指引。使用與實證見 docs/documa/answer-index.md。45 份文件的補查與六篇論文的片段回放已驗證。
+
+第六版選用 IntervalIndex 的結果見 docs/spec/answer-index/interval-results.md。SubjQA 候選召回 6.59% → 55.79%，TriviaQA 55.69% → 70.38%。既有版本回條均可追溯，未將實驗索引設為預設查詢。
 
 已依開發順序建立 a170a38（圖譜和精簡取證）、67bc854（文件與集合索引優化及本機 E5）、c50e7e8（SQLite 單檔集合）。
 
@@ -41,6 +53,8 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### 下一步
 
+本輪原始碼整合與回歸已完成。若接續改善問答準確度，分開改善第一名排序及證據支持度，固定候選量對跑。SubjQA test 與 MRQA TriviaQA dev 已揭露，後續僅作重播。
+
 正式 PCB 查詢已切換，後續以研究 README 列出的 Documa 原始碼入口及 store_path 使用單檔。
 
 本輪索引開發及驗收已交付。實際服務需要更大規模時，再進行寬篩選與高併發的後端對照。
@@ -49,6 +63,11 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### DECISIONS
 
+- 定位與分組回讀在同一快照，限定頁碼需文件 ID。先核對版本及比較條件，跨區塊補查只作線索，工具錯誤與未知分開。
+- 原有 FactIndex、ReadingIndex、CascadeIndex 均保留。IntervalIndex 用 Rust 建事件與動態區間並排序，需編譯選配 _intervals。仍不使用 LLM 或語意向量。
+- 本機 Windows DELETE journal 可逐題比對基準檔案前兩頁，任何差異回 SQLite 交易。其他環境與 live_probe=False 用交易核對。請用 context 管理索引與 store，更新後重建。
+- 問答索引從 IR、原文規則和本機詞表取證，不生成 FAQ、填補未知欄位或使用語意向量。既有 Collection 的 E5 功能與新問答路徑分開。
+- FactIndex 僅由指定文件的原文取證。雙語詞表、原文明示的術語連接、符號、方法、因果、同量綱換算與差值保留引文。世代變更後拒用，重建再查。
 - 正式單檔發布前逐份比對 IR，發布後再次以正式路徑跑查詢及引用回放。舊目錄索引保留回退用途。
 - 單檔 SQLite 快照保存權威 IR 片段及衍生索引。工作檔採 DELETE journal，搬移使用驗證過的 snapshot-collection，副本首次寫入切換集合識別。
 - 同文件 ID 的舊目錄匯入以專屬鎖序列化，避免 Windows 兩程序替換同一 IR；不同文件仍可並行。
@@ -69,6 +88,9 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### LANDMINES
 
+- 18 題代表性片段驗證找回能力，無法證明所有推論正確。第 19、20 題未硬編碼答案。尚未發布，宿主安裝版未更換。
+- 第六版候選更多。SubjQA 只答對 1 題，TriviaQA 177 題，比前版少 70 題。兩版都答對的 80 題中位速度 0.85 倍。未測完整發行矩陣。
+- 第三版 PCB、SQuAD 與結構化測試限制見 docs/spec/answer-index/live-results.md。
 - 本機 PATH 上現有 documa.exe 尚未支援 store-path。研究 README 採已驗證的 Documa 原始碼入口。
 - 驗證快照約 681 MiB，包含 IR 和可攜資產，原始 PDF 未包入。若需搬移後核對原件，匯入時須顯式指定來源根目錄。
 - 效能是本機同一長文件的固定候選重播，並以另外 60 題實際 E5 回放查核語意功能。
@@ -81,6 +103,27 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### 證據索引
 
+- docs/documa/answer-index.md
+- src/documa/collections/passages.py
+- src/documa/interfaces/tools.py
+- tests/test_pcb_passages.py
+- tests/test_query_passages.py
+- build/answer-index/integration/final.log
+- build/answer-index/integration/supplement.json
+- docs/spec/answer-index/interval-results.md
+- docs/spec/answer-index/interval-method.md
+- benchmarks/answer_index/interval-freeze.json
+- src/documa/collections/interval_index.py
+- docs/spec/answer-index/cascade-results.md
+- src/documa/collections/cascade_index.py
+- benchmarks/answer_index/cascade-freeze.json
+- docs/spec/answer-index/reading-results.md
+- src/documa/collections/reading_index.py
+- docs/spec/answer-index/live-results.md
+- docs/spec/answer-index/results.md
+- src/documa/collections/answer_index.py
+- AGENTS.md
+- docs/spec/answer-index/design.md
 - E:/PCB_Studio/research/papers/documa/papers.documa.sqlite3
 - E:/PCB_Studio/research/papers/README.md
 - build/collection-store/research-papers-publication.json
@@ -125,6 +168,12 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### VALIDATION
 
+- NoRAG 與取證整合 — PASS：Windows CPython 3.10 本機建置與原生擴充覆疊，更新 Office 綁定後 tests 全部 909 項通過。MCP 直接查詢、文件與插件驗證通過。
+- PCB 查證與補查 — PASS：18/18 片段、跨頁結果及兩組表格通過，30 個變體掃描 45 份文件 23,830 區塊。
+- 評測凍結與封裝 — PASS：Git 重新簽出 35 檔符合凍結紀錄，sdist 核對 82 檔，純 Python 回退及 Rust 測試通過。
+- 第六版候選召回 — PASS：12,534 題新盲測，前 24 名召回 SubjQA 6.59% → 29.19%，TriviaQA 55.69% → 59.89%。三套舊題庫回放全候選召回也提高。
+- 第六版答對率與百倍速度 — FAIL：SubjQA 1/2124 可答、2620/2629 正確拒答。TriviaQA 177/7781，0/80 共同答對達百倍。
+- 第六版工程回歸 — PASS：153 項 pytest、Rust release 建置、單元測試、rustfmt、Clippy、Ruff、build_py 資料與凍結清單驗證通過。
 - 分主題提交回歸 — PASS：從 a170a38 與 67bc854 各自匯出來源重跑，分別 61 與 64 項通過。最終功能版 c50e7e8 的文件、插件及 git diff --check 通過。
 - 正式 PCB 研究集合切換 — PASS：40 份 IR 往返、22,494 區塊及發布前後引文回放通過；正式路徑已核對 PEEC、escape routing 與第 6 頁短引文。
 - 單檔 Collection 跨平台回歸 — PASS：Windows 799 項、Linux WSL 149 項，同檔跨平台搜尋與 MCP、function calling 實跑通過。
@@ -751,3 +800,66 @@ Stage 3 與 Stage 4 通過。主題路由在 6 題離線測例改善第二來源
 <!-- devnote-review:b9c21cc6b07cb0070be3867b -->
 
 按模組分題提交 Office、LingXi 與 PDF 的上游變更，再以 e8f913a 將內嵌版號推進至 PDF 0.2.1、Office 0.2.1 與 LingXi 0.4.6。Rust 343 項、Python 125 項通過，新建置的 Python 綁定版本與 manifest 一致。PDF WASM 編譯檢查通過。提交位於本機 main。
+
+
+## [2026-12-22T02:41+08:00] 文件問答索引設計與 PCB 回放
+
+<!-- devnote-review:bcfb07e74edd8963d7193fa1 -->
+
+新增隔離的事實索引原型、回放與設計。逐題中位尚未達 100 倍。正式介面和研究索引維持原狀。
+
+
+## [2026-12-22T02:48+08:00] 索引與 metadata 預設零 LLM
+
+<!-- devnote-review:e53d258906d4ad0f28109e39 -->
+
+在 AGENTS.md 和問答設計明訂預設離線抽取原則，新增原型重建回歸。宿主問答另計用量。
+
+
+## [2026-12-22T02:52+08:00] NoRAG 問答索引排除語意向量
+
+<!-- devnote-review:c8a8c5b67e9a49f0f41f7d55 -->
+
+移除新問答規格的 E5 選配和向量回退，既有 Collection 功能保留相容。補上阻擋向量入口的測試。
+
+
+## [2026-12-22T11:00+08:00] NoRAG 跨語問答、可驗證推論與 66 題實測
+
+<!-- devnote-review:f6af03ff7b3b8d4afea9fc10 -->
+
+新增選用的 FactIndex、文件內雙語定義連接、問法與數值及因果規則。補回原先四題，逐題即時查詢仍未達 100 倍，已開啟快照和整批的 p50 / p95 達標。
+
+
+## [2026-12-22T11:59+08:00] 獨立即時查詢、文件術語與跨領域盲測
+
+<!-- devnote-review:70714ba5716a9beb881f2cce -->
+
+優化 FactIndex 逐題版本查核與事實查詢，新增同文件術語到符號取值、兩步因果及英文原句抽取。PCB 連續獨立請求突破 100 倍，逐題交錯與 SQuAD 未達。保留凍結雜湊、完整盲測與配對回條。
+
+
+## [2026-12-22T12:23+08:00] 英文自然文章抽取、決策樹校準與跨來源盲測
+
+<!-- devnote-review:fce141ef52ec6527ec831156 -->
+
+第四版 ReadingIndex 選用英文抽取與拒答校準。舊 dev 可答題 1.96% → 14.79%。新文章及 NewsQA 可答題答對率上升，未達 100 倍。預設介面仍保留上一版。
+
+
+## [2026-12-22T14:32+08:00] 第五版候選初篩與子句查核
+
+<!-- devnote-review:9de1c240f0d7e418ef11512d -->
+
+新增選用 CascadeIndex。兩套未見資料的共同正確回答較快，但兩組已答精確率下降，不切換既有預設。
+
+
+## [2026-12-22T15:11+08:00] 第六版動態答案區間、Rust 排序與兩套跨域盲測
+
+<!-- devnote-review:dc9aa6768baa8d207337395c -->
+
+新增選用 IntervalIndex，從端點評分與事件定位建候選。SubjQA 與 TriviaQA 全候選及前 24 名召回都上升，最終答對及速度未同步改善。保留原預設。
+
+
+## [2026-12-22T23:56+08:00] 整合 NoRAG 索引與多文件查證
+
+<!-- devnote-review:2e560b3e7927bd955968fa28 -->
+
+核對六版來源，將 PCB Studio 的限頁、分組回讀、翻頁、補查、失敗判斷與查證回放納入 Documa。909 項回歸通過，未切換預設問答或發布。

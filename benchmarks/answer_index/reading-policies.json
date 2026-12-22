@@ -1,0 +1,85 @@
+{
+  "scores": {
+    "previous_dev": {
+      "standard": {
+        "counts": {
+          "correct_answer": 877,
+          "missed": 4831,
+          "correct_abstain": 5285,
+          "false_answer": 660,
+          "wrong": 220
+        },
+        "answerable": 5928,
+        "unanswerable": 5945,
+        "answerable_correct": 0.14794197031039136,
+        "abstention_recall": 0.8889823380992431,
+        "answered_precision": 0.4991462720546386,
+        "overall": 0.5189926724500968
+      }
+    },
+    "blind": {
+      "cautious": {
+        "counts": {
+          "wrong": 77,
+          "missed": 11785,
+          "correct_answer": 424,
+          "correct_abstain": 6839,
+          "false_answer": 83,
+          "error_answerable": 1
+        },
+        "answerable": 12287,
+        "unanswerable": 6922,
+        "answerable_correct": 0.03450801660291365,
+        "abstention_recall": 0.9880092458826929,
+        "answered_precision": 0.726027397260274,
+        "overall": 0.37810401374355773
+      },
+      "coverage": {
+        "counts": {
+          "wrong": 1637,
+          "missed": 8068,
+          "correct_answer": 2581,
+          "correct_abstain": 5394,
+          "false_answer": 1528,
+          "error_answerable": 1
+        },
+        "answerable": 12287,
+        "unanswerable": 6922,
+        "answerable_correct": 0.21005941238707576,
+        "abstention_recall": 0.7792545507078878,
+        "answered_precision": 0.4491820396797772,
+        "overall": 0.41516997240876674
+      }
+    },
+    "news": {
+      "cautious": {
+        "counts": {
+          "missed": 4098,
+          "correct_answer": 71,
+          "wrong": 36
+        },
+        "answerable": 4205,
+        "unanswerable": 0,
+        "answerable_correct": 0.016884661117717005,
+        "abstention_recall": null,
+        "answered_precision": 0.6635514018691588,
+        "overall": 0.016884661117717005
+      },
+      "coverage": {
+        "counts": {
+          "missed": 3137,
+          "correct_answer": 406,
+          "wrong": 662
+        },
+        "answerable": 4205,
+        "unanswerable": 0,
+        "answerable_correct": 0.09655172413793103,
+        "abstention_recall": null,
+        "answered_precision": 0.3801498127340824,
+        "overall": 0.09655172413793103
+      }
+    }
+  },
+  "blocked_attempts": [],
+  "freeze": "688d3945204fa1526e7f82c60fc29dc08148d14027c81e5e4577ebb4cecfab07"
+}
