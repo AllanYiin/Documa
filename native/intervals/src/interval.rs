@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "competition.rs"]
+pub(super) mod competition;
+
 struct Proposal {
     line: usize,
     a: usize,

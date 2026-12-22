@@ -2,10 +2,12 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-22T23:56+08:00
+最後更新：2026-12-23T01:10+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
+
+改進 NoRAG 的候選排序與支持度，降低評分成本，以全新跨領域題庫盲測百倍速度目標。
 
 將兩段對話的 NoRAG 索引與多文件查證流程整合到 Documa 原始碼。
 
@@ -27,19 +29,17 @@
 
 ### 目前進度
 
-Documa 已提供四種選用的 Python 問答索引、單檔 query-passages、MCP 與 function calling、跨文件補查及四宿主查證指引。使用與實證見 docs/documa/answer-index.md。45 份文件的補查與六篇論文的片段回放已驗證。
+第七版 CompetitionIndex 已實作，僅供選用。新盲測與 SQuAD 公開開發集重播見 docs/spec/answer-index/competition-results.md。
+
+Documa 已提供五種選用的 Python 問答索引、單檔 query-passages、MCP 與 function calling、跨文件補查及四宿主查證指引。使用與實證見 docs/documa/answer-index.md。45 份文件的補查與六篇論文的片段回放已驗證。
 
 第六版選用 IntervalIndex 的結果見 docs/spec/answer-index/interval-results.md。SubjQA 候選召回 6.59% → 55.79%，TriviaQA 55.69% → 70.38%。既有版本回條均可追溯，未將實驗索引設為預設查詢。
-
-已依開發順序建立 a170a38（圖譜和精簡取證）、67bc854（文件與集合索引優化及本機 E5）、c50e7e8（SQLite 單檔集合）。
 
 單檔功能已本機驗收。40 份 PCB 的工作檔與快照位於 build/collection-store，逐份 IR 往返相符，快照可在 Windows 和 Linux 查詢。PCB 正式查詢入口已切換到 E:/PCB_Studio/research/papers/documa/papers.documa.sqlite3，原目錄 v4 索引保留供回退。正式單檔與驗證快照均未納入原始 PDF。
 
 索引改進已本機驗收。Collection 候選與正文分離，頁碼及語言查找綁定世代。單文件 sidecar 可先取三字元候選，維持原文回讀。本機 E5 可由使用者選用。已更新使用文件與量測回條。
 
 依 `docs/spec/graph-token-economy/codex-development-plan.md` 完成本輪 Stage 0–7。選用功能含 Collection 批次取證、主題導航、CodeGraph 地圖與短取證、TypeScript SCIP 匯入。Windows 原生覆疊 783 項及 WSL 可攜測試 100 項通過，隔離用量與延遲配對通過。四宿主 Collection 技能、三宿主 CodeGraph 技能與三份本機 ZIP 已同步。實際模型綜合仍處於試點，需具備宿主硬上限與請求用量回條後再量測。證據與重現方式見 `docs/spec/graph-token-economy/implementation-evidence.md`。
-
-Documa 工作樹已加入 P0 詞組查詢與引文片段查核，以及 P1 帶題號的批次查詢。Python、MCP、CLI、文件及四宿主技能同步。
 
 GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條。官方資產包含 Windows x64 cp310、Linux x86_64／ARM64 cp310–cp312、sdist 與宿主插件。
 
@@ -53,7 +53,7 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### 下一步
 
-本輪原始碼整合與回歸已完成。若接續改善問答準確度，分開改善第一名排序及證據支持度，固定候選量對跑。SubjQA test 與 MRQA TriviaQA dev 已揭露，後續僅作重播。
+先追蹤正解在初篩及重排的名次流失，分領域核對固定作答量的錯答率。MRQA 五套與 QASPER test 已揭露，只可重播。
 
 正式 PCB 查詢已切換，後續以研究 README 列出的 Documa 原始碼入口及 store_path 使用單檔。
 
@@ -63,6 +63,7 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### DECISIONS
 
+- 第七版用相同候選、題內排序和分開校準的拒答門檻。使用更新版 _intervals。3b95b1e 保留第六版凍結來源。
 - 定位與分組回讀在同一快照，限定頁碼需文件 ID。先核對版本及比較條件，跨區塊補查只作線索，工具錯誤與未知分開。
 - 原有 FactIndex、ReadingIndex、CascadeIndex 均保留。IntervalIndex 用 Rust 建事件與動態區間並排序，需編譯選配 _intervals。仍不使用 LLM 或語意向量。
 - 本機 Windows DELETE journal 可逐題比對基準檔案前兩頁，任何差異回 SQLite 交易。其他環境與 live_probe=False 用交易核對。請用 context 管理索引與 store，更新後重建。
@@ -88,6 +89,7 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### LANDMINES
 
+- 第七版答對增量主要來自較少拒答。跨域排序首位命中下降，已回答精確率下降。不可答只有 QASPER 79 題，SQuAD 沒有官方排名。
 - 18 題代表性片段驗證找回能力，無法證明所有推論正確。第 19、20 題未硬編碼答案。尚未發布，宿主安裝版未更換。
 - 第六版候選更多。SubjQA 只答對 1 題，TriviaQA 177 題，比前版少 70 題。兩版都答對的 80 題中位速度 0.85 倍。未測完整發行矩陣。
 - 第三版 PCB、SQuAD 與結構化測試限制見 docs/spec/answer-index/live-results.md。
@@ -103,6 +105,13 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### 證據索引
 
+- docs/spec/answer-index/competition-results.md
+- docs/spec/answer-index/competition-method.md
+- benchmarks/answer_index/competition-freeze.json
+- benchmarks/answer_index/competition-blind.json
+- benchmarks/answer_index/competition-squad.json
+- benchmarks/answer_index/competition-audit.json
+- build/answer-index/v7/final.log
 - docs/documa/answer-index.md
 - src/documa/collections/passages.py
 - src/documa/interfaces/tools.py
@@ -168,34 +177,27 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### VALIDATION
 
+- 第七版工程回歸 — PASS：建置快照 914 項通過，Rust 測試、Clippy、Ruff、格式、離線防護及雜湊核對通過。
+- 第七版盲測與百倍目標 — FAIL：8,409 題中可答題正確率 6.93% → 8.49%，第一名 1,677 → 1,672，正確拒答 78 → 76。共同答對 515 題中位 1.05 倍，無一達百倍。
 - NoRAG 與取證整合 — PASS：Windows CPython 3.10 本機建置與原生擴充覆疊，更新 Office 綁定後 tests 全部 909 項通過。MCP 直接查詢、文件與插件驗證通過。
 - PCB 查證與補查 — PASS：18/18 片段、跨頁結果及兩組表格通過，30 個變體掃描 45 份文件 23,830 區塊。
 - 評測凍結與封裝 — PASS：Git 重新簽出 35 檔符合凍結紀錄，sdist 核對 82 檔，純 Python 回退及 Rust 測試通過。
 - 第六版候選召回 — PASS：12,534 題新盲測，前 24 名召回 SubjQA 6.59% → 29.19%，TriviaQA 55.69% → 59.89%。三套舊題庫回放全候選召回也提高。
 - 第六版答對率與百倍速度 — FAIL：SubjQA 1/2124 可答、2620/2629 正確拒答。TriviaQA 177/7781，0/80 共同答對達百倍。
 - 第六版工程回歸 — PASS：153 項 pytest、Rust release 建置、單元測試、rustfmt、Clippy、Ruff、build_py 資料與凍結清單驗證通過。
-- 分主題提交回歸 — PASS：從 a170a38 與 67bc854 各自匯出來源重跑，分別 61 與 64 項通過。最終功能版 c50e7e8 的文件、插件及 git diff --check 通過。
 - 正式 PCB 研究集合切換 — PASS：40 份 IR 往返、22,494 區塊及發布前後引文回放通過；正式路徑已核對 PEEC、escape routing 與第 6 頁短引文。
 - 單檔 Collection 跨平台回歸 — PASS：Windows 799 項、Linux WSL 149 項，同檔跨平台搜尋與 MCP、function calling 實跑通過。
-- PCB 單檔完整性和相容 — PASS：40 份 IR 全部重組核對，40 份章節路由保留，批次引文回放兩路通過。
 - 單檔 I/O 與效能 — PASS：暖機混合首筆取證 p95 1,159.38→183.46 ms，解碼量減少約 90.4%；一般詞彙候選 p95 4.61→4.89 ms。
-- 單檔 Collection 規格 — PASS：文件一致性、白話禁語、連結、SVG、C0–C5 對照與 8 個 Codex 階段結構檢查通過。
-- PCB 研究與隔離索引 — PASS：唯讀驗證正式研究資料為 v4，40 份文件及 40 份舊 sidecar，總 IR 482.1 MiB；隔離資料為 v5。
 - 索引改進跨平台回歸 — PASS：Windows 786 項、WSL 136 項，另有 CLI、MCP stdio、function calling 與本機 E5 實作 smoke。
 - 索引效能與證據回放 — PASS：Collection 寬頁碼查詢 p95 85.39→14.01 ms，帶頁碼單文件 234.60→38.00 ms。100k 詞彙規模同程序配對三輪結果一致。
 - 本機多語語意與規模決策 — PASS：60 題 Evidence Recall@10 20.0%→91.7%，最終配對首筆證據 p95 11.90→39.18 ms。Faiss 對照完成，依召回門檻決定不採用。
-- 交付文件與套件 metadata — PASS：文件一致性、使用命令 smoke、Ruff、git diff --check 及 vectors extra 隔離 metadata 驗證通過。
-- 先前 Windows x64 回歸紀錄 — PASS：工作樹 Python 原始碼搭配現有 Rust PDF／Office／Lingxi 原生模組，pytest 885 通過、7 略過。
 - PCB MCP 配對回放 — PASS：40 篇、原有 11 題與新 3 題；三次暖機後配對，兩路各取得 8 筆通過的短引文。33→1 次搜尋、9→8 次回讀，整批中位 131.48→55.37 ms，首筆 10.25→31.64 ms。
 - PCB 表格與公式 — PASS：PCB-Bench 第 37 頁參考答案第 3 列與模型預測第 5 列第 2 欄均標記欄位污染。直流壓降研究第 2 頁式 (4) 標記 incomplete。
-- 文件、插件與靜態檢查 — PASS：verify_current_documentation.py、validate_agent_plugins.py、Ruff、git diff --check 均通過。
 - 正式 0.9.0 發行來源 — PASS：GitHub Release API 與 139a09f 放行回條；正式 sdist 的 SHA-256 吻合。
 - Windows ARM64 靜態封裝 — PASS：dist/windows-arm64/wheel-verification.json；三個 Documa 與三個 tiktoken wheel 的原生 PE 架構已核對。
 - Windows ARM64 離線相依解析 — PASS：三個 Windows ARM64 ABI 的 pip install --dry-run --no-index 各成功解析 68／67／67 個套件；未執行目標二進位。
-- 既有發行檔與回歸 — PASS：既有七個 wheel 封包驗證通過，14 個 release/documentation pytest、actionlint、文件一致性檢查通過。
 - Windows ARM64 原生安裝 — NOT_RUN：Windows x64 主機只能做交叉建置與靜態檢查。
 - 上輪 x64 CPython 3.13 wheel — PASS：build/documa-local-refresh/release-smoke-cp313.json；3.13.12 AMD64，search_read_cite PASS。
-- 主題分支推送紀錄 — PASS：本機追蹤參照及 reflog 指向 a7eabb4，記錄 2026-12-11 22:38 +08:00 推送更新。
 - 三個 Rust workspace — PASS：PDF 268 項，既有手動基準 1 項略過。Office 14 項，LingXi 61 項。三個 workspace 的 rustfmt 和 PDF Clippy 通過。
 - 新版 Python 原生綁定 — PASS：由新建置的綁定實際載入，版本回報為 PDF 0.2.1、Office 0.2.1 及 LingXi 0.4.6。125 項針對性回歸通過。
 - Rust 封裝及文件一致性 — PASS：PDF WASM 在 wasm32-unknown-unknown 通過 cargo check。各 workspace manifest、鎖檔、封裝版本、LingXi 核准模型與現行文件一致性通過。
@@ -863,3 +865,10 @@ Stage 3 與 Stage 4 通過。主題路由在 6 題離線測例改善第二來源
 <!-- devnote-review:2e560b3e7927bd955968fa28 -->
 
 核對六版來源，將 PCB Studio 的限頁、分組回讀、翻頁、補查、失敗判斷與查證回放納入 Documa。909 項回歸通過，未切換預設問答或發布。
+
+
+## [2026-12-23T01:10+08:00] 第七版題內排序、支持度與跨領域盲測
+
+<!-- devnote-review:ac085ce9c71b8bad1d4a69fe -->
+
+固定候選並縮小重排量，排序樹評估次數減少 61%。六套新資料多答對 130 題，固定作答量的自然文章回放多答對 16 題。SQuAD dev 文字 EM 52.30、F1 52.78，保留原預設。

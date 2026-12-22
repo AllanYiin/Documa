@@ -1,0 +1,303 @@
+{
+  "seal": "31826ea9473493e87665025d6a40fa5ca5a2c225e3bd55bd7153ad3f12fa0d3c",
+  "blocked_attempts": [],
+  "pooled": {
+    "all": {
+      "reference": {
+        "n": 11873,
+        "p50_ms": 0.4856,
+        "p95_ms": 0.8191
+      },
+      "index": {
+        "n": 11873,
+        "p50_ms": 0.4357,
+        "p95_ms": 0.7149
+      },
+      "speedup_p50": 1.1145283451916457,
+      "speedup_p95": 1.14575465100014,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "missed": {
+      "reference": {
+        "n": 4699,
+        "p50_ms": 0.4991,
+        "p95_ms": 0.8348
+      },
+      "index": {
+        "n": 4699,
+        "p50_ms": 0.4453,
+        "p95_ms": 0.7225
+      },
+      "speedup_p50": 1.120817426454076,
+      "speedup_p95": 1.155432525951557,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_answer": {
+      "reference": {
+        "n": 667,
+        "p50_ms": 0.4511,
+        "p95_ms": 0.6935
+      },
+      "index": {
+        "n": 667,
+        "p50_ms": 0.4282,
+        "p95_ms": 0.6551
+      },
+      "speedup_p50": 1.0534796823914059,
+      "speedup_p95": 1.0586170050373989,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "correct_abstain": {
+      "reference": {
+        "n": 5266,
+        "p50_ms": 0.48655,
+        "p95_ms": 0.8372
+      },
+      "index": {
+        "n": 5266,
+        "p50_ms": 0.42795,
+        "p95_ms": 0.7161
+      },
+      "speedup_p50": 1.136931884565954,
+      "speedup_p95": 1.1691104594330402,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "false_answer": {
+      "reference": {
+        "n": 432,
+        "p50_ms": 0.43875,
+        "p95_ms": 0.7152
+      },
+      "index": {
+        "n": 432,
+        "p50_ms": 0.42645,
+        "p95_ms": 0.6703
+      },
+      "speedup_p50": 1.028842771720014,
+      "speedup_p95": 1.0669849321199463,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    },
+    "wrong": {
+      "reference": {
+        "n": 138,
+        "p50_ms": 0.47145,
+        "p95_ms": 0.7823
+      },
+      "index": {
+        "n": 138,
+        "p50_ms": 0.46014999999999995,
+        "p95_ms": 0.753
+      },
+      "speedup_p50": 1.0245572096055635,
+      "speedup_p95": 1.0389110225763611,
+      "both_at_least_100x": false,
+      "pairs_at_least_100x": 0
+    }
+  },
+  "report": {
+    "squad": {
+      "documents": 1204,
+      "predicted": 11873,
+      "scored": 11873,
+      "excluded": {},
+      "build_ms": {
+        "v6": 746.2729999999999,
+        "v7": 849.2982999999999
+      },
+      "scores": {
+        "v6": {
+          "counts": {
+            "missed": 4979,
+            "correct_answer": 758,
+            "correct_abstain": 5426,
+            "false_answer": 519,
+            "wrong": 191
+          },
+          "answerable": 5928,
+          "unanswerable": 5945,
+          "answerable_correct": 0.12786774628879893,
+          "abstention_recall": 0.912699747687132,
+          "answered_precision": 0.5163487738419619,
+          "overall": 0.5208456161037649,
+          "abstention_rate": 0.8763581234734271,
+          "text_em": 0.5208456161037649,
+          "text_f1": 0.5250116541702495,
+          "first": 0.4048582995951417,
+          "diagnostic": {
+            "spans": 1184289,
+            "rank_trees": 100664565,
+            "top1": 2400,
+            "top5": 4037,
+            "pool_hits": 5368,
+            "missed_top1": 1642,
+            "exact": 6184,
+            "f1": 6233.463369963373
+          }
+        },
+        "v7": {
+          "counts": {
+            "missed": 4832,
+            "correct_answer": 853,
+            "correct_abstain": 5353,
+            "false_answer": 592,
+            "wrong": 243
+          },
+          "answerable": 5928,
+          "unanswerable": 5945,
+          "answerable_correct": 0.14389338731443996,
+          "abstention_recall": 0.9004205214465938,
+          "answered_precision": 0.5053317535545023,
+          "overall": 0.5226985597574328,
+          "abstention_rate": 0.8578286869367472,
+          "text_em": 0.5229512338920239,
+          "text_f1": 0.527752366390453,
+          "first": 0.4230769230769231,
+          "diagnostic": {
+            "spans": 1184289,
+            "rank_trees": 44374953,
+            "top1": 2508,
+            "top5": 4082,
+            "pool_hits": 5368,
+            "missed_top1": 1654,
+            "exact": 6209,
+            "f1": 6266.003846153848
+          }
+        }
+      },
+      "changes": {
+        "missed->missed": 4699,
+        "correct_answer->correct_answer": 667,
+        "correct_abstain->correct_abstain": 5266,
+        "false_answer->false_answer": 432,
+        "correct_abstain->false_answer": 160,
+        "missed->correct_answer": 178,
+        "wrong->wrong": 138,
+        "false_answer->correct_abstain": 87,
+        "missed->wrong": 102,
+        "wrong->correct_answer": 8,
+        "correct_answer->missed": 88,
+        "correct_answer->wrong": 3,
+        "wrong->missed": 45
+      },
+      "paired": {
+        "all": {
+          "reference": {
+            "n": 11873,
+            "p50_ms": 0.4856,
+            "p95_ms": 0.8191
+          },
+          "index": {
+            "n": 11873,
+            "p50_ms": 0.4357,
+            "p95_ms": 0.7149
+          },
+          "speedup_p50": 1.1145283451916457,
+          "speedup_p95": 1.14575465100014,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        },
+        "missed": {
+          "reference": {
+            "n": 4699,
+            "p50_ms": 0.4991,
+            "p95_ms": 0.8348
+          },
+          "index": {
+            "n": 4699,
+            "p50_ms": 0.4453,
+            "p95_ms": 0.7225
+          },
+          "speedup_p50": 1.120817426454076,
+          "speedup_p95": 1.155432525951557,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        },
+        "correct_answer": {
+          "reference": {
+            "n": 667,
+            "p50_ms": 0.4511,
+            "p95_ms": 0.6935
+          },
+          "index": {
+            "n": 667,
+            "p50_ms": 0.4282,
+            "p95_ms": 0.6551
+          },
+          "speedup_p50": 1.0534796823914059,
+          "speedup_p95": 1.0586170050373989,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        },
+        "correct_abstain": {
+          "reference": {
+            "n": 5266,
+            "p50_ms": 0.48655,
+            "p95_ms": 0.8372
+          },
+          "index": {
+            "n": 5266,
+            "p50_ms": 0.42795,
+            "p95_ms": 0.7161
+          },
+          "speedup_p50": 1.136931884565954,
+          "speedup_p95": 1.1691104594330402,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        },
+        "false_answer": {
+          "reference": {
+            "n": 432,
+            "p50_ms": 0.43875,
+            "p95_ms": 0.7152
+          },
+          "index": {
+            "n": 432,
+            "p50_ms": 0.42645,
+            "p95_ms": 0.6703
+          },
+          "speedup_p50": 1.028842771720014,
+          "speedup_p95": 1.0669849321199463,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        },
+        "wrong": {
+          "reference": {
+            "n": 138,
+            "p50_ms": 0.47145,
+            "p95_ms": 0.7823
+          },
+          "index": {
+            "n": 138,
+            "p50_ms": 0.46014999999999995,
+            "p95_ms": 0.753
+          },
+          "speedup_p50": 1.0245572096055635,
+          "speedup_p95": 1.0389110225763611,
+          "both_at_least_100x": false,
+          "pairs_at_least_100x": 0
+        }
+      },
+      "native_infer": {
+        "reference": {
+          "n": 11873,
+          "p50_ms": 0.4062,
+          "p95_ms": 0.7325
+        },
+        "index": {
+          "n": 11873,
+          "p50_ms": 0.3541,
+          "p95_ms": 0.6278
+        },
+        "speedup_p50": 1.1471335780852865,
+        "speedup_p95": 1.1667728575979612,
+        "both_at_least_100x": false,
+        "pairs_at_least_100x": 0
+      }
+    }
+  }
+}

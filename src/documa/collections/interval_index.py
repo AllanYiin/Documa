@@ -79,8 +79,11 @@ def _consistent(terms, answer, citation):
 class IntervalReader:
     """Store source text once, mapping every native token back to raw character offsets."""
 
+    engine_factory = staticmethod(_engine)
+    answer_kind = "interval"
+
     def __init__(self):
-        self.engine = _engine()
+        self.engine = self.engine_factory()
         self.docs = {}
         self.sources = defaultdict(list)
 
@@ -164,7 +167,7 @@ class IntervalReader:
         return {
             "status": "answered",
             "answer": answer,
-            "kind": "interval",
+            "kind": self.answer_kind,
             "generation": generation,
             "assessment": {"support_margin": round(margin, 6), "candidates": total},
             "citation": citation,
@@ -174,8 +177,10 @@ class IntervalReader:
 class IntervalIndex(FactIndex):
     """V6 is opt-in. The original fact, scope and live revision checks remain authoritative."""
 
+    reader_type = IntervalReader
+
     def __init__(self, store: CollectionStore, *, aliases=(), live_probe=True):
-        reader = IntervalReader()
+        reader = self.reader_type()
         super().__init__(store, aliases=aliases, live_probe=live_probe)
         try:
             with store.connection() as conn:

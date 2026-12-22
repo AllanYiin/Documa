@@ -1,5 +1,5 @@
-English extractive reading profiles (reading_profile.json, cascade_profile.json
-and interval_profile.json)
+English extractive reading profiles (reading_profile.json, cascade_profile.json,
+interval_profile.json and competition_profile.json)
 
 This profile contains aggregated lexical occurrence statistics and decision
 tree parameters fitted to the SQuAD 2.0 training corpus (Rajpurkar, Jia,

@@ -67,7 +67,8 @@ with CollectionStore.open("build/research.documa.sqlite3") as store, FactIndex(s
 | [ReadingIndex](../spec/answer-index/reading-results.md) | 英文自然文章抽取及拒答，支援 Python 評分與選配 Rust 評分 |
 | [CascadeIndex](../spec/answer-index/cascade-results.md) | 先篩選候選，再核對子句、條件與否定 |
 | [IntervalIndex](../spec/answer-index/interval-method.md) | 依事件動態選擇候選區間，需要選配的 Rust `_intervals` |
+| [CompetitionIndex](../spec/answer-index/competition-method.md) | 在相同候選內分兩階段排序，分開檢查證據與衝突。需本版的 Rust `_intervals` |
 
-後三種使用隨套件提供的[統計資料與決策樹參數](../../src/documa/collections/reading_profile.NOTICE)。這些實驗功能需顯式選用。[第六版測試](../spec/answer-index/interval-results.md)顯示候選召回提高，最終答案仍可能出錯，未達通用正確回答加速 100 倍的目標。
+後四種使用隨套件提供的[統計資料與決策樹參數](../../src/documa/collections/reading_profile.NOTICE)。這些實驗功能需顯式選用。可將上例的 `FactIndex` 換成 `CompetitionIndex`。最終答案仍可能出錯，請核對引文，並參閱[第七版實測](../spec/answer-index/competition-results.md)。
 
 可用 `python -m pytest -q tests/test_query_passages.py` 驗證合成案例。將環境變數 `DOCUMA_PCB_STORE` 指向含原六篇論文對應版本的單檔，再執行 `python -m pytest -q tests/test_pcb_passages.py` 重播 18 個片段、跨頁結果及兩組表格。這些檢查衡量證據找回能力，不把原第 19、20 題的未知結論寫成規則。

@@ -1,6 +1,6 @@
 # Documa 文件問答索引設計與實測
 
-最新的[第六版盲測](interval-results.md)與[實作方法](interval-method.md)記錄了候選召回提升及最終答對率的限制。版本均保留為選用功能。另見[第五版初篩](cascade-results.md)、[第四版問題理解與盲測](reading-results.md)及[第三版 FactIndex 實測](live-results.md)。
+[第七版盲測](competition-results.md)與[實作方法](competition-method.md)比較相同候選集合下的排序、支持度與速度。各版保留為選用功能。另見[第六版候選召回](interval-results.md)、[第五版初篩](cascade-results.md)、[第四版問題理解與盲測](reading-results.md)及[第三版 FactIndex 實測](live-results.md)。
 
 **建議先把原文能直接證明的答案建成索引。** 讓問答服務在同一份文件快照中直接查出數值、單位、縮寫或作者寫好的 FAQ。需要理解、比較或推論的問題，再走段落檢索與逐項查證。兩條路都必須能說「不知道」。
 

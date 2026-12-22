@@ -513,5 +513,6 @@ impl Engine {
 #[pymodule]
 fn _intervals(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Passage>()?;
+    m.add_class::<interval::competition::Competition>()?;
     m.add_class::<Engine>()
 }

@@ -11,6 +11,7 @@ _EXPORTS = {
     "ReadingIndex": "reading_index",
     "CascadeIndex": "cascade_index",
     "IntervalIndex": "interval_index",
+    "CompetitionIndex": "competition_index",
 }
 __all__ = ["ingest_mailbox_collection", *_EXPORTS]
 

@@ -1,0 +1,189 @@
+{
+  "seal": "31826ea9473493e87665025d6a40fa5ca5a2c225e3bd55bd7153ad3f12fa0d3c",
+  "audit": "2e0717f57c3ba6711de6b73e86e5a3d6a53e16c34cf8cd66ca38de2580e7a843",
+  "blocked_attempts": [],
+  "prose_only": {
+    "DROP": {
+      "questions": 1500,
+      "answerable": 1500,
+      "matched_count": 114,
+      "rank_changes": {
+        "worse": 240,
+        "same": 1106,
+        "improved": 154
+      },
+      "v6": {
+        "top1": 84,
+        "top24": 518,
+        "rr": 173.2254948009555,
+        "mrr": 0.115483663200637,
+        "accepted": 114,
+        "correct_at_matched_count": 14
+      },
+      "v7": {
+        "top1": 85,
+        "top24": 491,
+        "rr": 169.29284302721652,
+        "mrr": 0.11286189535147768,
+        "accepted": 143,
+        "correct_at_matched_count": 15
+      }
+    },
+    "DuoRC.ParaphraseRC": {
+      "questions": 1498,
+      "answerable": 1498,
+      "matched_count": 200,
+      "rank_changes": {
+        "worse": 300,
+        "same": 1003,
+        "improved": 195
+      },
+      "v6": {
+        "top1": 305,
+        "top24": 892,
+        "rr": 443.1483253343341,
+        "mrr": 0.29582665242612427,
+        "accepted": 200,
+        "correct_at_matched_count": 98
+      },
+      "v7": {
+        "top1": 301,
+        "top24": 861,
+        "rr": 438.5024946088773,
+        "mrr": 0.29272529680165377,
+        "accepted": 263,
+        "correct_at_matched_count": 93
+      }
+    },
+    "RACE": {
+      "questions": 674,
+      "answerable": 674,
+      "matched_count": 27,
+      "rank_changes": {
+        "same": 479,
+        "improved": 82,
+        "worse": 113
+      },
+      "v6": {
+        "top1": 52,
+        "top24": 222,
+        "rr": 86.98014153453207,
+        "mrr": 0.1290506550957449,
+        "accepted": 27,
+        "correct_at_matched_count": 9
+      },
+      "v7": {
+        "top1": 53,
+        "top24": 207,
+        "rr": 88.01531583355327,
+        "mrr": 0.13058652200823928,
+        "accepted": 34,
+        "correct_at_matched_count": 10
+      }
+    },
+    "RelationExtraction": {
+      "questions": 2948,
+      "answerable": 2948,
+      "matched_count": 511,
+      "rank_changes": {
+        "same": 1992,
+        "worse": 572,
+        "improved": 384
+      },
+      "v6": {
+        "top1": 876,
+        "top24": 2300,
+        "rr": 1262.6323969969737,
+        "mrr": 0.4283013558334375,
+        "accepted": 511,
+        "correct_at_matched_count": 355
+      },
+      "v7": {
+        "top1": 879,
+        "top24": 2257,
+        "rr": 1255.3397757164817,
+        "mrr": 0.42582760370301276,
+        "accepted": 688,
+        "correct_at_matched_count": 371
+      }
+    },
+    "TextbookQA": {
+      "questions": 1503,
+      "answerable": 1503,
+      "matched_count": 165,
+      "rank_changes": {
+        "improved": 241,
+        "same": 955,
+        "worse": 307
+      },
+      "v6": {
+        "top1": 348,
+        "top24": 899,
+        "rr": 484.69550733219825,
+        "mrr": 0.32248536748649254,
+        "accepted": 165,
+        "correct_at_matched_count": 99
+      },
+      "v7": {
+        "top1": 340,
+        "top24": 862,
+        "rr": 480.1390959854698,
+        "mrr": 0.3194538230109579,
+        "accepted": 177,
+        "correct_at_matched_count": 103
+      }
+    },
+    "QASPER": {
+      "questions": 286,
+      "answerable": 207,
+      "matched_count": 7,
+      "rank_changes": {
+        "worse": 39,
+        "same": 116,
+        "improved": 52
+      },
+      "v6": {
+        "top1": 12,
+        "top24": 53,
+        "rr": 20.986936847434517,
+        "mrr": 0.10138616834509429,
+        "accepted": 7,
+        "correct_at_matched_count": 2
+      },
+      "v7": {
+        "top1": 14,
+        "top24": 58,
+        "rr": 22.172784446349077,
+        "mrr": 0.10711490070700037,
+        "accepted": 11,
+        "correct_at_matched_count": 1
+      }
+    },
+    "squad": {
+      "questions": 11873,
+      "answerable": 5928,
+      "matched_count": 1466,
+      "rank_changes": {
+        "same": 3767,
+        "worse": 1027,
+        "improved": 1134
+      },
+      "v6": {
+        "top1": 2400,
+        "top24": 5061,
+        "rr": 3135.3977833279414,
+        "mrr": 0.5289132562968862,
+        "accepted": 1466,
+        "correct_at_matched_count": 756
+      },
+      "v7": {
+        "top1": 2508,
+        "top24": 4990,
+        "rr": 3209.127562095929,
+        "mrr": 0.5413508033225252,
+        "accepted": 1688,
+        "correct_at_matched_count": 760
+      }
+    }
+  }
+}

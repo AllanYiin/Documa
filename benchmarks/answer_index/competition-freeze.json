@@ -1,0 +1,43 @@
+{
+  "implementation": {
+    "benchmarks/answer_index/blind.py": "99e09314ecd5c7a6ab879654d4eaee06ab59d0c456aceeb4e897f643ddb14017",
+    "benchmarks/answer_index/evaluate_cascade.py": "a41239347e2bc52e3f68b3e6b8366d5b2aa6e8430820b78eb903e166dc3c3f0e",
+    "benchmarks/answer_index/evaluate_competition.py": "60b20f5d4261b85ce5dc841ed4f97a17d4c2ed801f0bd5cdf1b801f6380e0180",
+    "benchmarks/answer_index/evaluate_intervals.py": "cabad455d48c37a3fcaa7517a832f3874e715f57165ac019165641b5af2ddd08",
+    "benchmarks/answer_index/evaluate_reading.py": "6633ce8d87c3f29fcc7bc6be5ca532c35e15703cf1a51e551d49d599d762a342",
+    "benchmarks/answer_index/partition.py": "3638f203adc608e726b0db5d14f836f0caf499f690a5f57f648823fbcb7745eb",
+    "benchmarks/answer_index/replay.py": "56be25d345043337f3756bb3c3412a0421dbc853d059729954f6ea2a66d83594",
+    "benchmarks/answer_index/train_competition.py": "f462ee772f0678b3ef740dd5a3433a17d3c77f6c03142908a16e414620b1ac7d",
+    "benchmarks/answer_index/train_reader.py": "65e23f887f7e766a64f6cc8f7e620d7faa96643ce35a179cc3511a71206cbabd",
+    "native/intervals/Cargo.lock": "6ff2e3dd8d29437bd8a957eacdf18c3950e1f3e43761f8a7a16f5e7ff3133cef",
+    "native/intervals/Cargo.toml": "7d40be6b6b607058ffa2f77c86b85a7f01991ff90efeb0a27f5981809a30e367",
+    "native/intervals/src/competition.rs": "d374587244c48829d4201e04bcd2b48986a7f4f79c8260db7be6f98ba22873c5",
+    "native/intervals/src/forest.rs": "264dfe0bb9c0cf8936f2d2e3f55fe855206b9842ad872cc320970c5e28c3162b",
+    "native/intervals/src/interval.rs": "b9ae8af27c1c510522d209764a8ca85fea44293d872b0f4b0185619828c8fa97",
+    "native/intervals/src/lib.rs": "db1851fd36601d11eb422a23a739c0cd3728722a06031f2e159d895578c114d1",
+    "src/documa/collections/_answer_prose.py": "5801036f0aaa6c8fc1d7d2ded6e6e7b7a2fade6e674ae2545130c0aab0a65a23",
+    "src/documa/collections/_answer_revision.py": "9d903d49e97131acb97d2c179542f2878ce6cfcf8ff2c0865019088ed66297c8",
+    "src/documa/collections/_answer_rules.py": "47fb7e090189367e6086c42c9b403085bd39bad6b7d198a31a7dda48248d7c87",
+    "src/documa/collections/_interval_terms.py": "88334cd5f5df470cc746adaced89a167f5d84f035d93453a97168fcaa016396c",
+    "src/documa/collections/_reading_features.py": "362629aa83b6ba554231d5ada4e146b43819afdcd8204c70ffbbb8d6194fad0a",
+    "src/documa/collections/answer_index.py": "c8ccb467146d82a18439281a7d1258fe7780b90332c62175b8e1eff1fc0c17b9",
+    "src/documa/collections/collection_store.py": "a38e24cf091e781148be5dfdace56c2763387acc859c34cc4dc3d983df039a24",
+    "src/documa/collections/competition_index.py": "d3a9ffb4994e8129160693357403fac834deecbab8938f605995fc3db71b27ca",
+    "src/documa/collections/competition_profile.json": "4c7d2197dfd73e4a54c468223b68d3b0e6bdb2fe57861771d3235fa3d75a29f5",
+    "src/documa/collections/interval_index.py": "518f8b4d1227ff6c4cbe74ce6880e5b942a24823418490ad8ced0890c2c90666",
+    "src/documa/collections/interval_profile.json": "2743f3fde1813d42c8765d9257bc405c41c1d7ea1e9409ba798b122c051a0543",
+    "src/documa/collections/reading_profile.json": "6750e060128b188b3237dbefb08c56a8036f5dd323beca75929cb5e43bea59d1"
+  },
+  "new_inputs": {
+    "DROP": "3f7b6b8131cd523d4451e98cf24adc53a92519763597261d28ae83f3920849ab",
+    "DuoRC.ParaphraseRC": "aeb8b9a31044be2ba3d62a456d61b2d447ff76dabe6fa77260b6efed0fb4c010",
+    "RACE": "c620ca043c78504ea02d1cef494207c6c76a5e5dedd7976f5fed5eb9724864b8",
+    "RelationExtraction": "845668398356208246605fa1f363de63b45848c946d56514edcc8d00d12530ea",
+    "TextbookQA": "1e861f197e739ead1947c60fa0917a02205dd48a559502194d7085ccd8608b64",
+    "QASPER": "72a52a41193e2838b8074f80ac074b94f956b84886c36a61c58a7df4171bdd72"
+  },
+  "replay": "80a5225e94905956a6446d296ca1093975c4d3b3260f1d6c8f68bc2ab77182d8",
+  "protocol": "All MRQA dev; QASPER consensus negatives or unanimous single-span extractive with local text. Exclude exact normalized old questions/passages, keep errors. Fixed threshold. No tuning.",
+  "metric": "Answer exact match with verified source and overlapping gold span; abstention only for explicit unknown.",
+  "timing": "Both correct on same question. Randomized independent live calls incl UTF-8 JSON. Median and p95 ratios and count >=100x. Native stage measured separately."
+}

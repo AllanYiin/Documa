@@ -96,7 +96,7 @@ Documentation = "https://github.com/AllanYiin/Documa#readme"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"documa.collections" = ["reading_profile.json", "reading_profile.NOTICE", "cascade_profile.json", "interval_profile.json"]
+"documa.collections" = ["reading_profile.json", "reading_profile.NOTICE", "cascade_profile.json", "interval_profile.json", "competition_profile.json"]
 "rust_office" = ["py.typed"]
 "documa._vendor.lingxi" = ["assets/*.bin"]
 
