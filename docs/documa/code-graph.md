@@ -41,6 +41,27 @@ python -m documa.cli code-graph-query $workspace "PDF parser provider fallback" 
 
 `explore` 優先匹配精確符號、路徑和查詢詞，再沿圖查找關係。完整 JSON 工具回應預設上限為 2,000 tokens。`evidence` 預設最多三筆，原文片段包含來源位置與雜湊。`nextAction` 提供讀取完整證據的參數。`POSSIBLE` 邊須使用 `--include-possible` 選用，引用時應標示為候選。
 
+### 在同一版程式上連續查詢
+
+若每一題都需要檢查工作目錄的新增、刪除與修改，沿用 `query_code_graph(..., intent="explore")`。若要對同一代圖譜連問多題，Python 可在短時間內共用一次來源驗證及 SQLite 讀取交易。
+
+```python
+from documa.codegraph import CodeGraphSnapshot, sync_code_graph
+from documa.core.token_counting import TiktokenCounter
+
+sync = sync_code_graph(".", source_roots=["src"])
+counter = TiktokenCounter("o200k_base")
+with CodeGraphSnapshot(sync["workspace_id"]) as graph:
+    for question in ("PDF parser provider fallback", "SCIP occurrence span decoded index"):
+        result = graph.query(question)
+        print(result["generation"], [n["qualifiedName"] for n in result["nodes"]])
+    proof = graph.context("PDF parser provider fallback", token_counter=counter)
+```
+
+`query()` 回傳排序節點、邊、查證路徑與下一步，不需要 tokenizer。進入 `with` 時檢查完整來源清單並建置記憶體詞彙索引。之後回傳的 `graphFreshness` 和 `freshness.state` 都是 `snapshot`。即使其他程序同步，這次導航仍使用開啟時的圖。若要取得原文，`context()` 會重新開啟目前的索引並核對所讀區塊的世代與來源雜湊。其他檔案的變更要等下一次開啟才會重新檢查。
+
+工作樹過期時開啟快照會收到 `CODE_GRAPH_STALE`。若讀取時發現世代不同或證據來源已改動，請退出、同步，再開啟快照。請在同一執行緒內使用，查完立即退出以釋放 SQLite 讀取交易，避免 WAL 在長時間寫入時持續增長。選擇此模式時須預留詞彙索引的記憶體。[速度量測與適用範圍](../spec/codegraph-latency.md)
+
 ### 先看符號地圖，再按需讀證據
 
 `--view map` 回傳符號、簽章與必要關係，預設完整回應上限 600 tokens。可指定 `--scope-path` 將查詢縮小到一個或多個已同步的相對路徑，以 `--anchor-from-diff` 將宣告的 Git 變更作為查詢起點。
