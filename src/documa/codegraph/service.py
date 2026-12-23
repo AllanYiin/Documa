@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
 from documa.codegraph.document_adapter import block_body, read_local_document
 from documa.codegraph.models import CodeEdgeType, CodeNodeKind, EdgeResolution, sha256_bytes, sha256_text
-from documa.codegraph.search import rank_entries
+from documa.codegraph.search import EntryIndex, rank_entries
 from documa.codegraph.store import CodeGraphError, _freshness, _metadata, graph_coverage, graph_receipt_index_digest, open_code_graph
 from documa.codegraph.tour import tour_entries, tour_steps
 from documa.core.errors import DocumaError
@@ -155,59 +154,58 @@ def _find_nodes(connection: sqlite3.Connection, selectors: list[str], query: str
     return output
 
 
-def _eligible_edges(
+def _traverse(
     connection: sqlite3.Connection,
+    seeds: list[str],
     edge_types: set[str],
     include_possible: bool,
-) -> list[sqlite3.Row]:
-    placeholders = ",".join("?" for _ in edge_types)
-    resolutions = sorted(HARD_RESOLUTIONS | ({EdgeResolution.POSSIBLE.value} if include_possible else set()))
-    resolution_placeholders = ",".join("?" for _ in resolutions)
-    return list(
-        connection.execute(
-            f"SELECT * FROM edges WHERE type IN ({placeholders}) AND resolution IN ({resolution_placeholders}) "
-            "ORDER BY CASE WHEN type = 'tests' THEN 0 ELSE 1 END,type,edge_id",
-            [*sorted(edge_types), *resolutions],
-        )
-    )
-
-
-def _traverse(
-    seeds: list[str],
-    edges: list[sqlite3.Row],
     *,
     direction: str,
     max_hops: int,
     max_nodes: int,
+    allowed_ids: set[str] | None,
+    tour: bool,
     targets: set[str] | None = None,
 ) -> tuple[list[str], dict[str, list[str]], dict[str, sqlite3.Row]]:
-    adjacency: dict[str, list[tuple[str, sqlite3.Row]]] = defaultdict(list)
+    # FIFO discovery order is also the first dequeue order. Mark on enqueue
+    # so duplicates and high fan-out cannot grow the queue past max_nodes.
+    ordered = list(dict.fromkeys(seeds))[:max_nodes]
+    paths: dict[str, list[str]] = {seed: [] for seed in ordered}
     by_edge_id: dict[str, sqlite3.Row] = {}
-    for edge in edges:
-        edge_id = str(edge["edge_id"])
-        by_edge_id[edge_id] = edge
-        if direction in {"outgoing", "both"}:
-            adjacency[str(edge["source_node_id"])].append((str(edge["target_node_id"]), edge))
-        if direction in {"incoming", "both"}:
-            adjacency[str(edge["target_node_id"])].append((str(edge["source_node_id"]), edge))
-    queue = deque((seed, 0, []) for seed in seeds)
-    visited: set[str] = set()
-    ordered: list[str] = []
-    paths: dict[str, list[str]] = {}
-    while queue and len(ordered) < max_nodes:
-        node_id, depth, path = queue.popleft()
-        if node_id in visited:
-            continue
-        visited.add(node_id)
-        ordered.append(node_id)
-        paths[node_id] = path
+    if not max_hops or len(ordered) == max_nodes:
+        return ordered, paths, by_edge_id
+
+    columns = []
+    if direction in {"outgoing", "both"}:
+        columns.append("source_node_id")
+    if direction in {"incoming", "both"}:
+        columns.append("target_node_id")
+    # Separate the two index seeks to avoid a scan on type/resolution.
+    seeks = " UNION ALL ".join(f"SELECT * FROM edges WHERE {column}=?" for column in columns)
+    order = "CASE WHEN type = 'tests' THEN 0 ELSE 1 END,type,edge_id"
+    if tour:
+        order = "coalesce(start_line,0),coalesce(start_column,0),edge_id"
+    sql = f"SELECT * FROM ({seeks}) ORDER BY {order}"
+    resolutions = HARD_RESOLUTIONS | ({EdgeResolution.POSSIBLE.value} if include_possible else set())
+    for node_id in ordered:
+        path = paths[node_id]
+        if len(path) >= max_hops:
+            break
         if targets and node_id in targets:
             continue
-        if depth >= max_hops:
-            continue
-        for neighbor, edge in adjacency.get(node_id, []):
-            if neighbor not in visited:
-                queue.append((neighbor, depth + 1, [*path, str(edge["edge_id"])]))
+        for edge in connection.execute(sql, [node_id] * len(columns)):
+            if edge["type"] not in edge_types or edge["resolution"] not in resolutions:
+                continue
+            source, target = edge["source_node_id"], edge["target_node_id"]
+            neighbor = target if source == node_id else source
+            if neighbor in paths or (allowed_ids is not None and neighbor not in allowed_ids):
+                continue
+            edge_id = edge["edge_id"]
+            by_edge_id[edge_id] = edge
+            paths[neighbor] = [*path, edge_id]
+            ordered.append(neighbor)
+            if len(ordered) == max_nodes:
+                return ordered, paths, by_edge_id
     return ordered, paths, by_edge_id
 
 
@@ -227,6 +225,60 @@ def _is_public_api(node: dict[str, Any]) -> bool:
     decorators = [str(value).casefold() for value in node.get("metadata", {}).get("decorators", [])]
     route_markers = (".get", ".post", ".put", ".patch", ".delete", ".route", "endpoint", "command")
     return not node["displayName"].startswith("_") and (not decorators or any(marker in value for value in decorators for marker in route_markers))
+
+
+class CodeGraphSnapshot:
+    """Short-lived read transaction for many questions about one verified generation.
+
+    Check workspace contents at entry only. A subsequent sync does not change
+    this reader. Context evidence still checks the current generation and bytes.
+    Use a context manager and close promptly to release the SQLite WAL reader.
+    """
+
+    def __init__(self, workspace_id: str, store_dir: str | Path = ".documa"):
+        self._workspace_id = workspace_id
+        self._store = Path(store_dir).resolve()
+        self._connection: sqlite3.Connection | None = None
+        self._index: EntryIndex | None = None
+        self._coverage: dict[str, dict[str, int]] = {}
+
+    def __enter__(self) -> CodeGraphSnapshot:
+        if self._connection is not None:
+            raise RuntimeError("Code graph snapshot already open.")
+        connection = open_code_graph(self._workspace_id, self._store)
+        try:
+            if _freshness(connection, _metadata(connection))["state"] != "fresh":
+                raise CodeGraphError("CODE_GRAPH_STALE", "Synchronize the workspace before opening a snapshot.")
+            self._coverage = graph_coverage(connection)
+            self._index = EntryIndex(connection)
+            self._connection = connection
+        except BaseException:
+            connection.close()
+            raise
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+            self._index = None
+
+    def query(self, query: str, *, symbols: list[str] | None = None, max_nodes: int = 12,
+              max_hops: int = 2, include_possible: bool = False, max_evidence_blocks: int = 3) -> dict[str, Any]:
+        """Explore the pinned graph, even if the working tree has since changed."""
+        return query_code_graph(
+            self._workspace_id, intent="explore", query=query, symbols=symbols, max_nodes=max_nodes,
+            max_hops=max_hops, include_possible=include_possible, max_evidence_blocks=max_evidence_blocks,
+            store_dir=self._store, _snapshot=self,
+        )
+
+    def context(self, query: str, *, token_counter: TokenCounter, symbols: list[str] | None = None,
+                max_response_tokens: int = 2000) -> dict[str, Any]:
+        """Explore the pinned graph and revalidate returned evidence against live sources."""
+        return code_context(
+            self._workspace_id, query, intent="explore", symbols=symbols, store_dir=self._store,
+            token_counter=token_counter, max_response_tokens=max_response_tokens, _snapshot=self,
+        )
 
 
 def query_code_graph(
@@ -249,6 +301,7 @@ def query_code_graph(
     head_ref: str = "worktree",
     _scoped_paths: set[str] | None = None,
     _git_path_prefixes: tuple[str, ...] = (),
+    _snapshot: CodeGraphSnapshot | None = None,
 ) -> dict[str, Any]:
     """Return a bounded proof-carrying repository graph slice."""
 
@@ -263,15 +316,22 @@ def query_code_graph(
 
         return git_diff_context(workspace_id, base_ref=base_ref, head_ref=head_ref, expected_generation=expected_generation,
                                 max_nodes=max_nodes, max_hops=max_hops, store_dir=store_dir, path_prefixes=_git_path_prefixes)
-    connection = open_code_graph(workspace_id, store_dir)
+    if _snapshot is None:
+        connection = open_code_graph(workspace_id, store_dir)
+    else:
+        if _snapshot._connection is None or _snapshot._index is None:
+            raise RuntimeError("Use CodeGraphSnapshot inside a with block.")
+        if _snapshot._workspace_id != workspace_id or intent != "explore":
+            raise ValueError("Snapshot workspace or intent mismatch.")
+        connection = _snapshot._connection
     try:
         metadata = _metadata(connection)
         generation = metadata.get("active_generation")
         if expected_generation is not None and expected_generation != generation:
             raise CodeGraphError("CODE_GRAPH_STALE", "Code graph generation changed before query.")
         if intent in {"explore", "tour"}:
-            freshness = _freshness(connection, metadata)
-            if freshness["state"] != "fresh":
+            freshness = _freshness(connection, metadata) if _snapshot is None else {"state": "snapshot"}
+            if _snapshot is None and freshness["state"] != "fresh":
                 return {
                     "status": "error", "code": "CODE_GRAPH_STALE", "workspaceId": workspace_id,
                     "generation": generation, "freshness": freshness,
@@ -285,6 +345,8 @@ def query_code_graph(
             if not seed_ids:
                 if intent == "tour" and not query and not selector_values:
                     seed_ids = tour_entries(connection, min(max_nodes, 3))
+                elif _snapshot is not None:
+                    seed_ids = _snapshot._index.rank(query or "", limit=min(max_nodes, 3), scoped_paths=_scoped_paths)
                 else:
                     seed_ids = rank_entries(
                         connection, query or "", limit=1 if intent == "tour" else min(max_nodes, 3),
@@ -356,17 +418,9 @@ def query_code_graph(
                     edge_types, direction = TRACE_EDGE_TYPES, "outgoing"
                 else:
                     edge_types, direction = TRACE_EDGE_TYPES | {CodeEdgeType.CONTAINS.value}, "outgoing"
-                eligible = _eligible_edges(connection, edge_types, include_possible)
-                if allowed_ids is not None:
-                    eligible = [
-                        edge for edge in eligible
-                        if edge["source_node_id"] in allowed_ids and edge["target_node_id"] in allowed_ids
-                    ]
-                if intent == "tour":
-                    eligible.sort(key=lambda edge: (edge["start_line"] or 0, edge["start_column"] or 0, edge["edge_id"]))
                 selected_ids, paths, edge_rows = _traverse(
-                    seed_ids,
-                    eligible,
+                    connection, seed_ids, edge_types, include_possible,
+                    allowed_ids=allowed_ids, tour=intent == "tour",
                     direction=direction,
                     max_hops=0 if intent == "lookup" else max_hops,
                     max_nodes=max_nodes,
@@ -475,8 +529,10 @@ def query_code_graph(
             "generation": generation,
             "previousGeneration": metadata.get("previous_generation") or None,
             "sourceTreeHash": metadata.get("source_tree_hash"),
-            "graphFreshness": "verified",
-            **({"freshness": freshness, "coverage": graph_coverage(connection)} if intent in {"explore", "tour"} else {}),
+            "graphFreshness": "verified" if _snapshot is None else "snapshot",
+            **({"freshness": freshness, "coverage": graph_coverage(connection) if _snapshot is None else {
+                key: values.copy() for key, values in _snapshot._coverage.items()
+            }} if intent in {"explore", "tour"} else {}),
             "intent": intent,
             "includePossible": include_possible,
             "nodes": nodes,
@@ -525,6 +581,8 @@ def query_code_graph(
                     f"SELECT relative_path,digest FROM files WHERE file_id IN ({placeholders})", sorted(set(file_ids))
                 ))
             result["tour"] = tour_steps(result, digests)
+        if max_navigation_tokens is None and max_navigation_bytes is None:
+            return result
         serialized = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         if max_navigation_tokens is not None and token_counter and token_counter.count(serialized) > max_navigation_tokens:
             raise CodeGraphError("CODE_GRAPH_NAVIGATION_BUDGET_EXCEEDED", "Code graph navigation exceeds the token budget.")
@@ -532,7 +590,8 @@ def query_code_graph(
             raise CodeGraphError("CODE_GRAPH_NAVIGATION_BUDGET_EXCEEDED", "Code graph navigation exceeds the byte budget.")
         return result
     finally:
-        connection.close()
+        if _snapshot is None:
+            connection.close()
 
 
 def _code_evidence_receipt(
@@ -1113,6 +1172,7 @@ def code_context(
     scope_paths: list[str] | None = None,
     anchor_from_diff: bool = False,
     cursor: str | None = None,
+    _snapshot: CodeGraphSnapshot | None = None,
 ) -> dict[str, Any]:
     """One-call agent workflow: bounded navigation plus verified source evidence."""
 
@@ -1159,6 +1219,7 @@ def code_context(
         store_dir=store_dir,
         base_ref=base_ref,
         head_ref=head_ref,
+        _snapshot=_snapshot,
     )
     if navigation.get("status") == "error" or intent == "git_diff":
         return navigation

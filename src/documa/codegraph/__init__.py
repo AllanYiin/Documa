@@ -17,7 +17,7 @@ from documa.codegraph.models import (
 from documa.codegraph.python_adapter import PythonCodeAdapter
 from documa.codegraph.rust_adapter import RustCodeAdapter
 from documa.codegraph.scip import ScipIndexAdapter
-from documa.codegraph.service import code_context, query_code_graph, read_code_evidence
+from documa.codegraph.service import CodeGraphSnapshot, code_context, query_code_graph, read_code_evidence
 from documa.codegraph.store import (
     CodeGraphError,
     clear_code_graph,
@@ -35,6 +35,7 @@ __all__ = [
     "CodeEdge",
     "CodeEdgeType",
     "CodeGraphError",
+    "CodeGraphSnapshot",
     "CodeLanguageAdapter",
     "CodeNode",
     "CodeNodeKind",
