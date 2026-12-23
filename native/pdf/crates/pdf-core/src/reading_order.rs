@@ -600,13 +600,15 @@ fn cluster_lines(mut spans: Vec<LayoutTextSpan>) -> Vec<Line> {
     let mut rows = Vec::<Vec<LayoutTextSpan>>::new();
     for span in spans {
         if let Some(row) = rows.last_mut() {
-            let reference = row.last().expect("row is non-empty");
-            let tolerance = reference
-                .bbox
-                .height()
-                .max(span.bbox.height())
-                .mul_add(LINE_GAP_FACTOR, 0.5);
-            if (bbox_center_y(reference.bbox) - bbox_center_y(span.bbox)).abs() <= tolerance {
+            // Anchor each row at a stable baseline. Comparing successive box
+            // centers lets staggered lines from the other column bridge rows.
+            let reference = row.first().expect("row is non-empty");
+            let height = reference.bbox.height().max(span.bbox.height());
+            let script_offset = 0.4 * reference.font_size.max(span.font_size);
+            let tolerance = height
+                .mul_add(LINE_GAP_FACTOR, 0.5)
+                .max(script_offset.min(height));
+            if (reference.origin.y - span.origin.y).abs() <= tolerance {
                 row.push(span);
                 continue;
             }
@@ -767,12 +769,17 @@ fn best_axis_cut(lines: &[Line], vertical: bool) -> Option<(f64, f64)> {
         .map(|line| line.font_size)
         .fold(0.0_f64, f64::max)
         .max(8.0);
-    let threshold = font_scale * COLUMN_GAP_FACTOR;
+    // A title or table spanning the gutter may leave only a narrow
+    // horizontal strip before the columns begin.
+    let threshold = font_scale * if vertical { COLUMN_GAP_FACTOR } else { 0.6 };
     let mut prefix_end = intervals[0].1;
     let mut best = None;
     for interval in &intervals[1..] {
         let gap = interval.0 - prefix_end;
-        if gap > threshold && best.is_none_or(|(_, best_gap)| gap > best_gap) {
+        // Keep the earliest near-equal horizontal cut, so a narrow
+        // heading is not detached from its column by the next gap.
+        let slack = if vertical { 0.0 } else { font_scale * 0.2 };
+        if gap > threshold && best.is_none_or(|(_, best_gap)| gap > best_gap + slack) {
             best = Some(((prefix_end + interval.0) * 0.5, gap));
         }
         prefix_end = prefix_end.max(interval.1);
@@ -1158,8 +1165,9 @@ fn role_for_tag(tag: Option<&str>) -> LayoutNodeRole {
 }
 
 fn span_visual_cmp(left: &LayoutTextSpan, right: &LayoutTextSpan) -> std::cmp::Ordering {
-    bbox_center_y(left.bbox)
-        .total_cmp(&bbox_center_y(right.bbox))
+    left.origin
+        .y
+        .total_cmp(&right.origin.y)
         .then_with(|| left.bbox.x0.total_cmp(&right.bbox.x0))
         .then_with(|| {
             left.provenance
@@ -1174,10 +1182,6 @@ fn line_visual_cmp(left: &Line, right: &Line) -> std::cmp::Ordering {
         .total_cmp(&right.bbox.y0)
         .then_with(|| left.bbox.x0.total_cmp(&right.bbox.x0))
         .then_with(|| left.source_start.cmp(&right.source_start))
-}
-
-fn bbox_center_y(bbox: BBox) -> f64 {
-    (bbox.y0 + bbox.y1) * 0.5
 }
 
 fn union_bbox(left: BBox, right: BBox) -> BBox {

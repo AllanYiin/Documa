@@ -23,6 +23,7 @@ pub(crate) struct FontDecoder {
     to_unicode: Option<ToUnicodeCMap>,
     fallback: FontFallback,
     differences: BTreeMap<u8, String>,
+    math_encoding: BTreeMap<u8, char>,
     metrics: FontMetrics,
 }
 
@@ -93,7 +94,19 @@ impl FontDecoder {
         } else {
             parse_simple_encoding(document, dictionary)?
         };
+        let math_encoding = if subtype == b"Type1"
+            && to_unicode.is_some()
+            && base_name
+                .as_deref()
+                .is_some_and(|name| name.rsplit('+').next() == Some("CMEX10"))
+            && !dictionary.contains_key(&PdfName(b"Encoding".to_vec()))
+        {
+            embedded_math_encoding(document, dictionary)?
+        } else {
+            BTreeMap::new()
+        };
         Ok(Self {
+            math_encoding,
             base_name,
             to_unicode,
             fallback,
@@ -106,12 +119,18 @@ impl FontDecoder {
         let glyphs = if let Some(cmap) = &self.to_unicode {
             cmap.decode_codes(bytes)
                 .into_iter()
-                .map(|code| DecodedGlyph {
-                    code: big_endian_code(&code.source),
-                    unicode: code.unicode,
-                    missing_mapping: code.missing,
-                    invalid_mapping: code.invalid,
-                    used_fallback: false,
+                .map(|code| {
+                    let recovered = match code.source.as_slice() {
+                        [byte] if code.missing && !code.invalid => self.math_encoding.get(byte),
+                        _ => None,
+                    };
+                    DecodedGlyph {
+                        code: big_endian_code(&code.source),
+                        unicode: recovered.map_or(code.unicode, ToString::to_string),
+                        missing_mapping: code.missing && recovered.is_none(),
+                        invalid_mapping: code.invalid,
+                        used_fallback: recovered.is_some(),
+                    }
                 })
                 .collect()
         } else {
@@ -223,6 +242,73 @@ fn big_endian_code(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0_u32, |value, byte| {
         value.wrapping_shl(8) | u32::from(*byte)
     })
+}
+
+// Read only explicit Type 1 encoding entries. Never evaluate PostScript or
+// infer a code from the font name, subset tag, or the order of /CharSet.
+fn embedded_math_encoding(
+    document: &PdfDocument,
+    font: &PdfDictionary,
+) -> PdfResult<BTreeMap<u8, char>> {
+    let Some(descriptor) = font.get(&PdfName(b"FontDescriptor".to_vec())) else {
+        return Ok(BTreeMap::new());
+    };
+    let descriptor = resolve_dictionary(document, descriptor)?;
+    let Some(file) = descriptor
+        .get(&PdfName(b"FontFile".to_vec()))
+        .and_then(PdfObject::as_reference)
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let PdfObject::Stream(stream) = document.object(file)?.value else {
+        return Ok(BTreeMap::new());
+    };
+    let data = document.decode_stream(&stream)?;
+    Ok(math_names(&data[..data.len().min(65536)]))
+}
+
+fn math_names(data: &[u8]) -> BTreeMap<u8, char> {
+    let mut result = BTreeMap::new();
+    let mut encoding = false;
+    for line in data.split(|c| matches!(c, b'\r' | b'\n')) {
+        let Ok(line) = std::str::from_utf8(line) else {
+            break;
+        };
+        let mut tokens = line.split_ascii_whitespace();
+        match tokens.next() {
+            Some("/Encoding") => {
+                result.clear();
+                encoding = tokens.next() == Some("256") && tokens.next() == Some("array");
+            }
+            Some("readonly" | "def" | "currentfile") if encoding => break,
+            Some("dup") if encoding => {
+                let Some(byte) = tokens.next().and_then(|n| n.parse::<u8>().ok()) else {
+                    continue;
+                };
+                let name = tokens.next();
+                if tokens.next() != Some("put") {
+                    continue;
+                }
+                let value = match name {
+                    Some("/parenleftbig" | "/parenleftBigg") => '(',
+                    Some("/parenrightbig" | "/parenrightBigg") => ')',
+                    Some("/bracketleftbig") => '[',
+                    Some("/bracketrightbig") => ']',
+                    Some("/braceleftbig") => '{',
+                    Some("/bracerightbig") => '}',
+                    Some("/summationdisplay" | "/summationtext") => '∑',
+                    Some("/uniontext" | "/uniondisplay") => '⋃',
+                    _ => {
+                        result.remove(&byte);
+                        continue;
+                    }
+                };
+                result.insert(byte, value);
+            }
+            _ => {}
+        }
+    }
+    result
 }
 
 fn load_to_unicode(document: &PdfDocument, object: &PdfObject) -> PdfResult<ToUnicodeCMap> {
@@ -448,6 +534,12 @@ fn resolve_dictionary(document: &PdfDocument, object: &PdfObject) -> PdfResult<P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subset_math_names_use_declared_codes_only() {
+        let names = math_names(b"dup 9 /parenleftbig put\n/Encoding 256 array\ndup 3 /summationdisplay put\ndup 32 /parenleftBigg put\ndup 4 /unknown put\nreadonly def\ndup 5 /uniontext put");
+        assert_eq!(names, BTreeMap::from([(3, '∑'), (32, '(')]));
+    }
 
     #[test]
     fn decodes_adobe_glyph_names_and_differences() {

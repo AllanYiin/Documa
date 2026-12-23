@@ -4,6 +4,18 @@ use pdf_core::{
 };
 
 #[test]
+fn staggered_columns_cannot_chain_two_lines_together() {
+    let content = b"BT /F1 10 Tf \
+        1 0 0 1 50 700 Tm (Left) Tj \
+        1 0 0 1 50 690 Tm (Next) Tj \
+        1 0 0 1 320 695 Tm (Right) Tj ET";
+    let layout = layout(&single_page_pdf(content));
+    let nodes = &layout.pages[0].semantic_nodes;
+    assert_eq!(nodes[0].text, "Left\nNext");
+    assert_eq!(nodes[1].text, "Right");
+}
+
+#[test]
 fn two_columns_are_inferred_left_then_right_independently_of_source_order() {
     let content = b"BT /F1 12 Tf \
         1 0 0 1 320 700 Tm (R1) Tj \

@@ -47,6 +47,14 @@ pub(crate) fn auto_layout(page_index: usize, glyphs: &[PositionedGlyph]) -> Auto
     });
 
     let mixed_orientation = groups.len() > 1;
+    // Do not move rotated figure labels to the end of a multi-column page.
+    if mixed_orientation
+        && groups
+            .iter()
+            .all(|group| group.writing_mode == WritingMode::Horizontal)
+    {
+        return source_with_separators(page_index, &glyphs.iter().collect::<Vec<_>>());
+    }
     let mut result = AutoLayoutResult {
         reading_order_ambiguous: mixed_orientation,
         ambiguous_boundaries: usize::from(mixed_orientation),
@@ -113,6 +121,9 @@ fn layout_orientation(
     });
     let lines = cluster_lines(ordered, baseline);
     if has_multi_column_or_severe_overlap(&lines, baseline) {
+        if lines.len() > 1 {
+            return source_with_separators(page_index, glyphs);
+        }
         return content_order_fallback(glyphs, true);
     }
 
@@ -189,7 +200,13 @@ fn append_line(
             let normalized_gap = gap / scale;
             let left = last.unicode.chars().next_back();
             let right = glyph.unicode.chars().next();
-            if should_insert_space(left, right, normalized_gap)
+            if (should_insert_space(left, right, normalized_gap)
+                || has_layout_word_gap(
+                    &last.unicode,
+                    &glyph.unicode,
+                    gap,
+                    last.font_size.abs().max(glyph.font_size.abs()),
+                ))
                 && !result.text.ends_with(char::is_whitespace)
                 && !glyph.unicode.starts_with(char::is_whitespace)
             {
@@ -254,7 +271,7 @@ pub(crate) fn has_layout_word_gap(left: &str, right: &str, gap: f64, em: f64) ->
     let threshold = if is_cjk(left) || is_cjk(right) {
         0.25
     } else {
-        0.18
+        0.15
     };
     gap > em.abs().max(1.0) * threshold
 }
@@ -301,6 +318,88 @@ fn has_multi_column_or_severe_overlap(lines: &[Line<'_>], baseline: [f64; 2]) ->
             !normalized.is_finite() || !(-1.0..=8.0).contains(&normalized)
         })
     })
+}
+
+// An ambiguous column order does not make local word gaps ambiguous.
+// Preserve stream order, and record each inferred boundary separately.
+fn source_with_separators(page_index: usize, glyphs: &[&PositionedGlyph]) -> AutoLayoutResult {
+    let mut result = AutoLayoutResult {
+        reading_order_ambiguous: true,
+        ambiguous_boundaries: 1,
+        ..AutoLayoutResult::default()
+    };
+    let mut ordered = glyphs.to_vec();
+    ordered.sort_by_key(|glyph| glyph.source_ordinal);
+    append_explicit_text(&mut result.text, &ordered[0].unicode);
+    for (index, pair) in ordered.windows(2).enumerate() {
+        let (left, right) = (pair[0], pair[1]);
+        let baseline = left.baseline;
+        let em = left.font_size.abs().max(right.font_size.abs()).max(1.0);
+        let gap = along_projection(right, baseline) - glyph_end(left, baseline);
+        let dy = (normal_projection(right, baseline) - normal_projection(left, baseline)).abs();
+        // Large TeX delimiters are placed above the surrounding baseline.
+        let delimiter = |g: &PositionedGlyph| {
+            g.text_origin == crate::TextOrigin::FontFallback
+                && matches!(g.unicode.as_str(), "(" | ")" | "{" | "}" | "[" | "]")
+        };
+        let inline = (delimiter(left) || delimiter(right)) && dy <= em && gap.abs() < 0.5 * em;
+        let boundary = if (left.rotation_bucket != right.rotation_bucket
+            || (dy > 0.65 * em && !inline)
+            || (dy > 0.4 * em && gap < -0.5 * em)
+            || gap < -em
+            || gap > 12.0 * em)
+            && !result.text.ends_with('\n')
+        {
+            result.inserted_line_breaks += 1;
+            Some(('\n', SeparatorOrigin::GeometryLineBreak))
+        } else if has_layout_word_gap(&left.unicode, &right.unicode, gap, em)
+            || (left.unicode == ":" && right.unicode == "." && gap > 0.4 * em)
+            || numeric_annotation(left, &ordered[index + 1..], dy)
+        {
+            result.inserted_spaces += 1;
+            Some((' ', SeparatorOrigin::GeometrySpace))
+        } else {
+            None
+        };
+        if let Some((ch, origin)) = boundary {
+            result.text.push(ch);
+            result.separators.push(TextSeparator {
+                page_index,
+                after_source_ordinal: Some(left.source_ordinal),
+                before_source_ordinal: Some(right.source_ordinal),
+                text: ch.to_string(),
+                origin,
+            });
+        }
+        append_explicit_text(&mut result.text, &right.unicode);
+    }
+    result
+}
+
+// A smaller delta may touch the value it annotates. Require a directional
+// arrow after the number so ordinary exponents remain attached.
+fn numeric_annotation(left: &PositionedGlyph, tail: &[&PositionedGlyph], dy: f64) -> bool {
+    let right = tail[0];
+    if right.font_size >= left.font_size * 0.8
+        || dy < left.font_size * 0.05
+        || !left.unicode.ends_with(|c: char| c.is_ascii_digit())
+        || !right.unicode.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return false;
+    }
+    for glyph in tail.iter().take(12) {
+        if matches!(glyph.unicode.as_str(), "↑" | "↓") {
+            return true;
+        }
+        if !glyph
+            .unicode
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.')
+        {
+            return false;
+        }
+    }
+    false
 }
 
 fn content_order_fallback(
