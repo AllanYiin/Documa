@@ -1,0 +1,115 @@
+{
+  "generation": "9b92a011bca1466ba5067226acb21c52:2:69e7e082824e4305b65b354c7415ba7f",
+  "method": "CollectionStore.search / per document / all terms / body+appendix / paragraph+table / keep_duplicate_sources / stable_order",
+  "probes": [
+    {
+      "name": "CAGE",
+      "query": "support graph",
+      "document_id": "doc-ae4636a018e99d7c",
+      "target_block": "p6_b33",
+      "target_rank": 3,
+      "match_count": 7,
+      "top3": [
+        "p6_b32",
+        "p2_b3",
+        "p6_b33"
+      ]
+    },
+    {
+      "name": "DocNavRAG",
+      "query": "state control",
+      "document_id": "doc-a9ae75e633baa3b8",
+      "target_block": "p18_b4",
+      "target_rank": 2,
+      "match_count": 3,
+      "top3": [
+        "p17_b31",
+        "p18_b4",
+        "p7_table1"
+      ]
+    },
+    {
+      "name": "FastCode",
+      "query": "cost metric",
+      "document_id": "doc-4a84902c9ba98056",
+      "target_block": "p4_b48",
+      "target_rank": 1,
+      "match_count": 1,
+      "top3": [
+        "p4_b48"
+      ]
+    },
+    {
+      "name": "FeatLens",
+      "query": "expansion",
+      "document_id": "doc-4da8c85435139a85",
+      "target_block": "p13_b10",
+      "target_rank": 8,
+      "match_count": 13,
+      "top3": [
+        "p14_b5",
+        "p15_b69",
+        "p6_b14"
+      ]
+    },
+    {
+      "name": "GraphRAGProv",
+      "query": "complete trace",
+      "document_id": "doc-4a353a6739a0d8e2",
+      "target_block": "p3_b8",
+      "target_rank": 1,
+      "match_count": 1,
+      "top3": [
+        "p3_b8"
+      ]
+    },
+    {
+      "name": "LineageRAG",
+      "query": "source grounding",
+      "document_id": "doc-198c88a9783913ef",
+      "target_block": "p7_b10",
+      "target_rank": 75,
+      "match_count": 111,
+      "top3": [
+        "p7_b7",
+        "p4_b5",
+        "p1_b10"
+      ]
+    },
+    {
+      "name": "PILAR",
+      "query": "gold page",
+      "document_id": "doc-23e417c419e1adb7",
+      "target_block": "p7_b11",
+      "target_rank": 12,
+      "match_count": 18,
+      "top3": [
+        "p21_b7",
+        "p21_b8",
+        "p21_b3"
+      ]
+    },
+    {
+      "name": "RepoAtlas",
+      "query": "refresh",
+      "document_id": "doc-df175e5aabdadb6d",
+      "target_block": "p6_para1",
+      "target_rank": null,
+      "match_count": 16,
+      "top3": [
+        "p4_b11",
+        "p4_b8",
+        "p5_b1"
+      ]
+    },
+    {
+      "name": "TRACE",
+      "query": "latency",
+      "document_id": "doc-82b75d829d180af0",
+      "target_block": "p16_b20",
+      "target_rank": null,
+      "match_count": 0,
+      "top3": []
+    }
+  ]
+}
