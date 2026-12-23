@@ -114,33 +114,11 @@ def _insert_node(connection: sqlite3.Connection, node: CodeNode) -> None:
     )
 
 
-def _insert_occurrence(
-    connection: sqlite3.Connection, occurrence: CodeOccurrence
-) -> None:
-    start_line, end_line, start_column, end_column = _span_values(occurrence.span)
-    connection.execute(
-        """
-        INSERT OR REPLACE INTO occurrences(
-            occurrence_id,file_id,source_node_id,role,text,start_line,end_line,start_column,end_column,metadata_json
-        ) VALUES (?,?,?,?,?,?,?,?,?,?)
-        """,
-        (
-            occurrence.occurrence_id,
-            occurrence.file_id,
-            occurrence.source_node_id,
-            occurrence.role,
-            occurrence.text,
-            start_line,
-            end_line,
-            start_column,
-            end_column,
-            json.dumps(
-                occurrence.metadata,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
-            ),
-        ),
+def _occurrence_values(occurrence: CodeOccurrence) -> tuple:
+    return (
+        occurrence.occurrence_id, occurrence.file_id, occurrence.source_node_id,
+        occurrence.role, occurrence.text, *_span_values(occurrence.span),
+        json.dumps(occurrence.metadata, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
     )
 
 
@@ -240,8 +218,14 @@ def _insert_parsed(
         if node.kind == CodeNodeKind.FILE:
             node.parent_id = workspace_node_id
         _insert_node(connection, node)
-    for occurrence in parsed.occurrences:
-        _insert_occurrence(connection, occurrence)
+    connection.executemany(
+        """
+        INSERT OR REPLACE INTO occurrences(
+            occurrence_id,file_id,source_node_id,role,text,start_line,end_line,start_column,end_column,metadata_json
+        ) VALUES (?,?,?,?,?,?,?,?,?,?)
+        """,
+        map(_occurrence_values, parsed.occurrences),
+    )
     for edge in parsed.structural_edges:
         _insert_edge(connection, "structural_edges", edge)
     for item in parsed.blindspots:
@@ -406,7 +390,6 @@ def _resolve_graph(
             )
 
     rows = _python_binding_nodes(connection)
-    by_id = {str(row["node_id"]): row for row in rows}
     modules = {
         str(row["qualified_name"]): row
         for row in rows
@@ -420,14 +403,10 @@ def _resolve_graph(
         for row in rows
         if row["kind"] == CodeNodeKind.MODULE.value
     }
-    by_qname: dict[str, list[sqlite3.Row]] = defaultdict(list)
-    by_display: dict[str, list[sqlite3.Row]] = defaultdict(list)
     children: dict[str, dict[str, list[sqlite3.Row]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for row in rows:
-        by_qname[str(row["qualified_name"])].append(row)
-        by_display[str(row["display_name"])].append(row)
         if row["parent_id"]:
             children[str(row["parent_id"])][str(row["display_name"])].append(row)
 
@@ -506,14 +485,9 @@ def _resolve_graph(
             _insert_edge(connection, "edges", edge)
 
     imports_by_file: dict[str, dict[str, tuple[str, str | None]]] = defaultdict(dict)
-    occurrences = list(
-        connection.execute(
-            "SELECT * FROM occurrences ORDER BY file_id, start_line, occurrence_id"
-        )
-    )
-    for occurrence in occurrences:
-        if occurrence["role"] != "import":
-            continue
+    for occurrence in connection.execute(
+        "SELECT * FROM occurrences WHERE role='import' ORDER BY file_id,start_line,occurrence_id"
+    ):
         metadata = json.loads(occurrence["metadata_json"])
         file_id = str(occurrence["file_id"])
         module_row = module_by_file.get(file_id)
@@ -797,11 +771,18 @@ def _resolve_graph(
         ]
         return unique(candidates[:8]), EdgeResolution.POSSIBLE
 
-    reference_roles = {"base", "decorator", "call", "callback"}
-    for occurrence in occurrences:
+    # Stream references only after all imports have been resolved. Inheritance
+    # still needs bases from unaffected files, in the original resolution order.
+    reference_filter = "role IN ('base','decorator','call','callback')"
+    parameters = ()
+    if dirty_files is not None and len(dirty_files) <= 900:
+        parameters = tuple(sorted(dirty_files))
+        reference_filter += " AND (role='base' OR file_id IN (" + ",".join("?" for _ in parameters) + "))"
+    for occurrence in connection.execute(
+        f"SELECT * FROM occurrences WHERE {reference_filter} ORDER BY file_id,start_line,occurrence_id",
+        parameters,
+    ):
         role = str(occurrence["role"])
-        if role not in reference_roles:
-            continue
         affected = dirty_files is None or occurrence["file_id"] in dirty_files
         if not affected and role != "base":
             continue
@@ -1177,6 +1158,25 @@ def _record_changes(
     old_edges: dict[str, dict[str, Any]],
 ) -> dict[str, int]:
     connection.execute("DELETE FROM changes")
+    if not old_nodes and not old_edges and sqlite3.sqlite_version_info >= (3, 38, 0):
+        # SQLite builds may omit JSON support even after it became a default.
+        try:
+            connection.execute("SELECT json_object()")
+        except sqlite3.OperationalError:
+            pass
+        else:
+            counts = {}
+            for kind, table, fields in (
+                ("node", "nodes", "'kind',kind,'qualifiedName',qualified_name,'contentHash',content_hash"),
+                ("edge", "edges", "'sourceNodeId',source_node_id,'targetNodeId',target_node_id,'type',type,'resolution',resolution"),
+            ):
+                cursor = connection.execute(
+                    f"INSERT INTO changes SELECT ?, 'added', ?, {kind}_id, NULL, json_object({fields}) "
+                    f"FROM {table} ORDER BY {kind}_id", (generation, kind),
+                )
+                if cursor.rowcount:
+                    counts[f"{kind}_added"] = cursor.rowcount
+            return counts
     new_nodes = _snapshot_nodes(connection)
     new_edges = _snapshot_edges(connection)
     counts: dict[str, int] = defaultdict(int)
@@ -1379,7 +1379,8 @@ def graph_coverage(connection: sqlite3.Connection) -> dict[str, dict[str, int]]:
         """)
     }
     for row in connection.execute("""
-        SELECT files.language, COUNT(*) AS unresolved FROM blindspots JOIN files USING(file_id) GROUP BY files.language
+        SELECT language, SUM((SELECT COUNT(*) FROM blindspots b WHERE b.file_id=files.file_id)) AS unresolved
+        FROM files GROUP BY language
     """):
         coverage[row["language"]]["unresolved"] = row["unresolved"]
     if "rust" in coverage:

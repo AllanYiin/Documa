@@ -59,6 +59,7 @@ def _initialize(connection: sqlite3.Connection) -> None:
             FOREIGN KEY(file_id) REFERENCES files(file_id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS nodes_qualified_idx ON nodes(qualified_name);
+        CREATE INDEX IF NOT EXISTS nodes_lookup_idx ON nodes(kind,qualified_name);
         CREATE INDEX IF NOT EXISTS nodes_display_idx ON nodes(display_name);
         CREATE INDEX IF NOT EXISTS nodes_file_idx ON nodes(file_id);
         CREATE INDEX IF NOT EXISTS nodes_parent_idx ON nodes(parent_id);
@@ -308,6 +309,8 @@ def _connect(path: Path) -> sqlite3.Connection:
                 connection.execute(f"PRAGMA user_version = {CODE_GRAPH_SCHEMA_VERSION}")
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = NORMAL")
+        # Bound the writer page cache while reducing spills during bulk inserts.
+        connection.execute("PRAGMA cache_size = -32768")
         return connection
     except BaseException:
         connection.close()

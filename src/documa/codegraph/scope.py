@@ -99,6 +99,30 @@ def PurePathParts(relative: str) -> tuple[str, ...]:
     return tuple(part for part in relative.replace("\\", "/").split("/") if part)
 
 
+def _git_listing(root: Path) -> bytes | None:
+    # Ordinary Git roots need just one process. Probe subdirectories and
+    # non-repositories before listing so a failed listing never widens scope.
+    try:
+        if not (root / ".git").exists():
+            probe = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+                capture_output=True, check=False, timeout=10,
+            )
+            if probe.returncode or probe.stdout.strip() != b"true":
+                return None
+        return subprocess.run(
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            capture_output=True, check=True, timeout=60,
+        ).stdout
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CodeGraphError(
+            "CODE_GRAPH_DISCOVERY_FAILED",
+            "Could not inspect the selected repository with Git.",
+        ) from exc
+
+
 def _discover(root: Path, scope: dict[str, Any]) -> list[Path]:
     include, exclude = scope["include"], scope["exclude"]
     document_paths = set(scope["document_paths"])
@@ -114,63 +138,28 @@ def _discover(root: Path, scope: dict[str, Any]) -> list[Path]:
             relative, include, exclude, document_paths, languages
         ):
             paths.add(document)
-    try:
-        probe = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
-            capture_output=True,
-            check=False,
-            timeout=10,
-        )
-    except FileNotFoundError:
-        probe = None
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise CodeGraphError(
-            "CODE_GRAPH_DISCOVERY_FAILED",
-            "Could not inspect the selected repository with Git.",
-        ) from exc
-    if probe is not None and probe.returncode == 0 and probe.stdout.strip() == b"true":
-        try:
-            listed = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(root),
-                    "ls-files",
-                    "--cached",
-                    "--others",
-                    "--exclude-standard",
-                    "-z",
-                ],
-                capture_output=True,
-                check=True,
-                timeout=60,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise CodeGraphError(
-                "CODE_GRAPH_DISCOVERY_FAILED",
-                "Could not read the repository's Git file scope.",
-            ) from exc
-        else:
-            for raw in listed.stdout.split(b"\0"):
-                if not raw:
+    listed = _git_listing(root)
+    if listed is not None:
+        ordinary_dirs: dict[Path, bool] = {}
+        for raw in listed.split(b"\0"):
+            if not raw:
+                continue
+            relative = raw.decode("utf-8", errors="surrogateescape").replace("\\", "/")
+            path = root / relative
+            if not _is_selected(relative, include, exclude, document_paths, languages):
+                # A symlink with a different extension may resolve to a source.
+                # Never use the directory cache for approving a path for reading.
+                parent = path.parent
+                if parent not in ordinary_dirs:
+                    ordinary_dirs[parent] = str(parent.resolve()) == str(parent)
+                if ordinary_dirs[parent] and not path.is_symlink():
                     continue
-                relative = raw.decode("utf-8", errors="surrogateescape").replace(
-                    "\\", "/"
-                )
-                candidate = (root / relative).resolve()
-                if (
-                    _inside(root, candidate)
-                    and candidate.is_file()
-                    and _is_selected(
-                        candidate.relative_to(root).as_posix(),
-                        include,
-                        exclude,
-                        document_paths,
-                        languages,
-                    )
-                ):
-                    paths.add(candidate)
-            return sorted(paths, key=lambda value: value.as_posix())
+            candidate = path.resolve()
+            if _inside(root, candidate) and candidate.is_file() and _is_selected(
+                candidate.relative_to(root).as_posix(), include, exclude, document_paths, languages
+            ):
+                paths.add(candidate)
+        return sorted(paths, key=lambda value: value.as_posix())
     for directory, names, files in os.walk(root):
         names[:] = [name for name in names if name not in DEFAULT_EXCLUDED_DIRS]
         base = Path(directory)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections import deque
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
@@ -133,6 +134,23 @@ class _ScopedCallVisitor(ast.NodeVisitor):
         self.assignments: dict[str, str] = {}
         self.monkey_patches: list[ast.AST] = []
 
+    # Leaf expressions and their contexts cannot contain calls or assignments.
+    def visit_Name(self, node: ast.Name) -> None:
+        pass
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        pass
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        self.visit(node.value)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        # Neither names nor the operator can introduce a nested call.
+        if not isinstance(node.target, ast.Name):
+            self.visit(node.target)
+        if not isinstance(node.value, (ast.Name, ast.Constant)):
+            self.visit(node.value)
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         return None
 
@@ -242,11 +260,6 @@ class PythonCodeAdapter:
         )
 
         ast_to_node: dict[ast.AST, CodeNode] = {}
-        parents: dict[ast.AST, ast.AST] = {}
-        for parent in ast.walk(tree):
-            for child in ast.iter_child_nodes(parent):
-                parents[child] = parent
-
         explicit_exports = self._explicit_exports(tree)
 
         def collect(statements: Iterable[ast.stmt], parent_id: str, qprefix: str, in_class: bool = False) -> None:
@@ -298,7 +311,8 @@ class PythonCodeAdapter:
                 collect(statement.body, node.node_id, qualified, isinstance(statement, ast.ClassDef))
 
         collect(tree.body, module_id, module)
-        self._collect_imports(tree, parents, module_id, file_id, relative_path, digest, result)
+        if "import" in text:
+            self._collect_imports(tree, module_id, file_id, relative_path, digest, result)
         self._collect_bases_and_decorators(ast_to_node, file_id, relative_path, digest, result)
         self._collect_calls(tree, ast_to_node, module_id, file_id, relative_path, digest, result)
         return result
@@ -321,15 +335,25 @@ class PythonCodeAdapter:
     def _collect_imports(
         self,
         tree: ast.Module,
-        parents: dict[ast.AST, ast.AST],
         module_id: str,
         file_id: str,
         relative_path: str,
         digest: str,
         result: ParsedCodeFile,
     ) -> None:
-        for node in ast.walk(tree):
+        # Imports occur only in statement lists. Retain ast.walk breadth-first
+        # order (including handlers and match cases) without visiting expressions.
+        parents: dict[ast.AST, ast.AST] = {}
+        pending: deque[ast.AST] = deque([tree])
+        while pending:
+            node = pending.popleft()
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                for field in ("body", "handlers", "orelse", "finalbody", "cases"):
+                    children = getattr(node, field, None)
+                    if children:
+                        for child in children:
+                            parents[child] = node
+                        pending.extend(children)
                 continue
             classification = _import_classification(node, parents)
             if isinstance(node, ast.Import):
@@ -399,6 +423,7 @@ class PythonCodeAdapter:
     ) -> None:
         scopes: list[tuple[ast.AST, str, str | None]] = [(tree, module_id, None)]
         class_types: dict[str, dict[str, str]] = {}
+        initializers: dict[ast.AST, _ScopedCallVisitor] = {}
         for syntax_node, code_node in ast_to_node.items():
             if isinstance(syntax_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 class_qname = None
@@ -409,16 +434,18 @@ class PythonCodeAdapter:
                     initializer = _ScopedCallVisitor()
                     for statement in syntax_node.body:
                         initializer.visit(statement)
+                    initializers[syntax_node] = initializer
                     class_types[class_qname] = {
                         name: value
                         for name, value in initializer.assignments.items()
                         if name.startswith(("self.", "cls."))
                     }
         for syntax_node, source_node_id, class_qname in scopes:
-            visitor = _ScopedCallVisitor()
-            statements = syntax_node.body if isinstance(syntax_node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)) else []
-            for statement in statements:
-                visitor.visit(statement)
+            visitor = initializers.pop(syntax_node, None)
+            if visitor is None:
+                visitor = _ScopedCallVisitor()
+                for statement in syntax_node.body:
+                    visitor.visit(statement)
             if class_qname:
                 visitor.assignments.update(class_types.get(class_qname, {}))
             if isinstance(syntax_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
