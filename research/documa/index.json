@@ -1,0 +1,684 @@
+{
+  "file": "papers.documa.sqlite3",
+  "sha256": "146d8ff305bf04d9937a5e626f1d42da1bb71e2bdee317be370de362b11873e9",
+  "status": "ok",
+  "format_version": 1,
+  "collection_id": "default",
+  "collection_uuid": "9b92a011bca1466ba5067226acb21c52",
+  "generation": 2,
+  "document_count": 9,
+  "includes_originals": true,
+  "index_generation": "9b92a011bca1466ba5067226acb21c52:2:69e7e082824e4305b65b354c7415ba7f",
+  "pages": 137,
+  "indexed_blocks": 3608,
+  "checks": [
+    "sqlite_integrity",
+    "foreign_keys",
+    "original_sha256",
+    "IR_round_trip",
+    "nonempty_pages",
+    "search_and_read",
+    "citation_page_and_anchor_offsets"
+  ],
+  "documents": [
+    {
+      "name": "CAGE",
+      "file": "../papers/CAGE_Cognitive Attribution Graphs for Faithful Inline Citation Generation in Long-Form Question Answering.pdf",
+      "document_id": "doc-ae4636a018e99d7c",
+      "sha256": "ae4636a018e99d7c16296d8e11477b3f75e414d6172150aec36b20dc4b8d01aa",
+      "pages": 17,
+      "document_blocks": 552,
+      "search_hits": 50,
+      "anchors": [
+        {
+          "block_id": "p2_b3",
+          "source_block_id": "p2_b3",
+          "page": 2,
+          "start_char": 363,
+          "end_char": 370,
+          "anchor": "support"
+        },
+        {
+          "block_id": "sec_0162",
+          "source_block_id": "p3_b87",
+          "page": 3,
+          "start_char": 80,
+          "end_char": 88,
+          "anchor": "abstains"
+        },
+        {
+          "block_id": "p6_b33",
+          "source_block_id": "p6_b33",
+          "page": 6,
+          "start_char": 161,
+          "end_char": 166,
+          "anchor": "52.60"
+        },
+        {
+          "block_id": "p8_para1",
+          "source_block_id": "p8_para1",
+          "page": 8,
+          "start_char": 821,
+          "end_char": 826,
+          "anchor": "15.42"
+        },
+        {
+          "block_id": "p3_b97",
+          "source_block_id": "p3_b97",
+          "page": 3,
+          "start_char": 289,
+          "end_char": 292,
+          "anchor": "CMI"
+        }
+      ]
+    },
+    {
+      "name": "DocNavRAG",
+      "file": "../papers/DocNavRAGDocument-Structured Graph RAG with Stateful Evidence Construction for Complex Document Question Answering.pdf",
+      "document_id": "doc-a9ae75e633baa3b8",
+      "sha256": "a9ae75e633baa3b8a56359f3f9a7215daf576554fd9172c5ce94d4c493b44571",
+      "pages": 18,
+      "document_blocks": 589,
+      "search_hits": 39,
+      "anchors": [
+        {
+          "block_id": "p4_b31",
+          "source_block_id": "p4_b31",
+          "page": 4,
+          "start_char": 21,
+          "end_char": 27,
+          "anchor": "parent"
+        },
+        {
+          "block_id": "p5_b30",
+          "source_block_id": "p5_b30",
+          "page": 5,
+          "start_char": 127,
+          "end_char": 136,
+          "anchor": "remaining"
+        },
+        {
+          "block_id": "p6_b9",
+          "source_block_id": "p6_b9",
+          "page": 6,
+          "start_char": 171,
+          "end_char": 177,
+          "anchor": "budget"
+        },
+        {
+          "block_id": "p8_b63",
+          "source_block_id": "p8_b63",
+          "page": 8,
+          "start_char": 58,
+          "end_char": 61,
+          "anchor": "LLM"
+        },
+        {
+          "block_id": "p9_b3",
+          "source_block_id": "p9_b3",
+          "page": 9,
+          "start_char": 53,
+          "end_char": 64,
+          "anchor": "recoverable"
+        },
+        {
+          "block_id": "p15_b2",
+          "source_block_id": "p15_b2",
+          "page": 15,
+          "start_char": 25,
+          "end_char": 34,
+          "anchor": "embedding"
+        },
+        {
+          "block_id": "p18_b2",
+          "source_block_id": "p18_b2",
+          "page": 18,
+          "start_char": 292,
+          "end_char": 305,
+          "anchor": "fetch_content"
+        },
+        {
+          "block_id": "p18_b4",
+          "source_block_id": "p18_b4",
+          "page": 18,
+          "start_char": 0,
+          "end_char": 5,
+          "anchor": "State"
+        },
+        {
+          "block_id": "p18_para1",
+          "source_block_id": "p18_para1",
+          "page": 18,
+          "start_char": 269,
+          "end_char": 274,
+          "anchor": "28.57"
+        }
+      ]
+    },
+    {
+      "name": "FastCode",
+      "file": "../papers/FastCode_Fast and Cost-Efficient Code Understanding and Reasoning.pdf",
+      "document_id": "doc-4a84902c9ba98056",
+      "sha256": "4a84902c9ba98056b577e9fd32c7cb2352959624b2bf5a894b8febb739ff9011",
+      "pages": 14,
+      "document_blocks": 418,
+      "search_hits": 71,
+      "anchors": [
+        {
+          "block_id": "p3_b12",
+          "source_block_id": "p3_b12",
+          "page": 3,
+          "start_char": 41,
+          "end_char": 50,
+          "anchor": "embedding"
+        },
+        {
+          "block_id": "p4_b48",
+          "source_block_id": "p4_b48",
+          "page": 4,
+          "start_char": 235,
+          "end_char": 245,
+          "anchor": "Provenance"
+        },
+        {
+          "block_id": "p5_b10",
+          "source_block_id": "p5_b10",
+          "page": 5,
+          "start_char": 123,
+          "end_char": 126,
+          "anchor": "IGR"
+        },
+        {
+          "block_id": "p7_b24",
+          "source_block_id": "p7_b24",
+          "page": 7,
+          "start_char": 101,
+          "end_char": 107,
+          "anchor": "subset"
+        },
+        {
+          "block_id": "p8_b71",
+          "source_block_id": "p8_b71",
+          "page": 8,
+          "start_char": 246,
+          "end_char": 250,
+          "anchor": "0.92"
+        },
+        {
+          "block_id": "p8_b72",
+          "source_block_id": "p8_b72",
+          "page": 8,
+          "start_char": 193,
+          "end_char": 197,
+          "anchor": "5.06"
+        },
+        {
+          "block_id": "p5_b3",
+          "source_block_id": "p5_b3",
+          "page": 5,
+          "start_char": 33,
+          "end_char": 46,
+          "anchor": "self-assessed"
+        }
+      ]
+    },
+    {
+      "name": "FeatLens",
+      "file": "../papers/FeatLens_Feature-Guided Dependency Retrieval for Repository-Level Code Generation.pdf",
+      "document_id": "doc-4da8c85435139a85",
+      "sha256": "4da8c85435139a850360d38ab76f645770efb4ae65688c5540690603be444045",
+      "pages": 22,
+      "document_blocks": 459,
+      "search_hits": 184,
+      "anchors": [
+        {
+          "block_id": "p6_b15",
+          "source_block_id": "p6_b15",
+          "page": 6,
+          "start_char": 635,
+          "end_char": 644,
+          "anchor": "signature"
+        },
+        {
+          "block_id": "p7_b12",
+          "source_block_id": "p7_b12",
+          "page": 7,
+          "start_char": 35,
+          "end_char": 43,
+          "anchor": "PageRank"
+        },
+        {
+          "block_id": "p9_b15",
+          "source_block_id": "p9_b15",
+          "page": 9,
+          "start_char": 51,
+          "end_char": 57,
+          "anchor": "CodeT5"
+        },
+        {
+          "block_id": "p12_b7",
+          "source_block_id": "p12_b7",
+          "page": 12,
+          "start_char": 119,
+          "end_char": 123,
+          "anchor": "zero"
+        },
+        {
+          "block_id": "p13_b10",
+          "source_block_id": "p13_b10",
+          "page": 13,
+          "start_char": 240,
+          "end_char": 245,
+          "anchor": "0.655"
+        },
+        {
+          "block_id": "p14_b14",
+          "source_block_id": "p14_b14",
+          "page": 14,
+          "start_char": 88,
+          "end_char": 97,
+          "anchor": "precision"
+        },
+        {
+          "block_id": "p15_b74",
+          "source_block_id": "p15_b74",
+          "page": 15,
+          "start_char": 77,
+          "end_char": 81,
+          "anchor": "Boto"
+        },
+        {
+          "block_id": "p16_b2",
+          "source_block_id": "p16_b2",
+          "page": 16,
+          "start_char": 23,
+          "end_char": 31,
+          "anchor": "put_item"
+        },
+        {
+          "block_id": "p16_b10",
+          "source_block_id": "p16_b10",
+          "page": 16,
+          "start_char": 74,
+          "end_char": 80,
+          "anchor": "Python"
+        },
+        {
+          "block_id": "p6_b11",
+          "source_block_id": "p6_b11",
+          "page": 6,
+          "start_char": 176,
+          "end_char": 184,
+          "anchor": "outgoing"
+        }
+      ]
+    },
+    {
+      "name": "GraphRAGProv",
+      "file": "../papers/GraphRAGProv_GraphRAG Meets How-Provenance.pdf",
+      "document_id": "doc-4a353a6739a0d8e2",
+      "sha256": "4a353a6739a0d8e2e888d38273e97d242a0f15df44b05df331af39e42cd62853",
+      "pages": 4,
+      "document_blocks": 82,
+      "search_hits": 82,
+      "anchors": [
+        {
+          "block_id": "p2_b3",
+          "source_block_id": "p2_b3",
+          "page": 2,
+          "start_char": 23,
+          "end_char": 28,
+          "anchor": "joint"
+        },
+        {
+          "block_id": "p2_b12",
+          "source_block_id": "p2_b12",
+          "page": 2,
+          "start_char": 347,
+          "end_char": 356,
+          "anchor": "Identical"
+        },
+        {
+          "block_id": "p3_b8",
+          "source_block_id": "p3_b8",
+          "page": 3,
+          "start_char": 830,
+          "end_char": 833,
+          "anchor": "311"
+        },
+        {
+          "block_id": "p4_b5",
+          "source_block_id": "p4_b5",
+          "page": 4,
+          "start_char": 247,
+          "end_char": 251,
+          "anchor": "IRIs"
+        },
+        {
+          "block_id": "p2_b2",
+          "source_block_id": "p2_b2",
+          "page": 2,
+          "start_char": 201,
+          "end_char": 207,
+          "anchor": "SPARQL"
+        }
+      ]
+    },
+    {
+      "name": "LineageRAG",
+      "file": "../papers/LineageRAG_Harnessing GraphRAG by Constructing Evidence Lineages with Source Grounding.pdf",
+      "document_id": "doc-198c88a9783913ef",
+      "sha256": "198c88a9783913efb5fa9d5140b7e866f4734fe6e740b4b0453a78e2ad3fa82a",
+      "pages": 8,
+      "document_blocks": 127,
+      "search_hits": 32,
+      "anchors": [
+        {
+          "block_id": "p3_b2",
+          "source_block_id": "p3_b2",
+          "page": 3,
+          "start_char": 52,
+          "end_char": 57,
+          "anchor": "model"
+        },
+        {
+          "block_id": "p3_b13",
+          "source_block_id": "p3_b13",
+          "page": 3,
+          "start_char": 80,
+          "end_char": 84,
+          "anchor": "rank"
+        },
+        {
+          "block_id": "p4_b1",
+          "source_block_id": "p4_b1",
+          "page": 4,
+          "start_char": 178,
+          "end_char": 191,
+          "anchor": "complementary"
+        },
+        {
+          "block_id": "p4_b12",
+          "source_block_id": "p4_b12",
+          "page": 4,
+          "start_char": 164,
+          "end_char": 168,
+          "anchor": "open"
+        },
+        {
+          "block_id": "p5_para3",
+          "source_block_id": "p5_para3",
+          "page": 5,
+          "start_char": 41,
+          "end_char": 46,
+          "anchor": "1,000"
+        },
+        {
+          "block_id": "p6_b2",
+          "source_block_id": "p6_b2",
+          "page": 6,
+          "start_char": 15,
+          "end_char": 20,
+          "anchor": "76.53"
+        },
+        {
+          "block_id": "p7_b9",
+          "source_block_id": "p7_b9",
+          "page": 7,
+          "start_char": 166,
+          "end_char": 169,
+          "anchor": "420"
+        },
+        {
+          "block_id": "p7_b10",
+          "source_block_id": "p7_b10",
+          "page": 7,
+          "start_char": 188,
+          "end_char": 193,
+          "anchor": "42.70"
+        },
+        {
+          "block_id": "p7_b18",
+          "source_block_id": "p7_b18",
+          "page": 7,
+          "start_char": 5,
+          "end_char": 9,
+          "anchor": "2.40"
+        },
+        {
+          "block_id": "p4_b18",
+          "source_block_id": "p4_b18",
+          "page": 4,
+          "start_char": 375,
+          "end_char": 383,
+          "anchor": "NV-Embed"
+        }
+      ]
+    },
+    {
+      "name": "PILAR",
+      "file": "../papers/PILAR.pdf",
+      "document_id": "doc-23e417c419e1adb7",
+      "sha256": "23e417c419e1adb79bb50cb947d56b5381065826806451b67da02b36b6a1bdba",
+      "pages": 25,
+      "document_blocks": 680,
+      "search_hits": 272,
+      "anchors": [
+        {
+          "block_id": "p5_b13",
+          "source_block_id": "p5_b13",
+          "page": 5,
+          "start_char": 325,
+          "end_char": 333,
+          "anchor": "captions"
+        },
+        {
+          "block_id": "p7_b7",
+          "source_block_id": "p7_b7",
+          "page": 7,
+          "start_char": 307,
+          "end_char": 310,
+          "anchor": "1.2"
+        },
+        {
+          "block_id": "p7_b8",
+          "source_block_id": "p7_b8",
+          "page": 7,
+          "start_char": 88,
+          "end_char": 92,
+          "anchor": "33.2"
+        },
+        {
+          "block_id": "p7_b11",
+          "source_block_id": "p7_b11",
+          "page": 7,
+          "start_char": 134,
+          "end_char": 138,
+          "anchor": "42.4"
+        },
+        {
+          "block_id": "p8_b18",
+          "source_block_id": "p8_b18",
+          "page": 8,
+          "start_char": 185,
+          "end_char": 190,
+          "anchor": "0.048"
+        },
+        {
+          "block_id": "p22_b9",
+          "source_block_id": "p22_b9",
+          "page": 22,
+          "start_char": 105,
+          "end_char": 111,
+          "anchor": "oracle"
+        },
+        {
+          "block_id": "p25_b6",
+          "source_block_id": "p25_b6",
+          "page": 25,
+          "start_char": 229,
+          "end_char": 232,
+          "anchor": "VLM"
+        },
+        {
+          "block_id": "p16_b8",
+          "source_block_id": "p16_b8",
+          "page": 16,
+          "start_char": 82,
+          "end_char": 92,
+          "anchor": "provenance"
+        }
+      ]
+    },
+    {
+      "name": "RepoAtlas",
+      "file": "../papers/RepoAtlas_Guiding Coding Agents via Evolving Multimodal Repository Views.pdf",
+      "document_id": "doc-df175e5aabdadb6d",
+      "sha256": "df175e5aabdadb6d2f2374b7c4fde3b8d8faa8734b4fb36dce4e1e0c316b0b2c",
+      "pages": 9,
+      "document_blocks": 275,
+      "search_hits": 124,
+      "anchors": [
+        {
+          "block_id": "p3_b8",
+          "source_block_id": "p3_b8",
+          "page": 3,
+          "start_char": 309,
+          "end_char": 314,
+          "anchor": "patch"
+        },
+        {
+          "block_id": "p4_b95",
+          "source_block_id": "p4_b95",
+          "page": 4,
+          "start_char": 120,
+          "end_char": 129,
+          "anchor": "supernode"
+        },
+        {
+          "block_id": "p5_b2",
+          "source_block_id": "p5_b2",
+          "page": 5,
+          "start_char": 235,
+          "end_char": 241,
+          "anchor": "reuses"
+        },
+        {
+          "block_id": "p5_b7",
+          "source_block_id": "p5_b7",
+          "page": 5,
+          "start_char": 22,
+          "end_char": 26,
+          "anchor": "Qwen"
+        },
+        {
+          "block_id": "p6_para1",
+          "source_block_id": "p6_para1",
+          "page": 6,
+          "start_char": 198,
+          "end_char": 202,
+          "anchor": "58.4"
+        },
+        {
+          "block_id": "p6_b21",
+          "source_block_id": "p6_b21",
+          "page": 6,
+          "start_char": 63,
+          "end_char": 68,
+          "anchor": "0.336"
+        },
+        {
+          "block_id": "p7_b97",
+          "source_block_id": "p7_b97",
+          "page": 7,
+          "start_char": 22,
+          "end_char": 29,
+          "anchor": "Runtime"
+        },
+        {
+          "block_id": "p6_b14",
+          "source_block_id": "p6_b14",
+          "page": 6,
+          "start_char": 901,
+          "end_char": 905,
+          "anchor": "51.0"
+        }
+      ]
+    },
+    {
+      "name": "TRACE",
+      "file": "../papers/TRACE_Traversal Retrieval-Augmented Chain of Evidence for Document Understanding.pdf",
+      "document_id": "doc-82b75d829d180af0",
+      "sha256": "82b75d829d180af00167aab73b01fc2af2a06b2fce73f11383a760fada32a5d5",
+      "pages": 20,
+      "document_blocks": 426,
+      "search_hits": 52,
+      "anchors": [
+        {
+          "block_id": "p5_b42",
+          "source_block_id": "p5_b42",
+          "page": 5,
+          "start_char": 122,
+          "end_char": 130,
+          "anchor": "directed"
+        },
+        {
+          "block_id": "p5_b44",
+          "source_block_id": "p5_b44",
+          "page": 5,
+          "start_char": 200,
+          "end_char": 206,
+          "anchor": "MaxSim"
+        },
+        {
+          "block_id": "p5_b51",
+          "source_block_id": "p5_b51",
+          "page": 5,
+          "start_char": 289,
+          "end_char": 292,
+          "anchor": "LLM"
+        },
+        {
+          "block_id": "p5_b53",
+          "source_block_id": "p5_b53",
+          "page": 5,
+          "start_char": 328,
+          "end_char": 337,
+          "anchor": "Whitelist"
+        },
+        {
+          "block_id": "p5_b55",
+          "source_block_id": "p5_b55",
+          "page": 5,
+          "start_char": 176,
+          "end_char": 185,
+          "anchor": "Blacklist"
+        },
+        {
+          "block_id": "p8_table2",
+          "source_block_id": "p8_table2",
+          "page": 8,
+          "start_char": 125,
+          "end_char": 130,
+          "anchor": "74.50"
+        },
+        {
+          "block_id": "p16_b3",
+          "source_block_id": "p16_b3",
+          "page": 16,
+          "start_char": 70,
+          "end_char": 72,
+          "anchor": "30"
+        },
+        {
+          "block_id": "p16_b20",
+          "source_block_id": "p16_b20",
+          "page": 16,
+          "start_char": 145,
+          "end_char": 152,
+          "anchor": "MoLoRAG"
+        }
+      ]
+    }
+  ]
+}

@@ -26,3 +26,5 @@ src/documa/collections/cascade_index.py text eol=lf
 src/documa/collections/_interval_terms.py text eol=lf
 src/documa/collections/interval_index.py text eol=lf
 src/documa/collections/competition_index.py text eol=lf
+
+research/documa/papers.documa.sqlite3 filter=lfs diff=lfs merge=lfs -text
