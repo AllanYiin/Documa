@@ -514,6 +514,42 @@ impl PdfDocument {
         TextPageProducer::new(self, pages, options, use_auto_layout, collect_vector_paths)
     }
 
+    /// Return source-order glyphs and horizontal strokes in top-left layout coordinates.
+    /// Glyph origins remain in PDF user coordinates.
+    ///
+    /// # Errors
+    /// Propagates parsing errors and refuses incomplete vector paths.
+    #[allow(clippy::type_complexity)]
+    pub fn extract_positioned_rules(
+        &self,
+    ) -> PdfResult<(Vec<PositionedGlyph>, Vec<Vec<[f64; 3]>>)> {
+        let (_, glyphs, _, _, _, paths, error) = self.extract_text_internal(
+            TextExtractionOptions {
+                normalize_unicode: false,
+                layout: false,
+            },
+            false,
+            true,
+            &crate::PageSelection::all(),
+        )?;
+        if let Some(message) = error {
+            return Err(PdfError::new(ErrorCode::InvalidObject, None, message));
+        }
+        let rules = paths
+            .into_iter()
+            .map(|p| {
+                p.segments
+                    .into_iter()
+                    .filter(|s| {
+                        (s.start.y - s.end.y).abs() < 0.02 && (s.start.x - s.end.x).abs() > 1.0
+                    })
+                    .map(|s| [s.start.x.min(s.end.x), s.start.y, s.start.x.max(s.end.x)])
+                    .collect()
+            })
+            .collect();
+        Ok((glyphs, rules))
+    }
+
     fn extract_text_internal(
         &self,
         options: TextExtractionOptions,
@@ -1383,7 +1419,7 @@ fn show_text(
                 page.index,
                 "font_fallback_encoding",
                 resource.clone(),
-                "font has no ToUnicode CMap; fallback decoding may be ambiguous",
+                "font lacks a usable ToUnicode mapping for some codes; fallback decoding may be ambiguous",
                 warnings,
                 warning_keys,
             );

@@ -165,6 +165,28 @@ fn all_quarter_turn_rotations_are_bucketed_and_warned_once() {
 }
 
 #[test]
+fn ambiguous_multiline_text_preserves_stream_order_and_local_gaps() {
+    let specs = vec![
+        GlyphSpec::horizontal('A', 10.0, 700.0),
+        GlyphSpec::horizontal('B', 18.0, 700.0),
+        GlyphSpec::horizontal('C', 10.0, 680.0),
+        GlyphSpec::horizontal('D', 200.0, 700.0),
+    ];
+    let document = PdfDocument::parse(&positioned_pdf(&specs)).unwrap();
+    let auto = extract(&document, ExtractionMode::Auto);
+    assert_eq!(auto.text, "A B\nC\nD");
+    assert_eq!(auto.separators.len(), 3);
+    assert_eq!(
+        auto.separators[0].after_source_ordinal,
+        Some(auto.glyphs[0].source_ordinal)
+    );
+    assert_eq!(
+        extract(&document, ExtractionMode::ContentOrder).text,
+        "ABCD"
+    );
+}
+
+#[test]
 fn extreme_column_gap_falls_back_to_source_order_without_artificial_space() {
     let specs = vec![
         GlyphSpec::horizontal('B', 200.0, 700.0),
