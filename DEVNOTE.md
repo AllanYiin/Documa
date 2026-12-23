@@ -2,20 +2,16 @@
 
 ## SNAPSHOT — 當前狀態
 
-最後更新：2026-12-23T01:10+08:00
+最後更新：2026-12-24T03:09+08:00
 交接狀態：verified
 
 ### 目標與授權範圍
 
-改進 NoRAG 的候選排序與支持度，降低評分成本，以全新跨領域題庫盲測百倍速度目標。
+建立 research/papers 索引並評估整合。
 
-將兩段對話的 NoRAG 索引與多文件查證流程整合到 Documa 原始碼。
+提升 CodeGraph 完整建圖與題目查詢至回傳結果的速度，目標各 100 倍以上。
 
-新文件問答索引採 NoRAG，不在建置或查詢使用語意向量。
-
-建構、更新與重建索引及抽取 block metadata 預設以零 LLM 呼叫和零 LLM token 為目標。
-
-設計能加速正確問答並在缺少證據時回答不知道的 Documa 索引，目標為端到端 100 倍。
+整合 NoRAG 索引與多文件查證，改善排序、支持度與評分成本，缺證拒答。全新跨域盲測端到端 100 倍。建查無語意向量，建置、更新、重建及 block metadata 預設零 LLM 呼叫與 token。
 
 依單檔 Collection 開發計畫完成 Stage 0–7，以及原目錄唯讀匯入、逐區塊回讀、增量寫入及可攜快照。
 
@@ -28,6 +24,10 @@
 按時間線分題提交 Documa 內嵌的 PDF、Office、LingXi 上游同步與版本更新。
 
 ### 目前進度
+
+research/documa 已收錄 9 篇 137 頁、3,608 區塊含原件，單檔由 Git LFS 管理。README.md 建議 LineageRAG 等文件取證及 FastCode、RepoAtlas 導航，未改核心。
+
+CodeGraph 已在本機提交，加速 Python AST、SQLite 寫入、詞彙檢索及局部展開，新增 Python CodeGraphSnapshot。量測與重現見 docs/spec/codegraph-latency.md。
 
 第七版 CompetitionIndex 已實作，僅供選用。新盲測與 SQuAD 公開開發集重播見 docs/spec/answer-index/competition-results.md。
 
@@ -47,11 +47,15 @@ GitHub 正式版 v0.9.0 對應 139a09f，候選工作流程有 PASS 放行回條
 
 交接 checkpoint 記錄上輪 Windows CLI、Codex、Claude Code、Hermes、HarnessDiff 與 SkillNow 的 0.9.0 更新。另有已驗證的本機 cp313-win_amd64 wheel。上輪依使用者指示停在 OpenClaw 與 RAGCourse 待處理狀態。
 
-三筆功能與交接提交已於 2026-12-11 推送至 codex/documa-index-retrieval，當次推送的末端為 a7eabb4。
+2026-12-11 已推送 codex/documa-index-retrieval 至 a7eabb4。
 
-PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆提交為 9cf1722、5ca6ac3、247bb41、e4f04bd，LingXi 432e79f 匯入本機上游 13b7f89 的核心更新，PDF 3564c00 同步鎖檔與驗證。e8f913a 將內嵌版本推進至 PDF 0.2.1、Office 0.2.1、LingXi 0.4.6，已本機建置並驗收。
+PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 9cf1722、5ca6ac3、247bb41、e4f04bd，LingXi 432e79f 匯入本機上游 13b7f89 的核心更新，PDF 3564c00 同步鎖檔與驗證。e8f913a 將內嵌版本推進至 PDF 0.2.1、Office 0.2.1、LingXi 0.4.6，已本機建置並驗收。
 
 ### 下一步
+
+論文評估已交付。後續若開發，先重現下列漏查案例。
+
+建圖若要再逼近百倍，先評估原生平行解析與批量入庫，維持表格及查詢等價。即時查詢需改善來源驗證成本。
 
 先追蹤正解在初篩及重排的名次流失，分領域核對固定作答量的錯答率。MRQA 五套與 QASPER test 已揭露，只可重播。
 
@@ -63,6 +67,8 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### DECISIONS
 
+- 論文用 PyMuPDF、ngram，無模型或向量。
+- 預設 explore 保留逐題來源驗證。短期快照開啟時驗證一次，導航標示 snapshot，原文取證仍查世代及雜湊。
 - 第七版用相同候選、題內排序和分開校準的拒答門檻。使用更新版 _intervals。3b95b1e 保留第六版凍結來源。
 - 定位與分組回讀在同一快照，限定頁碼需文件 ID。先核對版本及比較條件，跨區塊補查只作線索，工具錯誤與未知分開。
 - 原有 FactIndex、ReadingIndex、CascadeIndex 均保留。IntervalIndex 用 Rust 建事件與動態區間並排序，需編譯選配 _intervals。仍不使用 LLM 或語意向量。
@@ -89,6 +95,8 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### LANDMINES
 
+- TRACE p.16 附錄誤列書目，RepoAtlas p.6 黏字漏查。
+- 百倍僅在固定版本連續查圖達成。200 題源自 docstring，未測宿主傳輸或模型生成。
 - 第七版答對增量主要來自較少拒答。跨域排序首位命中下降，已回答精確率下降。不可答只有 QASPER 79 題，SQuAD 沒有官方排名。
 - 18 題代表性片段驗證找回能力，無法證明所有推論正確。第 19、20 題未硬編碼答案。尚未發布，宿主安裝版未更換。
 - 第六版候選更多。SubjQA 只答對 1 題，TriviaQA 177 題，比前版少 70 題。兩版都答對的 80 題中位速度 0.85 倍。未測完整發行矩陣。
@@ -105,6 +113,10 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### 證據索引
 
+- research/documa/README.md
+- docs/spec/codegraph-latency.md
+- docs/spec/codegraph-latency.json
+- tests/test_code_graph_speed.py
 - docs/spec/answer-index/competition-results.md
 - docs/spec/answer-index/competition-method.md
 - benchmarks/answer_index/competition-freeze.json
@@ -177,11 +189,13 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 
 ### VALIDATION
 
+- 論文索引回放 — PASS：原件與 IR 相符，70 處定位、25 項測試通過。9 題定點查詢 4 題進前三，5 題補查找回，非盲測。
+- CodeGraph 等價與連續查圖 — PASS：41 項測試、12 表與既有 12 題回放相符。200 題含開啟及 JSON 共 86.091 → 0.611 秒，140.87 倍。
+- 建圖與即時查詢百倍 — FAIL：174 檔建圖 1.25 倍、百萬行合成建圖 2.18 倍，預設 explore 2.20 倍，含原文 1.97 倍。
 - 第七版工程回歸 — PASS：建置快照 914 項通過，Rust 測試、Clippy、Ruff、格式、離線防護及雜湊核對通過。
 - 第七版盲測與百倍目標 — FAIL：8,409 題中可答題正確率 6.93% → 8.49%，第一名 1,677 → 1,672，正確拒答 78 → 76。共同答對 515 題中位 1.05 倍，無一達百倍。
 - NoRAG 與取證整合 — PASS：Windows CPython 3.10 本機建置與原生擴充覆疊，更新 Office 綁定後 tests 全部 909 項通過。MCP 直接查詢、文件與插件驗證通過。
-- PCB 查證與補查 — PASS：18/18 片段、跨頁結果及兩組表格通過，30 個變體掃描 45 份文件 23,830 區塊。
-- 評測凍結與封裝 — PASS：Git 重新簽出 35 檔符合凍結紀錄，sdist 核對 82 檔，純 Python 回退及 Rust 測試通過。
+- PCB 查證與補查 — PASS：18/18 片段、跨頁結果及兩組表格通過，30 個變體掃描 45 份文件 23,830 區塊。 評測凍結與封裝，Git 重新簽出 35 檔符合凍結紀錄，sdist 核對 82 檔，純 Python 回退及 Rust 測試通過。
 - 第六版候選召回 — PASS：12,534 題新盲測，前 24 名召回 SubjQA 6.59% → 29.19%，TriviaQA 55.69% → 59.89%。三套舊題庫回放全候選召回也提高。
 - 第六版答對率與百倍速度 — FAIL：SubjQA 1/2124 可答、2620/2629 正確拒答。TriviaQA 177/7781，0/80 共同答對達百倍。
 - 第六版工程回歸 — PASS：153 項 pytest、Rust release 建置、單元測試、rustfmt、Clippy、Ruff、build_py 資料與凍結清單驗證通過。
@@ -189,8 +203,7 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 - 單檔 Collection 跨平台回歸 — PASS：Windows 799 項、Linux WSL 149 項，同檔跨平台搜尋與 MCP、function calling 實跑通過。
 - 單檔 I/O 與效能 — PASS：暖機混合首筆取證 p95 1,159.38→183.46 ms，解碼量減少約 90.4%；一般詞彙候選 p95 4.61→4.89 ms。
 - 索引改進跨平台回歸 — PASS：Windows 786 項、WSL 136 項，另有 CLI、MCP stdio、function calling 與本機 E5 實作 smoke。
-- 索引效能與證據回放 — PASS：Collection 寬頁碼查詢 p95 85.39→14.01 ms，帶頁碼單文件 234.60→38.00 ms。100k 詞彙規模同程序配對三輪結果一致。
-- 本機多語語意與規模決策 — PASS：60 題 Evidence Recall@10 20.0%→91.7%，最終配對首筆證據 p95 11.90→39.18 ms。Faiss 對照完成，依召回門檻決定不採用。
+- 索引效能與證據回放 — PASS：Collection 寬頁碼查詢 p95 85.39→14.01 ms，帶頁碼單文件 234.60→38.00 ms。100k 詞彙規模同程序配對三輪結果一致。 本機多語語意與規模決策，60 題 Evidence Recall@10 20.0%→91.7%，最終配對首筆證據 p95 11.90→39.18 ms。Faiss 對照完成，依召回門檻決定不採用。
 - PCB MCP 配對回放 — PASS：40 篇、原有 11 題與新 3 題；三次暖機後配對，兩路各取得 8 筆通過的短引文。33→1 次搜尋、9→8 次回讀，整批中位 131.48→55.37 ms，首筆 10.25→31.64 ms。
 - PCB 表格與公式 — PASS：PCB-Bench 第 37 頁參考答案第 3 列與模型預測第 5 列第 2 欄均標記欄位污染。直流壓降研究第 2 頁式 (4) 標記 incomplete。
 - 正式 0.9.0 發行來源 — PASS：GitHub Release API 與 139a09f 放行回條；正式 sdist 的 SHA-256 吻合。
@@ -198,8 +211,7 @@ PDF 與 Office 已按 origin/main 6aef290 核對各模組來源。Office 四筆�
 - Windows ARM64 離線相依解析 — PASS：三個 Windows ARM64 ABI 的 pip install --dry-run --no-index 各成功解析 68／67／67 個套件；未執行目標二進位。
 - Windows ARM64 原生安裝 — NOT_RUN：Windows x64 主機只能做交叉建置與靜態檢查。
 - 上輪 x64 CPython 3.13 wheel — PASS：build/documa-local-refresh/release-smoke-cp313.json；3.13.12 AMD64，search_read_cite PASS。
-- 三個 Rust workspace — PASS：PDF 268 項，既有手動基準 1 項略過。Office 14 項，LingXi 61 項。三個 workspace 的 rustfmt 和 PDF Clippy 通過。
-- 新版 Python 原生綁定 — PASS：由新建置的綁定實際載入，版本回報為 PDF 0.2.1、Office 0.2.1 及 LingXi 0.4.6。125 項針對性回歸通過。
+- 三個 Rust workspace — PASS：PDF 268 項，既有手動基準 1 項略過。Office 14 項，LingXi 61 項。三個 workspace 的 rustfmt 和 PDF Clippy 通過。 新版 Python 原生綁定，由新建置的綁定實際載入，版本回報為 PDF 0.2.1、Office 0.2.1 及 LingXi 0.4.6。125 項針對性回歸通過。
 - Rust 封裝及文件一致性 — PASS：PDF WASM 在 wasm32-unknown-unknown 通過 cargo check。各 workspace manifest、鎖檔、封裝版本、LingXi 核准模型與現行文件一致性通過。
 
 # 📜 HISTORY
@@ -872,3 +884,24 @@ Stage 3 與 Stage 4 通過。主題路由在 6 題離線測例改善第二來源
 <!-- devnote-review:ac085ce9c71b8bad1d4a69fe -->
 
 固定候選並縮小重排量，排序樹評估次數減少 61%。六套新資料多答對 130 題，固定作答量的自然文章回放多答對 16 題。SQuAD dev 文字 EM 52.30、F1 52.78，保留原預設。
+
+
+## [2026-12-23T01:19+08:00] CodeGraph 建圖與多題查詢加速
+
+<!-- devnote-review:beae2916d16e49aeb9a3a3f6 -->
+
+加入局部圖展開與世代詞彙索引，驗證快照及來源變更。固定 200 題快照查圖含開啟達 140.87 倍，冷建及即時查詢仍未達標。
+
+
+## [2026-12-24T00:26+08:00] 九篇論文單檔索引與整合評估
+
+<!-- devnote-review:03d35a920f8f0819360aeb97 -->
+
+建立本機 Collection、引文清單及九題回放。記錄附錄分類與表格黏字漏查案例，提出文件取證與程式圖譜的整合優先順序。尚未實作建議或進行盲測。 來源及回放見 research/documa/index.json、probes.json、replay.py。
+
+
+## [2026-12-24T03:09+08:00] 依時間與主題提交 CodeGraph 及論文研究
+
+<!-- devnote-review:e1183d320bd4f9a96456d53d -->
+
+本機 main 已提交 CodeGraph 建圖、查詢與基準（0f99ec3、4a96d5c、8eeb4ac），論文原件（7aa6c02、da0ceaf）、LFS 索引（53d2d69）及研究回放（bc55765）。62 項測試、70 個引文定位、九題排名和 LFS 物件檢查通過。未推送。
