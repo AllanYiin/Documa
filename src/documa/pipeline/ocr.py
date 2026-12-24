@@ -99,9 +99,8 @@ class OcrStage(PipelineStage):
         if engine is None:
             return skip(engine_label)
 
-        try:
-            import pymupdf
-        except ImportError:
+        pymupdf = _load_pymupdf()
+        if pymupdf is None:
             return skip("pymupdf_not_installed")
 
         threshold = float(settings.get("ocr_density_threshold", DEFAULT_DENSITY_THRESHOLD))
@@ -157,7 +156,9 @@ class OcrStage(PipelineStage):
         )
 
     def _full_page_ocr(self, page, pdf_page, engine, engine_label: str) -> tuple[int, float | None]:
-        import pymupdf
+        pymupdf = _load_pymupdf()
+        if pymupdf is None:
+            raise ImportError("pymupdf_not_installed")
 
         pixmap = pdf_page.get_pixmap(matrix=pymupdf.Matrix(_RENDER_ZOOM, _RENDER_ZOOM))
         lines = _run_engine(engine, pixmap.tobytes("png"))
@@ -217,3 +218,17 @@ class OcrStage(PipelineStage):
             image.metadata["ocr_engine"] = engine_label
             ocr_count += 1
         return ocr_count
+
+
+def _load_pymupdf():
+    try:
+        import pymupdf
+
+        return pymupdf
+    except ImportError:
+        try:
+            import fitz
+
+            return fitz
+        except ImportError:
+            return None
